@@ -1,0 +1,6 @@
+{"file":".trellis/spec/development/index.md","reason":"State, UI rendering and documentation contracts"}
+{"file":".trellis/spec/development/sdk-compatibility.md","reason":"Real SDK persistence boundaries"}
+{"file":".trellis/spec/testing/index.md","reason":"Offline isolation and verification evidence"}
+{"file":".trellis/spec/guides/index.md","reason":"Shared guide index"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"Actual owners and preservation"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Read-only source/coordinator/panel routing"}

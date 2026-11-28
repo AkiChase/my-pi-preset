@@ -1,0 +1,6 @@
+{"file":".trellis/spec/development/index.md","reason":"Development and rendering/state constraints"}
+{"file":".trellis/spec/development/sdk-compatibility.md","reason":"SDK persistence and UI boundaries"}
+{"file":".trellis/spec/testing/index.md","reason":"Isolated offline tests and reporting"}
+{"file":".trellis/spec/guides/index.md","reason":"Shared thinking guide index"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"Reuse actual task model and detail owners"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"History identity and read-only cross-module contract"}
