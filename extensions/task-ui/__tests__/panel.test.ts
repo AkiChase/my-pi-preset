@@ -214,7 +214,8 @@ void it("native list/detail wheel containment, fixed frames, keyboard ensure and
         const listTop = panel.getState().listScrollTop;
         panel.handleInput("\r"); panel.render(60); assert.equal(panel.getState().page, "detail");
         panel.handleInput("\u001b"); panel.render(60); assert.equal(panel.getState().listScrollTop, listTop);
-        panel.handleInput("\t"); panel.handleInput("\u001b[5~"); assert.equal(panel.getState().page, "list"); assert.equal(panel.model.selected?.taskId, "row-79");
+        panel.handleInput("\t"); panel.handleInput("\u001b[5~"); assert.equal(panel.getState().page, "list"); assert.equal(panel.getState().view, "history");
+        panel.handleInput("\t"); assert.equal(panel.getState().view, "active"); assert.equal(panel.model.selected?.taskId, "row-0");
         for (const rows of [1, 2, 3, 20]) for (const width of [1, 2, 8, 60]) {
             terminal.rows = rows; terminal.columns = width; panel.invalidate(); const frame = panel.render(width);
             assert.equal(frame.length, rows); assert.ok(frame.every(line => visibleWidth(line) === width));
@@ -562,8 +563,11 @@ void it("steering composer forwards focus for the IME cursor and keeps footer he
     } finally { panel.dispose(); f.coordinator.dispose(); }
 });
 
-void it("paged detail anchors prepend/eviction, preserves history on source events and End fetches actual latest", () => {
-    const row = view("paged"), f = sourceFixture([row]);
+for (const mode of ["active", "history"] as const) void it(`${mode} paged detail anchors prepend/eviction, preserves history on refresh and End fetches actual latest`, t => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const row = mode === "active" ? view("paged") : view("paged", { runId: "history", key: taskKey({ sourceId: "fixture", taskId: "paged", runId: "history" }), status: "completed" });
+    const f = sourceFixture(mode === "active" ? [row] : []);
+    if (mode === "history") f.source.history = () => [row];
     const requests: string[] = [];
     let latest = 5;
     let afterAnchor: string | undefined;
@@ -580,9 +584,11 @@ void it("paged detail anchors prepend/eviction, preserves history on source even
         const page = make(n);
         return { text: "", conversation: page.entries, conversationPage: page };
     };
+    if (mode === "history") f.source.historyDetail = f.source.detail;
     const terminal = { rows: 18, columns: 80 };
     const panel = new TaskPanel({ coordinator: f.coordinator, config: DEFAULTS, layout, ctx: { ui: { notify() {} } } as unknown as ExtensionContext,
         theme: { fg: (_color, text) => text }, keys: { matches: () => false }, tui: { terminal, requestRender() {} } as never, done() {} });
+    if (mode === "history") panel.handleInput("\t");
     const plain = () => panel.render(80).map(stripTerminalSequences);
     const body = () => plain().filter(line => /PAGE-/.test(line)).map(line => line.trim());
     snapshotAtAfter = () => {
@@ -602,7 +608,8 @@ void it("paged detail anchors prepend/eviction, preserves history on source even
         }
         assert.equal(panel.getState().historyPages, 3);
         const before = body(), top = panel.getState().detailScrollTop;
-        latest = 6; f.publish([row]);
+        latest = 6;
+        if (mode === "history") t.mock.timers.tick(1000); else f.publish([row]);
         assert.deepEqual(body(), before); assert.equal(panel.getState().detailScrollTop, top);
         assert.equal(panel.getState().followingEnd, false, "latest source updates cannot steal history position");
         // Scroll into the newer evicted edge; the source after cursor reloads it.
@@ -612,7 +619,9 @@ void it("paged detail anchors prepend/eviction, preserves history on source even
         panel.handleInput("\u001b[F");
         assert.equal(requests.at(-1), "latest"); assert.match(plain().join("\n"), /PAGE-6-ENTRY-7/);
         assert.equal(panel.getState().followingEnd, true); assert.equal(panel.getState().historyPages, 1);
-        latest = 7; f.publish([row]); assert.match(plain().join("\n"), /PAGE-7-ENTRY-7/);
+        latest = 7;
+        if (mode === "history") t.mock.timers.tick(1000); else f.publish([row]);
+        assert.match(plain().join("\n"), /PAGE-7-ENTRY-7/);
         assert.equal(panel.getState().historyPages, 1, "ordinary latest refresh cannot accumulate pages");
         terminal.columns = 24; terminal.rows = 9;
         assert.equal(panel.render(24).length, 9);
@@ -845,4 +854,136 @@ void it("latest request matches outer row; cumulative cache categories and fixed
         assert.match(fixed.join("\n"), /ID\s+persistent-agent/);
         assert.match(fixed.join("\n"), /conversation\s+\/tmp/);
     } finally { h.panel.dispose(); f.coordinator.dispose(); }
+});
+
+void it("list Tab toggles independent history tree, deduplicates collapsed descendants through linger, and renders without I/O", t => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    let now = 100_000;
+    const parent = view("parent"), child = view("child", { parentKey: parent.key });
+    const f = sourceFixture([parent, child]);
+    const historical = (row: TaskView, patch: Partial<TaskView> = {}): TaskView => ({ ...row, runId: "history", key: taskKey({ ...row, runId: "history" }),
+        status: "completed", endedAt: 1, capabilities: { stop: false, details: true }, ...patch });
+    const old = historical(view("old")), hp = historical(parent), hc = historical(child, { parentKey: hp.key });
+    let historyReads = 0, detailReads = 0;
+    f.source.history = () => { historyReads++; return [old, hp, hc]; };
+    f.source.historyDetail = identity => { detailReads++; return { text: `history ${identity.taskId}`, path: `/tmp/${identity.taskId}.jsonl` }; };
+    const h = component(f, { now: () => now });
+    try {
+        h.panel.handleInput("\u001b[D"); assert.equal(h.panel.model.isCollapsed(parent.key), true);
+        h.panel.handleInput("\t");
+        assert.equal(h.panel.getState().view, "history"); assert.match(h.panel.render(150).join("\n"), /Task Panel · History \(1\)/);
+        assert.deepEqual(h.panel.model.retainedViews.map(row => row.taskId), ["old"], "hidden active child must not duplicate");
+        const counts = [historyReads, detailReads]; h.panel.render(150); h.panel.render(40); assert.deepEqual([historyReads, detailReads], counts);
+        f.publish([{ ...parent, status: "completed", endedAt: now }, { ...child, status: "completed", endedAt: now }]);
+        now += 3999; t.mock.timers.tick(1000); assert.equal(h.panel.model.retainedViews.length, 1);
+        now++; t.mock.timers.tick(1000);
+        assert.deepEqual(h.panel.model.retainedViews.map(row => row.taskId), ["old", "parent", "child"]);
+        h.panel.handleInput("j"); h.panel.handleInput("\u001b[D");
+        assert.equal(h.panel.model.isCollapsed(hp.key), true); assert.match(h.panel.render(150).join("\n"), /History \(2\)/);
+        h.panel.handleInput("\u001b[C"); assert.match(h.panel.render(150).join("\n"), /History \(3\)/);
+        h.panel.handleInput("\t"); assert.equal(h.panel.getState().view, "active"); assert.equal(h.panel.model.isCollapsed(parent.key), true);
+        assert.equal(h.panel.model.retainedViews.length, 0);
+        h.panel.handleInput("\t"); assert.equal(h.panel.model.selected?.taskId, "old");
+        h.panel.handleInput("\r"); assert.match(h.panel.render(150).join("\n"), /history old/);
+        h.panel.handleInput("\t"); assert.equal(h.panel.getState().view, "history"); assert.equal(h.panel.getState().page, "detail");
+    } finally { h.panel.dispose(); f.coordinator.dispose(); }
+});
+
+void it("history details keep paging/layout/copy but never expose or trigger actions, even with unsafe source capabilities", async () => {
+    const active = view("active"), f = sourceFixture([active]);
+    const row = view("past", { runId: "history", key: taskKey({ sourceId: "fixture", taskId: "past", runId: "history" }), status: "completed", endedAt: 1,
+        capabilities: { stop: true, details: true, steer: true, pause: true, resume: true, skip: true, retry: true },
+        stats: { pendingMessages: { entries: [{ id: "pending", state: "failed", text: "MUST_NOT_APPEAR", restorable: true }], omitted: 0 } } });
+    const requests: string[] = [], copies: string[] = [];
+    let actions = 0;
+    f.source.history = () => [row];
+    f.source.historyDetail = (_identity, request) => {
+        const direction = request?.conversationPage?.direction ?? "latest"; requests.push(direction);
+        const page = { entries: Array.from({ length: 20 }, (_, i) => ({ id: `${direction}:${i}`, kind: "user" as const, text: `${direction}-message-${i}` })),
+            generation: "history", status: "ok" as const, source: "transcript" as const, hasOlder: direction === "latest", hasNewer: false,
+            before: "before", after: "after", budgetLimited: false, scannedMessages: 20, scannedBytes: 100 };
+        return { text: "", path: "/tmp/past.jsonl", conversation: page.entries, conversationPage: page };
+    };
+    f.source.steer = () => { actions++; return true; }; f.source.control = () => { actions++; return true; };
+    const wait = f.coordinator.registerWait({ identity: active, kind: "retrieval", label: "active" });
+    const terminal = { rows: 24, columns: 100 };
+    const panel = new TaskPanel({ coordinator: f.coordinator, config: DEFAULTS, layout, ctx: { ui: { notify() {} } } as unknown as ExtensionContext,
+        theme: { fg: (_color, text) => text }, keys: { matches: () => false }, tui: { terminal, requestRender() {} } as never, done() {}, copy: async path => { copies.push(path); } });
+    try {
+        panel.handleInput("\t"); panel.handleInput("\r");
+        for (const rows of [3, 8, 24]) for (const width of [40, 80, 160]) {
+            terminal.rows = rows; terminal.columns = width;
+            const frame = stripTerminalSequences(panel.render(width).join("\n"));
+            assert.match(frame, /c Copy/); assert.doesNotMatch(frame, /x Stop|Enter Message|p Pause|p Resume|s Skip|r Retry|Detach|All waits|waiting|MUST_NOT_APPEAR/);
+            assert.equal(panel.render(width).length, rows); assert.ok(panel.render(width).every(line => visibleWidth(line) === width));
+        }
+        for (const key of ["x", "p", "s", "r", "\r", "\u001b[98;6u", "\t"]) panel.handleInput(key);
+        assert.equal(actions, 0); assert.equal(f.stops.length, 0); assert.equal(wait.settled, false); assert.equal(panel.getState().pendingFocus, false);
+        terminal.rows = 24; terminal.columns = 100;
+        panel.handleInput("\u001b[H"); assert.equal(requests.at(-1), "before"); assert.equal(panel.getState().historyPages, 2);
+        panel.handleInput("\u001b[F"); assert.equal(requests.at(-1), "latest"); assert.equal(panel.getState().historyPages, 1);
+        panel.handleInput("c"); await Promise.resolve(); assert.deepEqual(copies, ["/tmp/past.jsonl"]);
+        panel.handleInput("\u001b"); assert.match(panel.render(100).join("\n"), /Tab Active/);
+    } finally { panel.dispose(); f.coordinator.dispose(); }
+});
+
+void it("history empty/error states refresh safely and retainTerminal never lingers removed registry rows", () => {
+    const f = sourceFixture([]);
+    let error: string | undefined;
+    f.source.history = () => []; f.source.historyError = () => error;
+    const h = component(f);
+    try {
+        h.panel.handleInput("\t"); assert.match(h.panel.render(100).join("\n"), /No subagent history for this session/);
+        error = "Cannot read subagent registry: corrupt"; f.publish([]);
+        assert.match(h.panel.render(100).join("\n"), /Cannot read subagent registry/); assert.doesNotMatch(h.panel.render(100).join("\n"), /No subagent history/);
+        error = undefined; f.publish([]); assert.match(h.panel.render(100).join("\n"), /No subagent history/);
+        const model = new TaskPanelModel({ retainTerminal: true }), done = view("past", { status: "completed", endedAt: 0 });
+        assert.equal(model.refresh([done], 100_000).length, 1); assert.equal(model.refresh([done], 1_000_000).length, 1);
+        assert.equal(model.refresh([], 1_000_000).length, 0); model.dispose();
+    } finally { h.panel.dispose(); f.coordinator.dispose(); }
+});
+
+void it("history rows show the brief description on the same line without changing identity or detail layout", () => {
+    const active = view("offline-parent-0", { description: "ACTIVE_DESCRIPTION", startedAt: 0 });
+    const f = sourceFixture([active]);
+    const past = view("offline-child-0", { runId: "history", key: taskKey({ sourceId: "fixture", taskId: "offline-child-0", runId: "history" }),
+        description: "检查持久化子会话\u001b]0;unsafe\u0007", status: "completed", startedAt: 0, endedAt: 1000, capabilities: { stop: false, details: true } });
+    f.source.history = () => [past]; f.source.historyDetail = () => ({ text: "HISTORY_BODY" });
+    const h = component(f);
+    try {
+        assert.doesNotMatch(h.panel.render(140).join("\n"), /ACTIVE_DESCRIPTION/, "active row rendering is unchanged");
+        h.panel.handleInput("\t");
+        const frame = h.panel.render(140).map(stripTerminalSequences);
+        const row = frame.find(line => line.includes("offline-child-0"))!;
+        assert.match(row, /offline-child-0 · 检查持久化子会话/); assert.match(row, /1s · ↑— ↓—/);
+        assert.equal(frame.filter(line => line.includes("检查持久化子会话")).length, 1, "description does not create an extra list row");
+        assert.equal(h.panel.model.selected?.title, "offline-child-0", "display annotation never changes the persisted/runtime title");
+        for (const width of [1, 12, 40, 80, 140]) assert.ok(h.panel.render(width).every(line => visibleWidth(line) === width));
+        assert.doesNotMatch(stripTerminalSequences(h.panel.render(140).join("\n")), /unsafe|\u0007/);
+        h.panel.handleInput("\r");
+        const detail = h.panel.render(140).map(stripTerminalSequences);
+        assert.match(detail[0]!, /offline-child-0 · ✓ Completed/); assert.doesNotMatch(detail[0]!, /检查持久化子会话/);
+    } finally { h.panel.dispose(); f.coordinator.dispose(); }
+});
+
+void it("history unavailable hints sanitize external controls before styling and wrap within width", () => {
+    const f = sourceFixture([]), row = view("missing", { runId: "history", key: taskKey({ sourceId: "fixture", taskId: "missing", runId: "history" }), status: "completed" });
+    f.source.history = () => [row];
+    f.source.historyDetail = () => ({ text: "", conversation: [], conversationPage: {
+        entries: [], source: "unavailable", status: "unavailable", generation: "unavailable", hasOlder: false, hasNewer: false,
+        budgetLimited: false, scannedMessages: 0, scannedBytes: 0,
+        hint: "Session file unavailable: /tmp/\u001b]0;external-title\u0007\u001b[31mchild\u0000\u009b.jsonl. Press End to retry.",
+    } });
+    const styled: string[] = [];
+    const panel = new TaskPanel({ coordinator: f.coordinator, config: DEFAULTS, layout, ctx: { ui: { notify() {} } } as unknown as ExtensionContext,
+        theme: { fg: (_color, value) => { styled.push(value); return value; } }, keys: { matches: () => false },
+        tui: { terminal: { rows: 24, columns: 40 }, requestRender() {} } as never, done() {} });
+    try {
+        panel.handleInput("\t"); panel.handleInput("\r"); panel.handleInput("\u001b[H");
+        const frame = panel.render(40);
+        assert.match(stripTerminalSequences(frame.join("\n")), /Session file unavailable/);
+        assert.ok(styled.some(value => value.includes("Session file unavailable")));
+        assert.ok(styled.every(value => !/[\u0000-\u001f\u007f-\u009f]/.test(value)), "no external controls reach the theme");
+        assert.doesNotMatch(frame.join("\n"), /external-title/); assert.ok(frame.every(line => visibleWidth(line) === 40));
+    } finally { panel.dispose(); f.coordinator.dispose(); }
 });

@@ -993,10 +993,12 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     // restored child loads its own direct entries when its nested tool is used;
     // no session start walks or revives descendants automatically.
     const rootSessionFile = ctx.sessionManager?.getSessionFile?.();
+    manager.setRootRegistryLocator(undefined);
     if (rootSessionFile) {
       rootRegistryLoadError = undefined;
       try {
         const locator = registryLocatorForRootSession(rootSessionFile);
+        manager.setRootRegistryLocator(locator);
         const restored = manager.hydratePersistentAgents(locator, null);
         const interrupted = restored.filter(record => record.status === "interrupted");
         if (!rootRecoveryNoticeDelivered && interrupted.length) {

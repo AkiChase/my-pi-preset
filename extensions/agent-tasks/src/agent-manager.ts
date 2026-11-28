@@ -349,6 +349,12 @@ interface ResumeOptions {
 export type ParentMessageListener = (record: AgentRecord, accepted: AcceptedChildMessage) => boolean | void;
 
 export class AgentManager {
+  private rootLocator?: Readonly<RootRegistryLocator>;
+  /** Session lifecycle sets this even when the registry has not been created yet. */
+  setRootRegistryLocator(locator?: RootRegistryLocator): void {
+    this.rootLocator = locator ? Object.freeze({ ...locator }) : undefined;
+  }
+  rootRegistryLocator(): Readonly<RootRegistryLocator> | undefined { return this.rootLocator; }
   private agents = new Map<string, AgentRecord>();
   private runs = new Map<string, AgentRun>();
   private listeners = new Set<() => void>();
@@ -1827,6 +1833,7 @@ export class AgentManager {
       // Host may invalidate pi immediately after this promise resolves. Late
       // sessions only get local disposal, and trees stay as recovery artifacts.
       this.sealHostEffects();
+      this.rootLocator = undefined;
       this.agents.clear(); this.startups.clear(); this.runs.clear();
       this.listeners.clear(); this.retainOwner = undefined;
       this.onStart = undefined; this.onComplete = undefined; this.onUsage = undefined; this.onCompact = undefined;

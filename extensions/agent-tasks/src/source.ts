@@ -1,3 +1,4 @@
+import { loadSubagentRegistry, type PersistentAgentEntry } from "./subagent-registry.ts";
 import { copyAgentExecutionConfig } from "../../runtime-tasks/execution-config.ts";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { FINISHED_LINGER_MS } from "../../task-ui/model.ts";
@@ -117,6 +118,44 @@ function latestMessage(record: AgentRecord): string | undefined {
 export function createAgentTaskSource(manager: AgentManager, coordinator: TaskCoordinator, workflows: ReadonlyMap<string, WorkflowTask>, options: { observe?: boolean; filter?: (record: AgentRecord) => boolean } = {}): TaskSource {
   const pager = new ConversationPager();
   let revision = 0, disposed = false;
+  let historyError: string | undefined;
+  let historyEntries = new Map<string, PersistentAgentEntry>();
+  const previews = new Map<string, { fingerprint: string; text: string }>();
+  const historyIdentity = (id: string): TaskIdentity => ({ sourceId: "agent", taskId: id, runId: "history" });
+  // One bounded header read per changed file; the cache stores no controllers or full logs.
+  const preview = (path: string | undefined): string => {
+    if (!path) return "";
+    let fd: number | undefined;
+    try {
+      fd = openSync(path, "r");
+      const stat = fstatSync(fd);
+      if (!stat.isFile()) return "";
+      const fingerprint = `${stat.size}:${stat.mtimeMs}`;
+      const cached = previews.get(path);
+      if (cached?.fingerprint === fingerprint) return cached.text;
+      const buffer = Buffer.alloc(Math.min(stat.size, 64 * 1024));
+      const bytes = readSync(fd, buffer, 0, buffer.length, 0);
+      let text = "";
+      // Do not parse an incomplete line at the read boundary.
+      for (const line of buffer.subarray(0, bytes).toString("utf8").split("\n").slice(0, -1)) {
+        try {
+          const value: unknown = JSON.parse(line);
+          if (!value || typeof value !== "object" || !("message" in value)) continue;
+          const message = value.message;
+          if (!message || typeof message !== "object" || !("role" in message) || message.role !== "user" || !("content" in message)) continue;
+          const content = message.content;
+          text = (typeof content === "string" ? content : Array.isArray(content)
+            ? content.filter(block => block?.type === "text" && typeof block.text === "string").map(block => block.text).join("\n") : "").split(/\r\n|\n|\r/, 1)[0]!.slice(0, 160);
+          break;
+        } catch { /* Metadata or incomplete/malformed line, not a conversation preview. */ }
+      }
+      previews.delete(path);
+      if (previews.size >= 256) previews.delete(previews.keys().next().value!);
+      previews.set(path, { fingerprint, text });
+      return text;
+    } catch { return ""; }
+    finally { if (fd !== undefined) try { closeSync(fd); } catch { /* read-only descriptor */ } }
+  };
   const listeners = new Set<() => void>();
   const changed = () => {
     if (disposed) return;
@@ -193,6 +232,50 @@ export function createAgentTaskSource(manager: AgentManager, coordinator: TaskCo
         }));
       }
       return Object.freeze(views);
+    },
+    history() {
+      historyEntries.clear(); historyError = undefined;
+      if (disposed || options.filter) return Object.freeze([]); // Child-scoped capabilities never browse the root fleet.
+      const locator = manager.rootRegistryLocator?.();
+      if (!locator) return Object.freeze([]);
+      try {
+        const registry = loadSubagentRegistry(locator);
+        const entries = Object.values(registry?.agents ?? {}).filter(entry => {
+          const live = manager.getRecord(entry.agentId);
+          return entry.status !== "queued" && entry.status !== "running" &&
+            live?.status !== "queued" && live?.status !== "running" && !manager.isRunSettling(entry.agentId);
+        }).sort((a, b) => b.updatedAt - a.updatedAt);
+        historyEntries = new Map(entries.map(entry => [entry.agentId, entry]));
+        return Object.freeze(entries.map(entry => {
+          const identity = historyIdentity(entry.agentId);
+          const status: TaskStatus = entry.status === "error" ? "failed" : entry.status === "interrupted" ? "interrupted"
+            : entry.status === "stopped" || entry.status === "aborted" ? "stopped" : "completed";
+          return Object.freeze({ ...identity, key: taskKey(identity), kind: "agent" as const,
+            parentKey: entry.parentAgentId ? taskKey(historyIdentity(entry.parentAgentId)) : undefined,
+            title: resumeKey(entry.type, entry.index).slice(0, 256), description: entry.description ?? preview(entry.sessionFile),
+            status, executionMode: entry.parentAgentId ? "owned" as const : "background" as const,
+            startedAt: entry.createdAt, endedAt: entry.updatedAt, waitCount: 0, stats: Object.freeze({}),
+            artifacts: Object.freeze(entry.sessionFile ? [Object.freeze({ kind: "conversation" as const, path: entry.sessionFile })] : []),
+            capabilities: Object.freeze({ stop: false, details: true }),
+          });
+        }));
+      } catch (error) {
+        historyError = (error instanceof Error ? error.message : String(error)).slice(0, 2_000);
+        return Object.freeze([]);
+      }
+    },
+    historyError() { return disposed ? undefined : historyError; },
+    historyDetail(identity, request) {
+      if (disposed || identity.sourceId !== "agent" || identity.runId !== "history") return undefined;
+      // Direct source callers get the same current-root/status validation as the
+      // coordinator: a cached list is not authority after a session switch.
+      source.history!();
+      const entry = historyEntries.get(identity.taskId);
+      if (!entry) return undefined;
+      const raw = entry.sessionFile ? pager.transcriptPage(taskKey(identity), entry.sessionFile, request?.conversationPage) : pager.unavailable();
+      const text = raw.status === "unavailable" ? `Session file unavailable: ${(entry.sessionFile ?? "no session file recorded").slice(0, 1_024)}. Press End to retry.` : "";
+      const page = text ? Object.freeze({ ...raw, hint: text }) : raw;
+      return Object.freeze({ text, path: entry.sessionFile, conversation: page.entries, conversationPage: page, conversationTruncated: page.hasOlder });
     },
     detail(identity, request) {
       if (disposed || identity.sourceId !== "agent") return undefined;
@@ -289,7 +372,7 @@ export function createAgentTaskSource(manager: AgentManager, coordinator: TaskCo
     subscribe(listener) { if (!disposed) listeners.add(listener); return () => { listeners.delete(listener); }; },
     dispose() {
       if (disposed) return;
-      disposed = true; pager.dispose(); offBackend(); offWaits(); if (options.observe !== false) manager.setOwnerRetention(); listeners.clear();
+      disposed = true; historyEntries.clear(); previews.clear(); historyError = undefined; pager.dispose(); offBackend(); offWaits(); if (options.observe !== false) manager.setOwnerRetention(); listeners.clear();
     },
   };
   return Object.freeze(source);

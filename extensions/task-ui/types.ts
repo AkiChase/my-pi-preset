@@ -154,6 +154,11 @@ export interface TaskSource {
     readonly revision: number;
     list(): readonly TaskView[];
     detail(identity: TaskIdentity, request?: TaskDetailRequest): TaskDetail | undefined;
+    /** Read-only persisted history; never opens, resumes or mutates executions. */
+    history?(): readonly TaskView[];
+    historyDetail?(identity: TaskIdentity, request?: TaskDetailRequest): TaskDetail | undefined;
+    /** Last history refresh error; reading this must not perform I/O. */
+    historyError?(): string | undefined;
     stop(identity: TaskIdentity): boolean;
     /** Deliver a user message to a running task; false when no longer accepted. */
     steer?(identity: TaskIdentity, message: string, replaceId?: string): boolean;

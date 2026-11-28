@@ -151,3 +151,30 @@ void it("detachWaits ends only the waits of one execution and passes the reason"
     unrelated.dispose();
     coordinator.dispose();
 });
+
+void it("optional history routes only listed history identities, bounds requests and fences closure/reentrancy", () => {
+    for (const reenter of ["none", "before", "after"] as const) {
+        const coordinator = new TaskCoordinator();
+        const historyIdentity = { ...identity, runId: "history" };
+        const view = { ...historyIdentity, key: taskKey(historyIdentity), capabilities: { stop: false, details: true } } as import("../types.ts").TaskView;
+        let listed = true, calls = 0, reads = 0;
+        const requests: import("../types.ts").TaskDetailRequest[] = [];
+        coordinator.registerSource({ sourceId: identity.sourceId, revision: 0, list: () => [], detail: () => { throw new Error("active detail is not history"); },
+            history() { calls++; if (calls === (reenter === "before" ? 2 : reenter === "after" ? 3 : -1)) coordinator.freezeAdmission(); return listed ? [view] : []; },
+            historyError: () => "history error",
+            historyDetail(_identity, request) { reads++; requests.push(request!); return { text: "x".repeat(20_000) }; },
+            stop: () => { throw new Error("no history actions"); }, subscribe: () => () => {}, dispose() {} });
+        assert.equal(coordinator.history().length, 1); assert.deepEqual(coordinator.historyErrors(), ["history error"]);
+        const detail = coordinator.historyDetail(historyIdentity, { limit: 3, conversationPage: { limit: 1000 } });
+        assert.equal(detail?.text, reenter === "none" ? "xxx" : undefined);
+        assert.equal(reads, reenter === "before" ? 0 : 1);
+        if (reads) assert.equal(requests[0]?.conversationPage?.limit, 64);
+        assert.equal(coordinator.detail(historyIdentity), undefined); assert.equal(coordinator.stop(historyIdentity), false);
+        assert.equal(coordinator.historyDetail({ ...historyIdentity, runId: "stale" }), undefined);
+        listed = false; assert.equal(coordinator.historyDetail(historyIdentity), undefined);
+        coordinator.dispose(); assert.deepEqual(coordinator.history(), []); assert.deepEqual(coordinator.historyErrors(), []); assert.equal(coordinator.historyDetail(historyIdentity), undefined);
+    }
+    const coordinator = new TaskCoordinator();
+    coordinator.registerSource({ sourceId: "optional", revision: 0, list: () => [], detail: () => undefined, stop: () => false, subscribe: () => () => {}, dispose() {} });
+    assert.deepEqual(coordinator.history(), []); coordinator.dispose();
+});

@@ -33,7 +33,11 @@ function messageLine(row: TaskRow, width: number, theme: TaskTheme): string[] {
 }
 
 export class TaskPanel implements Component, Focusable {
-    readonly model = new TaskPanelModel();
+    private readonly activeModel = new TaskPanelModel();
+    private readonly historyModel = new TaskPanelModel({ retainTerminal: true });
+    private view: "active" | "history" = "active";
+    private historyErrors: readonly string[] = [];
+    get model(): TaskPanelModel { return this.view === "history" ? this.historyModel : this.activeModel; }
     private listScroll: ScrollView;
     private detailScroll: ScrollView;
     private pending: PendingRegion;
@@ -92,7 +96,7 @@ export class TaskPanel implements Component, Focusable {
         });
     }
     private get activeScroll(): ScrollView { return this.page === "list" ? this.listScroll : this.detailScroll; }
-    getState() { return { page: this.page, selectedKey: this.model.selected?.key, listScrollTop: this.listScroll.scrollTop, detailScrollTop: this.detailScroll.scrollTop, followingEnd: this.detailScroll.isFollowingEnd, pendingScrollTop: this.pending.scroll.scrollTop, pendingFocus: this.pending.focused, pendingFollowingEnd: this.pending.scroll.isFollowingEnd, historyPages: this.history.pageCount, historyEntries: this.history.entries.length }; }
+    getState() { return { page: this.page, view: this.view, selectedKey: this.model.selected?.key, listScrollTop: this.listScroll.scrollTop, detailScrollTop: this.detailScroll.scrollTop, followingEnd: this.detailScroll.isFollowingEnd, pendingScrollTop: this.pending.scroll.scrollTop, pendingFocus: this.pending.focused, pendingFollowingEnd: this.pending.scroll.isFollowingEnd, historyPages: this.history.pageCount, historyEntries: this.history.entries.length }; }
     private selectedLine(): number {
         const agents = this.rows.filter(row => row.view.kind === "agent" || row.view.kind === "workflow");
         const processes = this.rows.filter(row => row.view.kind === "shell" || row.view.kind === "monitor");
@@ -124,23 +128,39 @@ export class TaskPanel implements Component, Focusable {
         const hadSelection = this.model.selected !== undefined;
         const views = this.args.coordinator.list();
         if (this.disposed) return;
-        const rows = this.model.refresh(views, this.args.now?.() ?? Date.now());
+        const now = this.args.now?.() ?? Date.now();
+        const activeRows = this.activeModel.refresh(views, now);
+        let rows = activeRows;
+        if (this.view === "history") {
+            // An inactive page has no selected-detail pin. Otherwise its automatic
+            // selection would keep a terminal root out of history indefinitely.
+            this.activeModel.selected = undefined;
+            const activeIds = new Set(this.activeModel.retainedViews.map(view => JSON.stringify([view.sourceId, view.taskId])));
+            const history = this.args.coordinator.history();
+            if (this.disposed) return;
+            this.historyErrors = this.args.coordinator.historyErrors();
+            rows = this.historyModel.refresh(history.filter(view => !activeIds.has(JSON.stringify([view.sourceId, view.taskId]))), now);
+        }
         // Partition the actual tree without manufacturing parent groups.
         this.rows = [...rows.filter(row => row.view.kind === "agent" || row.view.kind === "workflow"), ...rows.filter(row => row.view.kind === "shell" || row.view.kind === "monitor")];
         if (!hadSelection && this.rows[0]) this.model.select(this.rows[0].view);
         if (visible && previous !== this.selectedLine()) this.ensureSelected = true;
         const selected = this.model.selected;
         if (selected?.key !== this.detailKey) {
-            this.detailKey = selected?.key; this.detail = undefined; this.composer = undefined; this.reader = undefined;
-            this.pending = new PendingRegion(() => this.theme, () => this.invalidate());
-            this.conversation.dispose(); this.history.clear(); this.expandedEntryIds.clear(); this.toolsExpanded = false; this.detailRanges = []; this.anchor = undefined; this.detailRevision = -1;
-            this.detailScroll = this.scrollView(width => this.detailBody(width), "end");
+            this.resetSelectedDetail(selected?.key);
         }
-        this.pending.accept(selected?.stats.pendingMessages);
-        if (selected && (this.detailRevision < 0 || readDetail && this.detailRevision !== this.args.coordinator.revision)) {
+        this.pending.accept(this.view === "active" ? selected?.stats.pendingMessages : undefined);
+        if (selected && (this.detailRevision < 0 || (this.view === "history" || readDetail && this.detailRevision !== this.args.coordinator.revision))) {
             this.readDetail({ direction: "latest" }, this.detailScroll.isFollowingEnd);
         }
         this.cachedList = undefined; this.cachedDetail = undefined; this.frame = undefined;
+    }
+    private resetSelectedDetail(key?: string): void {
+        this.detailKey = key; this.detail = undefined; this.composer = undefined; this.reader = undefined;
+        this.pending = new PendingRegion(() => this.theme, () => this.invalidate());
+        this.conversation.dispose(); this.history.clear(); this.expandedEntryIds.clear(); this.toolsExpanded = false;
+        this.detailRanges = []; this.anchor = undefined; this.detailRevision = -1;
+        this.detailScroll = this.scrollView(width => this.detailBody(width), "end");
     }
     private captureAnchor(): void {
         if (this.page !== "detail" || !this.frame) return;
@@ -155,7 +175,9 @@ export class TaskPanel implements Component, Focusable {
         const revision = this.args.coordinator.revision;
         try {
             if (!following) this.captureAnchor();
-            const detail = this.args.coordinator.detail(selected, { limit: 16_000, conversationPage: request });
+            const detail = this.view === "history"
+                ? this.args.coordinator.historyDetail(selected, { limit: 16_000, conversationPage: request })
+                : this.args.coordinator.detail(selected, { limit: 16_000, conversationPage: request });
             if (this.disposed || selected.key !== this.model.selected?.key || selected.key !== this.detailKey) return;
             this.detailRevision = revision;
             if (!detail) return; // Preserve the swept selected terminal snapshot.
@@ -253,6 +275,14 @@ export class TaskPanel implements Component, Focusable {
             this.expandedEntryIds.clear();
             this.invalidate(); this.args.tui.requestRender(); return;
         }
+        if (matchesKey(data, "tab") && this.page === "list") {
+            this.model.selected = undefined;
+            this.view = this.view === "active" ? "history" : "active";
+            this.model.selected = undefined;
+            this.resetSelectedDetail();
+            this.listScroll.scrollToStart(); this.ensureSelected = true;
+            this.update(); return;
+        }
         if (matchesKey(data, "tab") && this.page === "detail" && this.pending.entries.length) {
             this.pending.focused = !this.pending.focused; this.invalidate(); this.args.tui.requestRender(); return;
         }
@@ -263,12 +293,13 @@ export class TaskPanel implements Component, Focusable {
         }
         if (this.args.config.shortcutBackground.some(key => matchesKey(data, key as Parameters<typeof matchesKey>[1]))) {
             // Results show through status/wait counts; a feedback row would shift the layout.
+            if (this.view === "history") return;
             this.args.coordinator.detachAll();
             if (this.disposed) return;
-        } else if (matchesKey(data, "x") && this.model.selected?.capabilities.stop) {
+        } else if (matchesKey(data, "x") && this.view === "active" && this.model.selected?.capabilities.stop) {
             this.args.coordinator.stop(this.model.selected);
             if (this.disposed) return;
-        } else if ((matchesKey(data, "p") || matchesKey(data, "s") || matchesKey(data, "r")) && this.model.selected) {
+        } else if ((matchesKey(data, "p") || matchesKey(data, "s") || matchesKey(data, "r")) && this.view === "active" && this.model.selected) {
             const selected = this.model.selected;
             const action: TaskControl | undefined = matchesKey(data, "p") ? selected.capabilities.pause ? "pause" : selected.capabilities.resume ? "resume" : undefined
                 : matchesKey(data, "s") ? selected.capabilities.skip ? "skip" : undefined : selected.capabilities.retry ? "retry" : undefined;
@@ -277,7 +308,7 @@ export class TaskPanel implements Component, Focusable {
             if (this.disposed) return;
             this.refresh();
         } else if (matchesKey(data, "enter") && this.page === "detail") {
-            if (this.model.selected?.capabilities.steer) this.openComposer(this.model.selected);
+            if (this.view === "active" && this.model.selected?.capabilities.steer) this.openComposer(this.model.selected);
             else return;
         } else if (matchesKey(data, "c")) {
             const path = this.detail?.path ?? this.model.selected?.artifacts[0]?.path;
@@ -344,11 +375,15 @@ export class TaskPanel implements Component, Focusable {
     }
     private listBody(width: number): string[] {
         if (this.cachedList?.width === width) return this.cachedList.lines;
-        const group = (label: string, rows: TaskRow[]) => [this.theme.fg("accent", label), ...(rows.length ? rows.flatMap(row => [taskLine(row.view, width, this.theme, {
+        const group = (label: string, rows: TaskRow[]) => [this.theme.fg("accent", label), ...(rows.length ? rows.flatMap(row => [taskLine(
+            this.view === "history" && row.view.description ? { ...row.view, title: `${row.view.title} · ${row.view.description}` } : row.view,
+            width, this.theme, {
             prefix: row.prefix, children: this.model.isCollapsed(row.view.key) ? row.descendantCount : undefined,
             selected: row.view.key === this.model.selected?.key, now: this.args.now?.(),
         }), ...messageLine(row, width, this.theme)]) : [this.theme.fg("dim", "No tasks")])];
-        const lines = [...group("Agents", this.rows.filter(row => row.view.kind === "agent" || row.view.kind === "workflow")), ...group("Processes", this.rows.filter(row => row.view.kind === "shell" || row.view.kind === "monitor"))].map(line => truncateToWidth(line, width, "…"));
+        const lines = (this.view === "history"
+            ? [...this.historyErrors.flatMap(error => wrapTextWithAnsi(cleanTaskText(error), width)), ...(this.rows.length ? group("Agents", this.rows) : this.historyErrors.length ? [] : [this.theme.fg("dim", "No subagent history for this session.")])]
+            : [...group("Agents", this.rows.filter(row => row.view.kind === "agent" || row.view.kind === "workflow")), ...group("Processes", this.rows.filter(row => row.view.kind === "shell" || row.view.kind === "monitor"))]).map(line => truncateToWidth(line, width, "…"));
         this.cachedList = { width, lines }; return lines;
     }
     private detailBody(width: number): string[] {
@@ -373,7 +408,8 @@ export class TaskPanel implements Component, Focusable {
             ? ["", ...sectionTitle("Messages", this.theme, width, `${messageEntries.length}${messagesOmitted ? ` shown · ${messagesOmitted} older omitted` : ""}`),
                 ...(messageEntries.length ? renderMessages(messageEntries, this.theme, width) : [this.theme.fg("dim", "Message content omitted by detail budget.")])]
             : [];
-        const hints = this.history.hint ? [this.theme.fg("warning", this.history.hint)] : [];
+        const hints = this.history.hint ? wrapTextWithAnsi(cleanTaskText(this.history.hint.slice(0, 2_000)), width)
+            .map(line => this.theme.fg("warning", line)) : [];
         if (conversation) this.detailRanges = this.detailRanges.map(range => ({ ...range, start: range.start + messages.length + hints.length, end: range.end + messages.length + hints.length }));
         else this.detailRanges = [];
         const lines = [...messages, ...hints, ...body];
@@ -388,10 +424,15 @@ export class TaskPanel implements Component, Focusable {
     private hints(width: number): string {
         const row = this.rows.find(row => row.view.key === this.model.selected?.key);
         const tree = row?.group ? this.model.isCollapsed(row.view.key) ? " · → Expand" : " · ← Collapse" : row?.view.parentKey ? " · ← Parent" : "";
-        const navigation = this.page === "detail" ? `Esc Back · ↑↓/jk Scroll${this.pending.entries.length ? " · Tab Area" : ""}` : "Esc Close · Enter Detail · ↑↓/jk Select";
+        const navigation = this.page === "detail" ? `Esc Back · ↑↓/jk Scroll${this.pending.entries.length ? " · Tab Area" : ""}` : `Esc Close · Enter Detail · ↑↓/jk Select · Tab ${this.view === "history" ? "Active" : "History"}`;
         return `${navigation}${width >= 70 ? " · Home/End" : ""}${this.page === "list" ? tree : ""}`;
     }
     private footerLines(width: number, rows: number, position: string): string[] {
+        if (this.view === "history") {
+            const lines = [this.hints(width), width >= 70 ? "c Copy path" : "c Copy"].flatMap(line => wrapTextWithAnsi(line, width));
+            if (width >= 100) lines[0] += ` · ${position}`;
+            return lines.slice(0, Math.max(1, rows - 2)).map(line => this.theme.fg("dim", truncateToWidth(line, width, "…")));
+        }
         const detach = this.args.config.shortcutBackground.join("/") || "/task-detach";
         const waits = this.args.coordinator.waitCount;
         const wide = width >= 70, caps = this.model.selected?.capabilities;
@@ -429,7 +470,7 @@ export class TaskPanel implements Component, Focusable {
         const agentDetail = this.page === "detail" && this.model.selected?.kind === "agent";
         const header = (agentDetail ? rows >= 3 : rows > (this.page === "detail" ? 3 : 1)) ? [agentDetail
             ? taskDetailTopLine(this.model.selected!, width, this.theme)
-            : this.theme.fg("accent", `Task Panel · ${this.page === "list" ? `Tasks (${this.rows.length})` : "Detail"}`)] : [];
+            : this.theme.fg("accent", `Task Panel · ${this.page === "list" ? `${this.view === "history" ? "History" : "Tasks"} (${this.rows.length})` : "Detail"}`)] : [];
         const scroll = this.activeScroll;
         const footer = { render: () => footerLines, invalidate() {} };
         let footerLines = this.footerLines(width, rows, "");
@@ -438,16 +479,16 @@ export class TaskPanel implements Component, Focusable {
         if (compactFooter) {
             const budget = Math.max(1, rows - 3);
             // Long navigation hints must not displace the action row in a tight terminal.
-            const caps = this.model.selected?.capabilities;
+            const caps = this.view === "active" ? this.model.selected?.capabilities : undefined;
             const actions = [caps?.stop ? "x Stop" : undefined, "c Copy", caps?.steer ? "Enter Message" : undefined,
                 caps?.pause ? "p Pause" : caps?.resume ? "p Resume" : undefined,
                 caps?.skip ? "s Skip" : undefined, caps?.retry ? "r Retry" : undefined,
-                `${this.args.config.shortcutBackground.join("/") || "/task-detach"} All waits`].filter(Boolean).join(" · ");
+                this.view === "active" ? `${this.args.config.shortcutBackground.join("/") || "/task-detach"} All waits` : undefined].filter(Boolean).join(" · ");
             const navigation = this.composer ? this.composer.input.render(width)[0] ?? "" : this.hints(width);
             const actionLines = wrapTextWithAnsi(actions, width);
             const keys = [caps?.stop ? "x" : undefined, "c", caps?.steer ? "Enter" : undefined,
                 caps?.pause || caps?.resume ? "p" : undefined, caps?.skip ? "s" : undefined, caps?.retry ? "r" : undefined].filter(Boolean).join("/");
-            const compactActions = `${keys} · ${this.args.config.shortcutBackground.join("/") || "/task-detach"} Detach`;
+            const compactActions = this.view === "history" ? "c Copy" : `${keys} · ${this.args.config.shortcutBackground.join("/") || "/task-detach"} Detach`;
             // Preserve every available key and the global detach chord before
             // optional labels/navigation when the full action text cannot fit.
             const actionRows = actionLines.length <= budget ? actionLines : wrapTextWithAnsi(compactActions, width).slice(0, budget);
@@ -521,6 +562,6 @@ export class TaskPanel implements Component, Focusable {
     dispose(): void {
         if (this.disposed) return;
         this.disposed = true; clearInterval(this.timer); this.timer = undefined; this.unsubscribe();
-        this.composer = undefined; this.reader = undefined; this.pending.accept(); this.model.dispose(); this.conversation.dispose(); this.history.clear(); this.expandedEntryIds.clear(); this.toolsExpanded = false; this.detailRanges = []; this.anchor = undefined; this.detail = undefined; this.rows = []; this.invalidate();
+        this.composer = undefined; this.reader = undefined; this.pending.accept(); this.activeModel.dispose(); this.historyModel.dispose(); this.historyErrors = []; this.conversation.dispose(); this.history.clear(); this.expandedEntryIds.clear(); this.toolsExpanded = false; this.detailRanges = []; this.anchor = undefined; this.detail = undefined; this.rows = []; this.invalidate();
     }
 }

@@ -51,8 +51,18 @@ export class TaskPanelModel {
     private readonly retained = new Map<string, TaskView>();
     private current: readonly TaskView[] = [];
     selected: TaskView | undefined;
+    private readonly options: { retainTerminal?: boolean };
+    constructor(options: { retainTerminal?: boolean } = {}) { this.options = options; }
+    /** Includes collapsed descendants and the pinned final selection for cross-page dedup. */
+    get retainedViews(): readonly TaskView[] {
+        return this.selected && !this.current.some(view => view.key === this.selected?.key) ? [...this.current, this.selected] : this.current;
+    }
 
     refresh(views: readonly TaskView[], now = Date.now()): TaskRow[] {
+        if (this.options.retainTerminal) {
+            this.retained.clear();
+            if (this.selected && !views.some(view => view.key === this.selected?.key)) this.selected = undefined;
+        }
         for (const view of views) this.retained.set(view.key, view);
         // Keep a completed group together even when backend metadata sweep starts.
         const all = [...this.retained.values()];
@@ -68,7 +78,7 @@ export class TaskPanelModel {
         const liveKeys = new Set(views.map(view => view.key));
         this.current = all.filter(view => {
             const root = rootOf(view);
-            const keep = !isTerminal(root) ? liveKeys.has(root.key) : root.endedAt !== undefined && now - root.endedAt < FINISHED_LINGER_MS;
+            const keep = this.options.retainTerminal || (!isTerminal(root) ? liveKeys.has(root.key) : root.endedAt !== undefined && now - root.endedAt < FINISHED_LINGER_MS);
             if (!keep) this.retained.delete(view.key);
             return keep;
         });
