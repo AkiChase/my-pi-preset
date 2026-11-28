@@ -19,6 +19,7 @@ const { setDefaultMaxTurns } = await import("../src/agent-runner.ts");
 const { createNestedSubagentTools } = await import("../src/nested-tools.ts");
 import type { AgentRecord, NotificationDetails } from "../src/types.ts";
 const { default: agentTasks } = await import("../src/index.ts");
+const { allocatePersistentAgent, registryLocatorForRootSession, updatePersistentAgent } = await import("../src/subagent-registry.ts");
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>(done => { resolve = done; });
@@ -27,7 +28,7 @@ function deferred<T>() {
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 
-async function factory(settings: Record<string, unknown> = {}, extra: AgentManagerDependencies = {}, host: { send?: (message: { customType: string; content: unknown; details?: NotificationDetails }) => void; exec?: ExtensionAPI["exec"]; flag?: string; localLifecycle?: boolean; onEvent?: (name: string) => void; customAgent?: boolean; ui?: ExtensionToolContext["ui"]; beforeStart?: (coordinator: TaskCoordinator, lifecycle: TaskLifecycle) => void; onSource?: (source: import("../../task-ui/types.ts").TaskSource, lifecycle: TaskLifecycle) => void } = {}) {
+async function factory(settings: Record<string, unknown> = {}, extra: AgentManagerDependencies = {}, host: { send?: (message: { customType: string; content: unknown; details?: NotificationDetails }) => void; exec?: ExtensionAPI["exec"]; flag?: string; localLifecycle?: boolean; onEvent?: (name: string) => void; customAgent?: boolean; ui?: ExtensionToolContext["ui"]; beforeStart?: (coordinator: TaskCoordinator, lifecycle: TaskLifecycle, rootSessionFile: string) => void; onSource?: (source: import("../../task-ui/types.ts").TaskSource, lifecycle: TaskLifecycle) => void } = {}) {
   const root = mkdtempSync(join(tmpdir(), "agent-tool-waits-")), cwd = join(root, "cwd"), config = join(root, "agent"), rootSessionFile = join(root, "root.jsonl");
   mkdirSync(cwd); mkdirSync(config); writeFileSync(rootSessionFile, "");
   writeFileSync(join(config, "agent-tasks.json"), JSON.stringify({ outputTranscript: true, defaultJoinMode: "async", ...settings }));
@@ -104,7 +105,7 @@ async function factory(settings: Record<string, unknown> = {}, extra: AgentManag
     sessionManager: { getSessionId: () => "offline-test", getBranch: () => [], getSessionFile: () => rootSessionFile }, modelRegistry: {},
   } as unknown as ExtensionToolContext;
   if (host.ui) { ctx.ui = host.ui; ctx.hasUI = true; }
-  host.beforeStart?.(coordinator, lifecycle);
+  host.beforeStart?.(coordinator, lifecycle, rootSessionFile);
   await handlers.get("session_start")![0]!(undefined, ctx);
   // The existing backend registry is observed, not replaced with a fake manager.
   const registry = Reflect.get(globalThis, Symbol.for("pi-subagents:manager")) as {
@@ -168,6 +169,30 @@ for (const background of [false, true]) void it(`legacy model turn limit cannot 
     f.resumes[0]!.finish(); await tick(); await pause(260);
     assert.equal(f.notices[1]?.details?.maxTurns, 9);
   } finally { await f.close(); await Promise.allSettled(pending); setDefaultMaxTurns(undefined); }
+});
+
+for (const background of [false, true]) void it(`top-level ${background ? "background" : "foreground"} resume after restart reopens the registry session file like other entries`, async () => {
+  let id = "", sessionFile = "";
+  const f = await factory({}, {}, { beforeStart(_coordinator, _lifecycle, rootSessionFile) {
+    const locator = registryLocatorForRootSession(rootSessionFile);
+    const entry = allocatePersistentAgent(locator, "general-purpose", undefined, { description: "restored" });
+    sessionFile = join(dirname(rootSessionFile), "restored-child.jsonl"); writeFileSync(sessionFile, "");
+    updatePersistentAgent(locator, entry.agentId, { status: "completed", sessionFile }, 1);
+    id = entry.agentId;
+  } });
+  const pending: Promise<unknown>[] = [];
+  try {
+    assert.equal(f.registry.getRecord(id)?.session, undefined, "restart projection has no live session");
+    const resume = f.start(background, { resume: id }); pending.push(resume); void resume.catch(() => {}); await tick();
+    assert.equal(f.calls.length, 1, "disk resume reaches the persistent runner path");
+    assert.equal(f.calls[0]!.options.agentId, id);
+    assert.equal(f.calls[0]!.options.resumeSessionFile, sessionFile);
+    f.calls[0]!.finish("restored answer");
+    const result = await resume;
+    assert.notEqual(result.isError, true);
+    assert.doesNotMatch(text(result), /no active session/);
+    assert.match(text(result), background ? /resumed in background/ : /restored answer/);
+  } finally { await f.close(); await Promise.allSettled(pending); }
 });
 
 void it("scheduling is gone: legacy schedulingEnabled is ignored and a schedule field is refused before any spawn", async () => {

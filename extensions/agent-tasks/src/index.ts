@@ -1456,7 +1456,8 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       const resumeTarget = params.resume === undefined ? undefined : manager.getRecord(params.resume);
       if (params.resume !== undefined) {
         if (!resumeTarget || !isTopLevelAgent(resumeTarget)) return errorResult(`Agent not found: "${params.resume}".`);
-        if (!resumeTarget.session) return errorResult(`Agent "${params.resume}" has no active session to resume.`);
+        // A restart leaves registry projections without live sessions; those
+        // continue through resumePersistent below, like the other resume entries.
         if (manager.isRunActive(resumeTarget.id) || resumeTarget.status === "running" || resumeTarget.status === "queued") return errorResult(`Agent "${params.resume}" is still active — use subagent_message or agent_manage wait.`);
       }
       const rawType = (resumeTarget?.type ?? params.subagent_type) as SubagentType;
