@@ -85,9 +85,18 @@ Pi 1.6.1、已有 tmux，独立 server `tmux -L storage-ebqlju`；`env -i` 显�
 - reviewer 最后修改的是身份再验证和 hint 预算/净化/换行，主会话实际 TUI 覆盖此前存储/重启/详情路径，最终净化/换行有组件回归，未把先前 TUI 当作最后全部视觉改动验收。
 - 在线模型、真实 worktree/provider 端到端、其他主题/regular 模式、物理鼠标/IME：NOT_RUN；worktree 根位置由 SDK runner 和假 worktree 夹具断言。
 
-## 尚未批准的原有问题
+## 原有恢复入口问题（已获批并修复）
 
-独立审查确认 `extensions/agent-tasks/src/index.ts` 顶层 subagent_run admission 的 `if (!resumeTarget.session) return errorResult(...)` 在任务前已存在，挡住同文件后续 `!existing.session → manager.resumePersistent` 分支。重启历史查看通过，但顶层工具磁盘 resume 的原有入口缺陷仍在；R4 的重启恢复验收不能标为满足。用户要求先说明，当前没有批准更改；已具体解释前后两个分支的冲突，等待决定。未扩展实施范围。为便于后续复现与验证，本次拥有的 `/tmp/subagent-session-storage.EBqLJu/`（隔离会话、fixture 和检查日志）暂保留；两个 Pi 进程已正常退出，test tmux server 已结束，未宣称临时目录清理完成。
+独立审查确认 `extensions/agent-tasks/src/index.ts` 顶层 subagent_run admission 的 `if (!resumeTarget.session) return errorResult(...)` 在任务前已存在，挡住同文件后续 `!existing.session → manager.resumePersistent` 分支；`@agent:resume` 与嵌套 `subagent_run` 已按 session 有无分流。用户在解释后批准统一。
+
+- 修改：删除该提前检查，没有 live session 的注册表记录进入已有 `resumePersistent`；保留不存在/仍运行检查，文件缺失、类型禁用、注册表不一致仍由 `resumePersistent` 报错。不迁移、不自动恢复、不增加会话切换。
+- 回归：`tool-waits.test.ts` 新增前台/后台两例，`session_start` 前写入真实注册表记录，经真实注册的顶层 `subagent_run` 恢复，断言 runner 收到原 agentId 与原 `resumeSessionFile`，结果无 “no active session”。
+- `PI_CODING_AGENT_DIR=<本次临时目录>/resume-fix/agent node --test --test-name-pattern 'resume after restart' extensions/agent-tasks/__tests__/tool-waits.test.ts`：修复前 stash index.ts 后退出 1、2/2 失败；修复后退出 0、2/2 通过。
+- `PI_SDK_DIR=<已有 SDK> PI_CODING_AGENT_DIR=<本次临时目录>/main-check-agent pnpm run check` 退出 0、1997/1997；`git diff --check` 退出 0。
+- 提交：`42f10d4` fix(agent-tasks): allow top-level resume of restored subagents。
+- 真实终端中未额外驱动该工具恢复（离线 provider 需脚本化恢复回合）；证据为工具层回归，非 TUI。
+
+临时目录 `/tmp/subagent-session-storage.EBqLJu/`（隔离会话、fixture 和检查日志）暂保留供复查；两个 Pi 进程已正常退出，test tmux server 已结束，未宣称临时目录清理完成。
 
 ## 约束
 

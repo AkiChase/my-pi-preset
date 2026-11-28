@@ -52,7 +52,7 @@ subagent 是主会话调起的工作单元，不是主会话的 `/fork` 或 `/cl
 
 ## 验收备注
 
-独立审查发现原有顶层 `subagent_run` 入口在重启后拒绝没有 live session 的注册表记录，导致已有 `resumePersistent` 分支不可达。新路径的 SDK 原位恢复和历史只读查看已通过，但完整“重启后的工具恢复”验收暂不满足；用户要求先具体解释，修复尚未获批，详见 implement.md。任务保持 in_progress，不归档。
+独立审查发现原有顶层 `subagent_run` 入口在重启后拒绝没有 live session 的注册表记录，导致已有 `resumePersistent` 分支不可达。用户批准后已与 `@agent:resume`、嵌套 `subagent_run` 统一（`42f10d4`，含工具层回归），重启后的工具恢复验收满足。任务保持 in_progress，未归档。
 
 ## Out of Scope
 
