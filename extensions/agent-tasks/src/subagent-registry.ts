@@ -3,6 +3,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, re
 import { basename, dirname, isAbsolute, join } from "node:path";
 
 export const SUBAGENT_REGISTRY_VERSION = 1;
+export const MAX_PERSISTENT_DESCRIPTION = 4096;
 
 export type PersistentAgentStatus = "queued" | "running" | "completed" | "steered" | "aborted" | "stopped" | "error" | "interrupted";
 
@@ -14,6 +15,7 @@ export interface RootRegistryLocator {
 export interface PersistentAgentEntry {
   agentId: string;
   type: string;
+  description?: string;
   index: number;
   parentAgentId: string | null;
   sessionFile?: string;
@@ -64,6 +66,7 @@ function assertEntry(entry: unknown, agentId: string): asserts entry is Persiste
   const index = value.index;
   const status = value.status;
   if (!PERSISTENT_AGENT_ID.test(agentId) || value.agentId !== agentId || typeof value.type !== "string" || !value.type.trim() ||
+    (value.description !== undefined && (typeof value.description !== "string" || value.description.length > MAX_PERSISTENT_DESCRIPTION)) ||
     typeof index !== "number" || !Number.isSafeInteger(index) || index < 0 ||
     (value.parentAgentId !== null && (typeof value.parentAgentId !== "string" || !PERSISTENT_AGENT_ID.test(value.parentAgentId))) ||
     (value.sessionFile !== undefined && (typeof value.sessionFile !== "string" || !isAbsolute(value.sessionFile) || !value.sessionFile.endsWith(".jsonl"))) ||
@@ -136,8 +139,11 @@ export function allocatePersistentAgent(
   locator: RootRegistryLocator,
   type: string,
   parentAgentId: string | undefined,
-  options: { now?: () => number; uuid?: () => string } = {},
+  options: { now?: () => number; uuid?: () => string; description?: string } = {},
 ): PersistentAgentEntry {
+  if (options.description !== undefined && (typeof options.description !== "string" || options.description.length > MAX_PERSISTENT_DESCRIPTION)) {
+    throw new Error("Invalid persistent subagent description.");
+  }
   const registry = loadOrCreate(locator);
   if (parentAgentId !== undefined && !registry.agents[parentAgentId]) {
     throw new Error(`Cannot create nested subagent: parent "${parentAgentId}" is not in the root registry.`);
@@ -159,6 +165,7 @@ export function allocatePersistentAgent(
   const entry: PersistentAgentEntry = {
     agentId,
     type,
+    ...(options.description !== undefined ? { description: options.description } : {}),
     index,
     parentAgentId: parentAgentId ?? null,
     status: "queued",

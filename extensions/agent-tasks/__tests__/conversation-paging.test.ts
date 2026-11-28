@@ -1,12 +1,65 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import "./source-loader.mjs";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { AgentRecord } from "../src/types.ts";
+import type { AgentManager } from "../src/agent-manager.ts";
+const { TaskCoordinator } = await import("../../task-ui/coordinator.ts");
+const { createAgentTaskSource } = await import("../src/source.ts");
 const { ConversationPager, MAX_SCAN_BYTES, MAX_SCAN_MESSAGES } = await import("../src/conversation-paging.ts");
 const user = (text: string) => ({ role: "user", content: text });
 const jsonl = (messages: unknown[]) => messages.map(message => JSON.stringify({ message })).join("\n") + "\n";
+
+void it("reads real SDK session entries in file order, skipping metadata and system messages", () => {
+    const dir = mkdtempSync(join(tmpdir(), "paging-session-")), pager = new ConversationPager();
+    try {
+        const session = SessionManager.create(dir, dir);
+        session.appendModelChange("offline", "fixture"); session.appendThinkingLevelChange("off");
+        session.appendCustomMessageEntry("hidden", "startup", false);
+        session.appendMessage({ role: "user", content: "First prompt", timestamp: 1 });
+        session.appendMessage({ role: "system", content: "Private system", timestamp: 2 });
+        session.appendMessage({ role: "assistant", content: [{ type: "text", text: "Reply" }], api: "openai-responses", provider: "offline", model: "fixture", stopReason: "stop", timestamp: 3,
+            usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } });
+        session.appendMessage({ role: "user", content: "Follow-up", timestamp: 4 });
+        let page = pager.transcriptPage("session", session.getSessionFile()!, { limit: 2 });
+        const entries = [...page.entries];
+        while (page.hasOlder) {
+            page = pager.transcriptPage("session", session.getSessionFile()!, { direction: "before", cursor: page.before, limit: 2 });
+            entries.unshift(...page.entries);
+        }
+        assert.deepEqual(entries.map(entry => entry.kind), ["user", "assistant", "user"]);
+        assert.deepEqual(entries.map(entry => "text" in entry ? entry.text : ""), ["First prompt", "Reply", "Follow-up"]);
+    } finally { pager.dispose(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+void it("released details prefer readable session files, fall back to output, and never write either", () => {
+    const dir = mkdtempSync(join(tmpdir(), "paging-source-")), coordinator = new TaskCoordinator();
+    const session = SessionManager.create(dir, dir);
+    session.appendMessage({ role: "user", content: "Persisted prompt", timestamp: 1 });
+    const file = session.getSessionFile()!, output = join(dir, "child.output");
+    writeFileSync(output, jsonl([user("Output fallback")]));
+    const record: AgentRecord = { id: "child", type: "Explore", description: "test", runId: "1", status: "completed", startedAt: 1, completedAt: 2,
+        toolUses: 0, compactionCount: 0, lifetimeUsage: { input: 0, output: 0, cacheWrite: 0, cost: 0 }, sessionFile: file, outputFile: output };
+    const manager = { getRecord: () => record } as unknown as AgentManager;
+    const source = createAgentTaskSource(manager, coordinator, new Map(), { observe: false });
+    const identity = { sourceId: "agent", taskId: "child", runId: "1" };
+    try {
+        const before = readFileSync(file, "utf8"), mtime = statSync(file).mtimeMs;
+        const page = () => source.detail(identity, { conversationPage: {} })!;
+        assert.equal(page().path, file);
+        assert.deepEqual(page().conversation!.map(entry => "text" in entry ? entry.text : ""), ["Persisted prompt"]);
+        assert.equal(readFileSync(file, "utf8"), before); assert.equal(statSync(file).mtimeMs, mtime);
+        record.outputFile = undefined;
+        assert.equal(page().conversationPage!.source, "transcript");
+        record.outputFile = output; rmSync(file);
+        assert.deepEqual(page().conversation!.map(entry => "text" in entry ? entry.text : ""), ["Output fallback"]);
+        assert.equal(page().path, output);
+        rmSync(output); assert.equal(page().conversationPage!.status, "unavailable");
+    } finally { source.dispose(); coordinator.dispose(); rmSync(dir, { recursive: true, force: true }); }
+});
 
 void it("adapts latest sampling, skips hidden messages and progresses through strict scan budgets", () => {
     const pager = new ConversationPager(), owner = {};

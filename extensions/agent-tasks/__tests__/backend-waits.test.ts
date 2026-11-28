@@ -332,6 +332,7 @@ void it("source freezes all owned/workflow/queued/no-session views, reads bounde
     assert.equal(f.source.detail(identity, { limit: Infinity })!.text.length, 16000);
     assert.deepEqual(f.source.detail(identity)!.conversation ?? [], [], "non-JSON transcript yields no structured entries");
     const liveSession = record.session; record.session = undefined;
+    if (record.sessionFile) rmSync(record.sessionFile); // Explicitly unavailable for the output-fallback case.
     writeFileSync(record.outputFile, [{ role: "user", content: "task prompt" }, { role: "assistant", content: [{ type: "text", text: "answer" }] }]
       .map(message => JSON.stringify({ type: message.role, message })).join("\n") + "\n");
     assert.deepEqual(f.source.detail(identity)!.conversation?.map(entry => entry.kind), ["user", "assistant"], "swept session falls back to the transcript");
@@ -733,6 +734,7 @@ void it("explicit latest paging preserves record-only terminal outcomes without 
     const older = f.coordinator.detail(identity, { conversationPage: { direction: "before", cursor: latest.before } })!.conversationPage!;
     assert.ok(older.entries.every(e => e.kind === "user"));
     record.session = undefined;
+    rmSync(record.sessionFile!); // No readable artifact remains: retain record-only terminal annotations.
     const unavailable = f.coordinator.detail(identity, { conversationPage: {} })!.conversationPage!;
     assert.equal(unavailable.status, "unavailable"); assert.equal(unavailable.entries.length, 2);
   } finally { await f.close(); }

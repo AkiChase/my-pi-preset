@@ -22,7 +22,7 @@ import { normalizeAgentDescription } from "./spawn-input.ts";
 import { createAgentManagement } from "./management.ts";
 import { createAgentTaskSource } from "./source.ts";
 import { getAgentConversation } from "./agent-runner.ts";
-import { allocatePersistentAgent, loadSubagentRegistry, markRunningAgentsInterrupted, registryLocatorForRootSession, updatePersistentAgent, type PersistentAgentEntry, type RootRegistryLocator } from "./subagent-registry.ts";
+import { MAX_PERSISTENT_DESCRIPTION, allocatePersistentAgent, loadSubagentRegistry, markRunningAgentsInterrupted, registryLocatorForRootSession, updatePersistentAgent, type PersistentAgentEntry, type RootRegistryLocator } from "./subagent-registry.ts";
 import type { DetachReason, TaskIdentity, ToolCallState } from "../../task-ui/types.ts";
 import { existsSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -723,7 +723,7 @@ export class AgentManager {
       throw new Error("Subagents require a persisted parent session; start Pi without --no-session.");
     }
     const registryLocator = inheritedLocator ?? registryLocatorForRootSession(rootSessionFile);
-    const persistent = options.persistentEntry ?? allocatePersistentAgent(registryLocator, type, options.parentAgentId);
+    const persistent = options.persistentEntry ?? allocatePersistentAgent(registryLocator, type, options.parentAgentId, { description: description.slice(0, MAX_PERSISTENT_DESCRIPTION) });
     if (persistent.type !== type || persistent.parentAgentId !== (options.parentAgentId ?? null)) {
       throw new Error(`Persistent subagent identity does not match this recovery scope: "${persistent.agentId}".`);
     }

@@ -7,6 +7,7 @@ import {
   allocatePersistentAgent,
   loadSubagentRegistry,
   markRunningAgentsInterrupted,
+  MAX_PERSISTENT_DESCRIPTION,
   registryLocatorForRootSession,
   subagentSessionDir,
   updatePersistentAgent,
@@ -132,6 +133,24 @@ void it("records direct ownership scopes without flattening a descendant tree", 
     assert.deepEqual(Object.values(registry.agents).filter(entry => entry.parentAgentId === root.agentId).map(entry => entry.agentId), [child.agentId]);
     assert.deepEqual(Object.values(registry.agents).filter(entry => entry.parentAgentId === child.agentId).map(entry => entry.agentId), [grandchild.agentId]);
     assert.equal(registry.agents[root.agentId]?.interruptionReason, "pi_exit");
+  } finally { test.dispose(); }
+});
+
+void it("accepts optional bounded descriptions and keeps legacy entries valid", () => {
+  const test = fixture();
+  try {
+    const old = allocatePersistentAgent(test.locator, "Explore", undefined);
+    const fresh = allocatePersistentAgent(test.locator, "Plan", undefined, { description: "检查历史会话" });
+    const registry = loadSubagentRegistry(test.locator)!;
+    assert.equal(registry.agents[old.agentId]!.description, undefined);
+    assert.equal(registry.agents[fresh.agentId]!.description, "检查历史会话");
+    const before = readFileSync(test.locator.registryFile, "utf8");
+    assert.throws(() => allocatePersistentAgent(test.locator, "Plan", undefined, { description: "x".repeat(MAX_PERSISTENT_DESCRIPTION + 1) }), /description/);
+    assert.equal(readFileSync(test.locator.registryFile, "utf8"), before);
+    for (const description of [42, "x".repeat(MAX_PERSISTENT_DESCRIPTION + 1)]) {
+      writeFileSync(test.locator.registryFile, JSON.stringify({ ...registry, agents: { ...registry.agents, [fresh.agentId]: { ...fresh, description } } }));
+      assert.throws(() => loadSubagentRegistry(test.locator), /Invalid subagent registry entry/);
+    }
   } finally { test.dispose(); }
 });
 

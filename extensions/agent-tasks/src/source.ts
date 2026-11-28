@@ -214,8 +214,11 @@ export function createAgentTaskSource(manager: AgentManager, coordinator: TaskCo
       const record = manager.getRecord(identity.taskId);
       if (!record || record.runId !== identity.runId || (options.filter && !options.filter(record))) return undefined;
       // The source owns stable IDs and bounded cursors, even for legacy latest reads.
+      const sessionPage = !record.session && record.sessionFile
+        ? pager.transcriptPage(taskKey(identity), record.sessionFile, request?.conversationPage) : undefined;
       const rawPage = record.session
         ? pager.livePage(taskKey(identity), record.session, record.session.messages, record.compactionCount, request?.conversationPage)
+        : sessionPage && sessionPage.status !== "unavailable" ? sessionPage
         : record.outputFile ? pager.transcriptPage(taskKey(identity), record.outputFile, request?.conversationPage) : pager.unavailable();
       // Terminal annotations are not transcript positions. Only append at the
       // latest boundary; keep both cursors anchored to real messages unchanged.
@@ -233,8 +236,9 @@ export function createAgentTaskSource(manager: AgentManager, coordinator: TaskCo
       };
       const messages = executionMessages(record, identity.runId, range(request).limit);
       if (messages.entries.length || messages.omitted) Object.assign(conversation, { messages: messages.entries, ...(messages.omitted ? { messagesOmitted: messages.omitted } : {}) });
-      if (record.outputFile) {
-        const detail = fileDetail(record.outputFile, request);
+      const detailPath = sessionPage && sessionPage.status !== "unavailable" ? record.sessionFile : record.outputFile;
+      if (detailPath) {
+        const detail = fileDetail(detailPath, request);
         if (detail) return Object.freeze({ ...detail, ...conversation });
       }
       // Do not materialize the full conversation: bound each extraction and the
