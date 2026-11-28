@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { it } from "node:test";
 import type { AgentSession, AgentSessionEvent, DefaultResourceLoader, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import "./source-loader.mjs";
@@ -66,6 +66,82 @@ function fixture(boundary?: Boundary) {
     },
   };
 }
+
+// Keep the expensive runner seams, but use the actual SDK persistence owner.
+function persistentFixture() {
+  const f = fixture();
+  const root = SessionManager.create(f.ctx.cwd);
+  root.appendMessage({ role: "user", content: "Root conversation", timestamp: 1 });
+  Object.assign(f.ctx.sessionManager, { getSessionFile: () => root.getSessionFile(), getBranch: () => root.getBranch() });
+  let child: SessionManager | undefined;
+  Object.assign(f.deps, { createAgentSession: async (options: Parameters<typeof import("@earendil-works/pi-coding-agent").createAgentSession>[0]) => {
+    child = options!.sessionManager!;
+    Object.defineProperty(f.session, "sessionManager", { value: child, configurable: true });
+    f.session.sendCustomMessage = async message => { child!.appendCustomMessageEntry(message.customType, message.content, message.display, message.details); };
+    f.session.setSessionName = name => { child!.appendSessionInfo(name); };
+    f.session.prompt = async prompt => { child!.appendMessage({ role: "user", content: prompt, timestamp: 2 }); };
+    return { session: f.session } as Awaited<ReturnType<NonNullable<AgentRunnerDependencies["createAgentSession"]>>>;
+  } });
+  return { ...f, root, get child() { return child!; } };
+}
+
+void it("actual manager/runner stores root, nested, workflow and worktree children outside native session discovery", async () => {
+  const f = persistentFixture();
+  const { subagentSessionDir, loadSubagentRegistry, registryLocatorForRootSession } = await import("../src/subagent-registry.ts");
+  const tree = join(f.ctx.cwd, "worktree"); mkdirSync(tree);
+  const manager = new AgentManager(undefined, 1, undefined, undefined, undefined, {
+    worktreeEnabled: () => true,
+    createWorktree: async () => ({ path: tree, workPath: tree, branch: "offline", baseSha: "base" }),
+    cleanupWorktree: async () => ({ hasChanges: false }),
+    runAgent: (ctx, type, prompt, options) => runAgent(ctx, type, prompt, options, f.deps),
+  });
+  try {
+    const parent = manager.spawn(f.pi, f.ctx, "general-purpose", "parent", { isolated: true });
+    await manager.waitForAll();
+    const locator = registryLocatorForRootSession(f.root.getSessionFile()!);
+    const expected = subagentSessionDir(locator);
+    for (const options of [{ parentAgentId: parent }, { workflowId: "offline" }, { isolation: "worktree" as const }]) {
+      // A nested caller's own session is not the storage root.
+      const ctx = options.parentAgentId ? { ...f.ctx, sessionManager: f.child } : f.ctx;
+      const id = manager.spawn(f.pi, ctx, "general-purpose", "child", { ...options, isolated: true });
+      await manager.waitForAll();
+      const file = manager.getRecord(id)!.sessionFile!;
+      assert.equal(dirname(file), expected);
+      const header = JSON.parse(readFileSync(file, "utf8").split("\n")[0]!);
+      assert.equal(Object.hasOwn(header, "parentSession"), false);
+      assert.equal(header.cwd, options.isolation ? tree : f.ctx.cwd);
+      assert.equal(loadSubagentRegistry(locator)!.agents[id]!.sessionFile, file);
+    }
+    assert.equal(dirname(manager.getRecord(parent)!.sessionFile!), expected);
+    assert.deepEqual((await SessionManager.list(f.ctx.cwd)).map(info => info.path), [f.root.getSessionFile()]);
+    assert.deepEqual((await SessionManager.listAll()).map(info => info.path), [f.root.getSessionFile()]);
+    assert.deepEqual((await SessionManager.listAll(f.root.getSessionDir())).map(info => info.path), [f.root.getSessionFile()]);
+    const file = f.child.getSessionFile()!;
+    await runAgent(f.ctx, "general-purpose", "resume", { ...f.options, registryLocator: locator, resumeSessionFile: file }, f.deps);
+    assert.equal(f.child.getSessionFile(), file);
+    assert.equal(f.child.getBranch().filter(entry => entry.type === "message").length, 2);
+  } finally { await manager.dispose(); await f.close(); }
+});
+
+void it("actual runner honors explicit sessionDir and reopens legacy paths without moving or rewriting their header", async () => {
+  const f = persistentFixture();
+  const { registerAgents } = await import("../src/agent-types.ts");
+  const { DEFAULT_AGENTS } = await import("../src/default-agents.ts");
+  const { registryLocatorForRootSession } = await import("../src/subagent-registry.ts");
+  const legacy = SessionManager.create(f.ctx.cwd, join(f.ctx.cwd, "legacy"), { parentSession: f.root.getSessionFile() });
+  legacy.appendMessage({ role: "user", content: "Old prompt", timestamp: 1 });
+  const header = readFileSync(legacy.getSessionFile()!, "utf8").split("\n")[0];
+  registerAgents(new Map([["custom-storage", { ...DEFAULT_AGENTS.get("general-purpose")!, name: "custom-storage", sessionDir: "explicit" }]]));
+  try {
+    const options = { ...f.options, registryLocator: registryLocatorForRootSession(f.root.getSessionFile()!) };
+    await runAgent(f.ctx, "custom-storage", "new", options, f.deps);
+    assert.equal(dirname(f.child.getSessionFile()!), join(f.ctx.cwd, "explicit"));
+    await runAgent(f.ctx, "custom-storage", "continue", { ...options, resumeSessionFile: legacy.getSessionFile() }, f.deps);
+    assert.equal(f.child.getSessionFile(), legacy.getSessionFile());
+    assert.equal(readFileSync(legacy.getSessionFile()!, "utf8").split("\n")[0], header);
+    assert.equal(f.child.getBranch().filter(entry => entry.type === "message").length, 2);
+  } finally { registerAgents(new Map()); await f.close(); }
+});
 
 for (const boundary of ["env", "reload", "create", "bind", "callback", "prompt"] as const) {
   void it(`actual runner cancellation at ${boundary} never starts a prompt and closes partial sessions once`, async () => {

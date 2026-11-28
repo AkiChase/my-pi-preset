@@ -54,6 +54,10 @@ export function registryLocatorForRootSession(rootSessionFile: string): RootRegi
   };
 }
 
+export function subagentSessionDir(locator: RootRegistryLocator): string {
+  return join(dirname(locator.rootSessionFile), `${basename(locator.rootSessionFile, ".jsonl")}.subagents`);
+}
+
 function assertEntry(entry: unknown, agentId: string): asserts entry is PersistentAgentEntry {
   if (!entry || typeof entry !== "object") throw new Error(`Invalid subagent registry entry: ${agentId}`);
   const value = entry as Record<string, unknown>;

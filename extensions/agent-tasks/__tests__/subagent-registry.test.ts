@@ -8,6 +8,7 @@ import {
   loadSubagentRegistry,
   markRunningAgentsInterrupted,
   registryLocatorForRootSession,
+  subagentSessionDir,
   updatePersistentAgent,
 } from "../src/subagent-registry.ts";
 
@@ -18,6 +19,12 @@ function fixture() {
   const locator = registryLocatorForRootSession(rootSessionFile);
   return { dir, locator, dispose: () => rmSync(dir, { recursive: true, force: true }) };
 }
+
+void it("derives the child directory alongside the root registry", () => {
+  const locator = registryLocatorForRootSession("/sessions/project/root.jsonl");
+  assert.equal(subagentSessionDir(locator), "/sessions/project/root.subagents");
+  assert.equal(locator.registryFile, "/sessions/project/root.subagents.json");
+});
 
 void it("persists readable IDs with parent-local indexes", () => {
   const test = fixture();

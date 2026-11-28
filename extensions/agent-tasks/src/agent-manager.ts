@@ -936,6 +936,7 @@ export class AgentManager {
       canEmitShutdown: () => this.hostEffectsAllowed,
       pi,
       agentId: id,
+      registryLocator: record.registryLocator,
       model: options.model,
       // Admission already resolved this run's limit. Zero explicitly freezes
       // unlimited; undefined would let the runner re-read config after bind.

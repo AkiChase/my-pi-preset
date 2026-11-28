@@ -35,6 +35,7 @@ import { createStructuredCapture, createStructuredOutputTool, structuredRetryPro
 import { createReplyToParentTool, type ParentChannel } from "./parent-messaging.ts";
 import type { SubagentType, ThinkingLevel } from "./types.ts";
 import type { LifetimeUsage } from "./usage.ts";
+import { subagentSessionDir, type RootRegistryLocator } from "./subagent-registry.ts";
 import type { CompiledSchema } from "./workflow/json-schema.ts";
 
 /**
@@ -401,6 +402,8 @@ export interface RunOptions {
   pi: ExtensionAPI;
   /** Manager-assigned id; suffixes session name to disambiguate parallel spawns (e.g. `Explore#a1b2c3d4`). */
   agentId?: string;
+  /** Root persistence owner, shared by nested and worktree children. */
+  registryLocator?: RootRegistryLocator;
   model?: Model<any>;
   maxTurns?: number;
   signal?: AbortSignal;
@@ -1069,12 +1072,9 @@ export async function runAgent(
     // header (cwd, parent) and history, so none of the create-time options
     // apply. `sessionDir` still matters for a later /new or /branch off it.
     ? SessionManager.open(options.resumeSessionFile, configuredSessionDir ?? defaultSessionDir)
-    : SessionManager.create(effectiveCwd, configuredSessionDir ?? defaultSessionDir, {
-          // Optional metadata — it only nests the subagent under its spawner in
-          // `/resume`. A bare programmatic context must still persist rather
-          // than silently creating an unrecoverable in-memory child.
-          parentSession: ctx.sessionManager?.getSessionFile?.(),
-        });
+    : SessionManager.create(effectiveCwd, configuredSessionDir ?? (
+        options.registryLocator ? subagentSessionDir(options.registryLocator) : defaultSessionDir
+      ));
 
   // Pi 0.80.8 replaced createAgentSession's modelRegistry option with
   // modelRuntime, but ExtensionContext still exposes only the registry facade.
