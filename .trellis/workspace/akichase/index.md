@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 75
-- **Last Active**: 2026-11-27
+- **Total Sessions**: 76
+- **Last Active**: 2026-11-30
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~581 | Active |
+| `journal-2.md` | ~606 | Active |
 | `journal-1.md` | ~1975 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 76 | 2026-11-30 | Subagent session storage | `83526b1`, `cd4edbd`, `e9b71e9`, `42f10d4` | `main` |
 | 75 | 2026-11-27 | Status bar latest-prompt TPS/TTFT | `032ba9d` | `main` |
 | 74 | 2026-11-26 | Subagent attention notices wake parent waits | `54d81c1` | `main` |
 | 73 | 2026-11-26 | 统一 Session Name 与 Recap 模型模式收尾 | `65d10a7`, `3888508`, `0eb18c4e14da3d94e2da97a5466a5e8ebca633af` | `main` |

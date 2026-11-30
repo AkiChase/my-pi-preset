@@ -579,3 +579,28 @@ Added runtime-only per-prompt decode TPS and TTFT to the status-bar footer usage
 ### Status
 
 [OK] **Completed**
+
+
+## Session 76: Subagent session storage
+<!-- trellis-session: v=2 fp=71ea6fa7b9247931 -->
+
+**Date**: 2026-11-30
+**Task**: Subagent session storage
+**Branch**: `main`
+
+### Summary
+
+Subagent sessions now live under <root>.subagents/ without parentSession (hidden from /resume); released details read session files; /tasks gained a read-only History page (Tab) with nested tree surviving restart; top-level subagent_run resume of restored agents unified with other entries. Full check 1997/1997; isolated offline tmux acceptance passed.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `83526b1` | feat(agent-tasks): store subagent sessions under the root session |
+| `cd4edbd` | feat(agent-tasks): read released subagent conversations from session files |
+| `e9b71e9` | feat(task-ui): add read-only subagent history page |
+| `42f10d4` | fix(agent-tasks): allow top-level resume of restored subagents |
+
+### Status
+
+[OK] **Completed**
