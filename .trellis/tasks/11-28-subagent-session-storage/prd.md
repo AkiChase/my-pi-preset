@@ -42,7 +42,7 @@ subagent 是主会话调起的工作单元，不是主会话的 `/fork` 或 `/cl
 - [x] 新建的 subagent 会话文件位于 `<root>.subagents/` 中，`/resume`（当前目录和全部目录）不再列出它们。
 - [x] 嵌套 subagent、worktree 隔离的 subagent 遵循同样的位置规则。
 - [x] 显式 `sessionDir` 的 agent 仍写入其配置目录。
-- [ ] 新位置的 subagent 可以继续 resume，重启 Pi 后仍能从注册表恢复。
+- [x] 新位置的 subagent 可以继续 resume，重启 Pi 后仍能从注册表恢复（SDK 原位恢复 + 顶层工具回归，`42f10d4`）。
 - [x] 已释放会话的 agent 详情在 `sessionFile` 可读时从它读取对话。
 - [x] `/tasks` 列表页 `Tab` 切换活动 / 历史；标题和底部提示表明当前页；详情页中 `Tab` 仍用于 Pending 焦点切换。
 - [x] Pi 重启后，历史页列出当前主会话的全部 subagent（含嵌套），进入详情可从会话文件分页查看对话，无任何操作快捷键；不产生会话或注册表写入。

@@ -96,7 +96,7 @@ Pi 1.6.1、已有 tmux，独立 server `tmux -L storage-ebqlju`；`env -i` 显�
 - 提交：`42f10d4` fix(agent-tasks): allow top-level resume of restored subagents。
 - 真实终端中未额外驱动该工具恢复（离线 provider 需脚本化恢复回合）；证据为工具层回归，非 TUI。
 
-临时目录 `/tmp/subagent-session-storage.EBqLJu/`（隔离会话、fixture 和检查日志）暂保留供复查；两个 Pi 进程已正常退出，test tmux server 已结束，未宣称临时目录清理完成。
+收尾时确认无进程/tmux server 使用后，已删除本次拥有的临时目录 `/tmp/subagent-session-storage.EBqLJu/`；最终命令、退出码与失败事实保留在本文件。
 
 ## 约束
 
