@@ -25,6 +25,8 @@
 
 最终自审补充了 `all`/`any` 互斥和 regex 仅匹配字符串的校验。自审修复后重新执行完整隔离 `pnpm check`：typecheck PASS，2038/2038 测试 PASS；Markdown 本地链接检查 PASS。无需新增项目 spec：本次契约已由用户文档和任务设计覆盖，未改变既有跨模块规范。
 
+`task.py validate` 返回 exit 1，仅报告未使用的 `implement.jsonl` / `check.jsonl` 为空；本任务由主会话直接实施和自审，启动时已显式使用 `--allow-empty-context`，未将其描述为完整 validate 成功。
+
 ## Final Review
 
 - [x] 自审规则语法、路径安全、无部分发布、provider/model 匹配及文档示例一致性。
