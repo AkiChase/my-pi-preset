@@ -1,34 +1,46 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
 
 export const ENTRY_TYPE = "preset.response-trace.v1";
 
 export interface TraceRecord {
     entryId: string;
     data: TraceData;
-    preview: string;
+    previews: readonly string[];
 }
 
 function oneLine(value: string): string {
-    return value.replace(/[\u0000-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim();
+    return stripTerminalSequences(value).replace(/[\u0000-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim();
 }
 
-function replyPreview(message: unknown): string {
+function truncatePreview(value: string, maximum = 48): string {
+    const characters = Array.from(value);
+    return characters.length > maximum ? `${characters.slice(0, maximum - 1).join("")}…` : value;
+}
+
+function replyPreviews(message: unknown): string[] {
     const rawMessage = message !== null && typeof message === "object" && (message as { type?: unknown }).type === "message" ?
         (message as { message?: unknown }).message : message;
     if (rawMessage === undefined || rawMessage === null || typeof rawMessage !== "object" || (rawMessage as { role?: unknown }).role !== "assistant") {
-        return "(reply unavailable)";
+        return ["(reply unavailable)"];
     }
     const content = (rawMessage as { content?: unknown }).content;
-    if (!Array.isArray(content)) return "(reply unavailable)";
+    if (!Array.isArray(content)) return ["(reply unavailable)"];
     const text = content.filter((part): part is { type: "text"; text: string } =>
         part !== null && typeof part === "object" && (part as { type?: unknown }).type === "text" &&
         typeof (part as { text?: unknown }).text === "string").map(part => part.text).join(" ");
-    const tools = content.filter((part): part is { type: "toolCall"; name: string } =>
+    if (oneLine(text)) return [oneLine(text)];
+    const tools = content.filter((part): part is { type: "toolCall"; name: string; arguments?: unknown } =>
         part !== null && typeof part === "object" && (part as { type?: unknown }).type === "toolCall" &&
-        typeof (part as { name?: unknown }).name === "string").map(part => part.name);
-    const preview = oneLine(text);
-    if (preview) return preview;
-    return tools.length ? `→ ${oneLine(tools.join(", "))}` : "(empty reply)";
+        typeof (part as { name?: unknown }).name === "string").map(part => {
+            let args = "";
+            if (part.arguments !== undefined) {
+                try { args = typeof part.arguments === "string" ? part.arguments : JSON.stringify(part.arguments); }
+                catch { args = String(part.arguments); }
+            }
+            return truncatePreview(oneLine(`${part.name}${args ? ` ${args}` : ""}`));
+        });
+    return tools.length ? tools : ["(empty reply)"];
 }
 
 /** Read only the current branch, newest first; target messages supply display-only previews. */
@@ -38,7 +50,7 @@ export function collectRecords(manager: Pick<ExtensionContext["sessionManager"],
         if (entry.type !== "custom" || entry.customType !== ENTRY_TYPE) continue;
         const data = parseTraceData(entry.data);
         if (!data) continue;
-        records.push({ entryId: entry.id, data, preview: replyPreview(manager.getEntry(data.targetEntryId)) });
+        records.push({ entryId: entry.id, data, previews: replyPreviews(manager.getEntry(data.targetEntryId)) });
     }
     return records;
 }

@@ -1,5 +1,5 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, type Component, type KeybindingsManager } from "@earendil-works/pi-tui";
+import { matchesKey, stripTerminalSequences, truncateToWidth, visibleWidth, type Component, type KeybindingsManager } from "@earendil-works/pi-tui";
 import type { TraceRecord } from "./records.ts";
 
 export interface TracePickerArgs {
@@ -11,11 +11,25 @@ export interface TracePickerArgs {
 }
 
 function clean(value: string): string {
-    return value.replace(/[\u0000-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim();
+    return stripTerminalSequences(value).replace(/[\u0000-\u001f\u007f]/gu, " ").replace(/\s+/gu, " ").trim();
 }
 
 function headerSummary(record: TraceRecord): string {
     return Object.entries(record.data.headers).map(([name, value]) => `${name}: ${clean(value)}`).join(" · ");
+}
+
+function fitPreviews(previews: readonly string[], width: number): string {
+    if (previews.length === 1) return truncateToWidth(clean(previews[0]!), width, "…");
+    const fitted: string[] = [];
+    let used = 0;
+    for (const preview of previews) {
+        const text = clean(preview);
+        const needed = visibleWidth(text) + (fitted.length ? 3 : 0);
+        if (used + needed > width) break;
+        fitted.push(text);
+        used += needed;
+    }
+    return fitted.join(" · ") || "…";
 }
 
 export class TracePicker implements Component {
@@ -26,7 +40,7 @@ export class TracePicker implements Component {
     private readonly selected: Set<number>;
     private cursor = 0;
     private offset = 0;
-    private height: number;
+    private readonly height: number;
     private width = 1;
     private closed = false;
 
@@ -41,45 +55,61 @@ export class TracePicker implements Component {
 
     invalidate(): void {}
 
+    private get visibleRecords(): number {
+        return Math.max(1, Math.floor((this.height - 5) / 2));
+    }
+
+    private row(index: number, text: string): string {
+        const padded = text + " ".repeat(Math.max(0, this.width - visibleWidth(text)));
+        return index === this.cursor ? this.theme.bg("selectedBg", padded) : text;
+    }
+
     render(width: number): string[] {
-        const columns = Math.max(1, width);
-        this.width = columns;
-        const rows = Math.max(1, this.height - 4);
+        this.width = Math.max(1, width);
+        const rows = this.visibleRecords;
         if (this.cursor < this.offset) this.offset = this.cursor;
         if (this.cursor >= this.offset + rows) this.offset = this.cursor - rows + 1;
         this.offset = Math.max(0, Math.min(this.offset, this.records.length - rows));
         const title = this.theme.fg("accent", `Response Trace — ${this.selected.size}/${this.records.length} selected`);
-        const hint = this.theme.fg("dim", "↑↓ move · Space select · a all · Enter copy · Esc cancel");
         const lines = [title, ""];
         for (let index = this.offset; index < Math.min(this.records.length, this.offset + rows); index++) {
             const record = this.records[index]!;
-            const marker = this.selected.has(index) ? "●" : "○";
-            const cursor = index === this.cursor ? "›" : " ";
+            const marker = this.selected.has(index) ? "[x]" : "[ ]";
             const time = clean(record.data.receivedAt.slice(11, 19));
-            const status = String(record.data.status);
-            const prefix = `${cursor} ${marker} ${time} ${status} `;
-            const details = `${headerSummary(record)}  |  ${clean(record.preview)}`;
-            const text = truncateToWidth(`${prefix}${details}`, columns, "…");
-            lines.push(this.theme.fg(index === this.cursor ? "text" : "muted", text));
+            const prefix = `${marker} ${time} ${record.data.status} `;
+            const headline = truncateToWidth(`${prefix}${headerSummary(record)}`, this.width, "…");
+            const detailPrefix = "    └ ";
+            const detail = detailPrefix + fitPreviews(record.previews, Math.max(1, this.width - visibleWidth(detailPrefix)));
+            lines.push(this.row(index, this.theme.fg(index === this.cursor ? "text" : "muted", headline)));
+            lines.push(this.row(index, this.theme.fg("dim", truncateToWidth(detail, this.width, "…"))));
         }
         if (this.records.length === 0) lines.push(this.theme.fg("muted", "(no records)"));
         while (lines.length < Math.max(3, this.height - 1)) lines.push("");
-        lines.push(hint);
+        const hint = "↑↓ move · Shift+↑↓ range · Space toggle · a all · n none · Enter copy · Esc cancel";
+        lines.push(this.theme.fg("dim", truncateToWidth(hint, this.width, "…")));
         return lines;
+    }
+
+    private move(delta: number, select: boolean): void {
+        const next = Math.max(0, Math.min(this.records.length - 1, this.cursor + delta));
+        if (next === this.cursor) return;
+        this.cursor = next;
+        if (select) this.selected.add(next);
     }
 
     handleInput(data: string): void {
         if (this.closed) return;
-        const up = matchesKey(data, "up") || (data === "k" && !this.keys.matches(data, "tui.select.up")) || this.keys.matches(data, "tui.select.up");
-        const down = matchesKey(data, "down") || data === "j" || this.keys.matches(data, "tui.select.down");
-        if (up) this.cursor = Math.max(0, this.cursor - 1);
-        else if (down) this.cursor = Math.min(this.records.length - 1, this.cursor + 1);
+        if (matchesKey(data, "shift+up")) this.move(-1, true);
+        else if (matchesKey(data, "shift+down")) this.move(1, true);
+        else if (matchesKey(data, "up") || data === "k" || this.keys.matches(data, "tui.select.up")) this.move(-1, false);
+        else if (matchesKey(data, "down") || data === "j" || this.keys.matches(data, "tui.select.down")) this.move(1, false);
         else if (data === " ") {
             if (this.selected.has(this.cursor)) this.selected.delete(this.cursor);
             else this.selected.add(this.cursor);
         } else if (data === "a") {
-            if (this.selected.size === this.records.length) this.selected.clear();
-            else this.records.forEach((_record, index) => this.selected.add(index));
+            this.records.forEach((_record, index) => this.selected.add(index));
+        } else if (data === "n") {
+            this.selected.clear();
         } else if (matchesKey(data, "return") || matchesKey(data, "enter") || data === "\r") {
             const result = this.selected.size ? [...this.selected].sort((a, b) => a - b) : [this.cursor];
             this.finish(result);
@@ -102,7 +132,7 @@ export class TracePicker implements Component {
     }
 
     /** Exposed for layout tests without manufacturing terminal input. */
-    get viewport(): { cursor: number; offset: number; visibleRows: number; width: number } {
-        return { cursor: this.cursor, offset: this.offset, visibleRows: Math.max(1, this.height - 4), width: this.width };
+    get viewport(): { cursor: number; offset: number; visibleRecords: number; width: number } {
+        return { cursor: this.cursor, offset: this.offset, visibleRecords: this.visibleRecords, width: this.width };
     }
 }

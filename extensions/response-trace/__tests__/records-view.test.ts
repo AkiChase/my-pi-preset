@@ -19,10 +19,19 @@ test("collects newest valid records from the branch and previews text or tool ca
         message([{ type: "text", text: " hello\n world " }]), custom("bad", { nope: true })];
     const records = collectRecords(manager(entries));
     assert.deepEqual(records.map(record => record.entryId), ["two", "one"]);
-    assert.equal(records[0]!.preview, "hello world");
-    const tools = collectRecords(manager([custom("one"), message([{ type: "toolCall", name: "bash" }, { type: "toolCall", name: "read" }])]));
-    assert.equal(tools[0]!.preview, "→ bash, read");
-    assert.equal(collectRecords(manager([custom("one")]))[0]!.preview, "(reply unavailable)");
+    assert.deepEqual(records[0]!.previews, ["hello world"]);
+    const tools = collectRecords(manager([custom("one"), message([
+        { type: "toolCall", name: "bash", arguments: { command: "npm test" } },
+        { type: "toolCall", name: "read", arguments: { path: "README.md" } },
+    ])]));
+    assert.deepEqual(tools[0]!.previews, ['bash {"command":"npm test"}', 'read {"path":"README.md"}']);
+    assert.deepEqual(collectRecords(manager([custom("one")]))[0]!.previews, ["(reply unavailable)"]);
+});
+
+test("long tool arguments are bounded per tool", () => {
+    const records = collectRecords(manager([custom("one"), message([{ type: "toolCall", name: "bash", arguments: { command: "x".repeat(200) } }])]));
+    assert.equal(Array.from(records[0]!.previews[0]!).length, 48);
+    assert.match(records[0]!.previews[0]!, /^bash .*…$/);
 });
 
 test("serializes one JSON object per record in display order without preview text", () => {

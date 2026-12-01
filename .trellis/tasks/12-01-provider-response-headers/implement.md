@@ -27,6 +27,15 @@
 
 ## 执行记录
 
+## 验收反馈修正
+
+- 选中标记由 `○/●` 改为 `[ ]/[x]`，光标行使用 `selectedBg` 背景高亮，与 Memory/Task UI 的选择方式一致。
+- 每条记录改为两行：首行显示勾选框、时间、状态和响应头，次行显示回复或工具参数。工具预览格式为 `工具名 + JSON 参数`，每项最多 48 个字符，按宽度显示尽可能多的完整项。
+- 新增 `Shift + ↑/↓` 连续范围选择、`a` 全选、`n` 清空；提示行显示全部批量操作。
+- 外部文本先通过 SDK `stripTerminalSequences` 清理，再折叠控制字符和空白。
+- `pnpm typecheck`：PASS；隔离 agent 目录与显式已安装 `PI_SDK_DIR` 后 `pnpm check`：PASS，2020/2020，退出码 0（原始输出 `/tmp/response-trace-ux-full-check.log`）；聚焦测试 23/23。
+- 仍待用户真实 provider 与物理终端验收。
+
 ## 最终审查
 
 - PRD AC1–AC8 均有对应实现与自动化证据；物理终端外观和真实 provider 在线行为未验收，限制已记录。
