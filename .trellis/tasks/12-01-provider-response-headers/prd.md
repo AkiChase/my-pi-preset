@@ -34,14 +34,14 @@
 
 ## Acceptance Criteria
 
-- [ ] AC1 响应带任意大小写的 `X-Trace-Id` 时，JSONL 出现 `customType: "preset.response-trace.v1"` 条目，`targetEntryId` 指向本轮助手消息。（R1, R2）
-- [ ] AC2 响应不含名单内任何 header 时不产生条目。（R1）
-- [ ] AC3 一轮内多次响应（重试/错误）各自产生条目，`status` 可区分。（R1, R2）
-- [ ] AC4 自定义名单生效；缺失文件用默认；非法配置提示并暂停，文件未被改写。（R3）
-- [ ] AC5 `/trace` 列表显示时间、状态、header 值与回复预览；多选后剪贴板为每行一条的 JSONL。（R4）
-- [ ] AC6 无记录、非 TUI、复制失败、Esc 取消均有明确行为且不复制。（R4）
-- [ ] AC7 session 切换/重载后旧暂存不会写入新 session。（R2）
-- [ ] AC8 `pnpm typecheck`、新增测试、`scripts/pi-manifest.test.mjs` 通过；文档链接有效。（R5）
+- [x] AC1 响应带任意大小写的 `X-Trace-Id` 时，JSONL 出现 `customType: "preset.response-trace.v1"` 条目，`targetEntryId` 指向本轮助手消息。（R1, R2）
+- [x] AC2 响应不含名单内任何 header 时不产生条目。（R1）
+- [x] AC3 一轮内多次响应（重试/错误）各自产生条目，`status` 可区分。（R1, R2）
+- [x] AC4 自定义名单生效；缺失文件用默认；非法配置提示并暂停，文件未被改写。（R3）
+- [x] AC5 `/trace` 列表显示时间、状态、header 值与回复预览；多选后剪贴板为每行一条的 JSONL。（R4）
+- [x] AC6 无记录、非 TUI、复制失败、Esc 取消均有明确行为且不复制。（R4）
+- [x] AC7 session 切换/重载后旧暂存不会写入新 session。（R2）
+- [x] AC8 `pnpm typecheck`、新增测试、`scripts/pi-manifest.test.mjs` 通过；文档链接有效。（R5）
 
 ## Out of Scope
 
