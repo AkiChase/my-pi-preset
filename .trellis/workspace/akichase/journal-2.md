@@ -622,7 +622,7 @@ Subagent sessions now live under <root>.subagents/ without parentSession (hidden
 - 捕获 x-trace-id 等响应头，无命中不写入，支持重试和错误响应
 - 新增 preset.response-trace.v1 session 条目与 jq 查询方式
 - /trace 支持单行预览、工具参数、范围选择、a 全选/取消和 JSONL 复制
-- 补充用户文档并完成 Three 阶段实现与验收修正
+- 补充用户文档并完成三阶段实现与验收修正
 
 ### Git Commits
 
