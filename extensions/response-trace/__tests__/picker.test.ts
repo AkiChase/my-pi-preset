@@ -56,7 +56,7 @@ test("Enter without selection copies the cursor row", () => {
     assert.deepEqual(h.selected(), [1]);
 });
 
-test("renders bounded two-line records, scrolls to the cursor and strips external controls", () => {
+test("renders bounded single-line records, scrolls to the cursor and strips external controls", () => {
     const records = Array.from({ length: 20 }, (_v, i) => ({ ...record(String(i)), previews: [`reply ${i}\x1b[31m`] }));
     let result: readonly number[] | undefined;
     const component = new TracePicker({ records, theme, keys, rows: 12, done: value => { result = value; } });
@@ -66,19 +66,20 @@ test("renders bounded two-line records, scrolls to the cursor and strips externa
     for (let i = 0; i < 15; i++) component.handleInput("j");
     assert.equal(component.viewport.cursor, 15);
     component.render(40);
-    assert.equal(component.viewport.offset, 13);
+    assert.equal(component.viewport.offset, 8);
 });
 
 test("tool details show as many whole bounded tool previews as fit", () => {
     const toolRecord = { ...record("tools"), previews: ["bash {\"command\":\"npm test\"}", "read {\"path\":\"README.md\"}", "edit {\"path\":\"src/index.ts\"}"] };
     const component = new TracePicker({ records: [toolRecord], theme, keys, rows: 8, done: () => {} });
-    const wide = component.render(100).join("\n");
+    const wide = component.render(180).join("\n");
     assert.match(wide, /bash \{"command":"npm test"\}/);
     assert.match(wide, /read \{"path":"README.md"\}/);
     assert.match(wide, /edit \{"path":"src\/index.ts"\}/);
     const narrow = component.render(55).join("\n");
     assert.match(narrow, /bash \{"command":"npm test"\}/);
     assert.doesNotMatch(narrow, /README\.md/);
+    assert.equal(narrow.split("\n").filter(line => line.includes("bash ")).length, 1);
 });
 
 test("dispose completes only once and releases later input", () => {

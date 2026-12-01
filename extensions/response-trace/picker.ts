@@ -56,7 +56,7 @@ export class TracePicker implements Component {
     invalidate(): void {}
 
     private get visibleRecords(): number {
-        return Math.max(1, Math.floor((this.height - 5) / 2));
+        return Math.max(1, this.height - 4);
     }
 
     private row(index: number, text: string): string {
@@ -77,11 +77,15 @@ export class TracePicker implements Component {
             const marker = this.selected.has(index) ? "[x]" : "[ ]";
             const time = clean(record.data.receivedAt.slice(11, 19));
             const prefix = `${marker} ${time} ${record.data.status} `;
-            const headline = truncateToWidth(`${prefix}${headerSummary(record)}`, this.width, "…");
-            const detailPrefix = "    └ ";
-            const detail = detailPrefix + fitPreviews(record.previews, Math.max(1, this.width - visibleWidth(detailPrefix)));
-            lines.push(this.row(index, this.theme.fg(index === this.cursor ? "text" : "muted", headline)));
-            lines.push(this.row(index, this.theme.fg("dim", truncateToWidth(detail, this.width, "…"))));
+            const available = Math.max(0, this.width - visibleWidth(prefix));
+            const header = headerSummary(record);
+            const headerBudget = Math.min(visibleWidth(header), Math.floor(available / 2), Math.max(0, available - 35));
+            const shownHeader = truncateToWidth(header, headerBudget, "…");
+            const separator = available - visibleWidth(shownHeader) >= 4 ? " | " : " ";
+            const previewWidth = Math.max(0, available - visibleWidth(shownHeader) - visibleWidth(separator));
+            const preview = previewWidth > 0 ? fitPreviews(record.previews, previewWidth) : "";
+            const line = truncateToWidth(`${prefix}${shownHeader}${separator}${preview}`, this.width, "…");
+            lines.push(this.row(index, this.theme.fg(index === this.cursor ? "text" : "muted", line)));
         }
         if (this.records.length === 0) lines.push(this.theme.fg("muted", "(no records)"));
         while (lines.length < Math.max(3, this.height - 1)) lines.push("");
