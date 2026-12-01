@@ -652,7 +652,7 @@ Subagent sessions now live under <root>.subagents/ without parentSession (hidden
 
 
 ## Session 78: Request Tailor 请求规则插件
-<!-- trellis-session: v=2 fp=89d0723b65f052f9 -->
+<!-- trellis-session: v=2 fp=c17d49b6bb63d19c -->
 
 **Date**: 2026-12-01
 **Task**: Request Tailor 请求规则插件
@@ -679,7 +679,7 @@ Subagent sessions now live under <root>.subagents/ without parentSession (hidden
 
 ### Testing
 
-- [OK] pnpm check：typecheck PASS，2039/2038 测试通过（最终为 2039）
+- [OK] pnpm check：typecheck PASS，2039/2039 测试通过
 - [OK] Request Tailor 与 manifest 聚焦测试 30/30 PASS；Markdown 链接与 git diff --check PASS
 
 ### Status
