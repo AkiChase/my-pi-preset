@@ -46,9 +46,10 @@
 - 同一目标内严格按操作顺序执行，后续条件读取前序结果。body 和 headers 是两个独立目标，不保证跨目标顺序，也不支持跨目标 copy/move。
 - 字段条件：`equals`、`prefix`、`suffix`、`contains`、`regex`、`exists`、`not_exists`、`gt`、`gte`、`lt`、`lte`。
 - 多条件使用 `all` / `any` 数组；空条件视为通过。
-- 路径支持点分段、数组数字下标和最后一段 `[-1]`；不支持通配符、表达式或任意脚本。
+- 路径支持点分段、数组数字下标和任意位置的 `-1` 最后一项；不支持通配符、表达式或任意脚本。
 - 操作：`set`、`delete`、`merge`、`copy`、`move`、`append`、`prepend`、`remove`、`replace`、`regex_replace`。
 - `keep_origin` 作为 `set` / `merge` 的可选布尔字段，表示仅缺失时设置。
+- `append` 对 body 缺失路径创建单元素数组，对 headers 缺失路径创建字符串请求头；对已有 body 字符串执行拼接，对 headers 执行逗号列表去重合并。
 - 严格拒绝未知字段、非法 mode、无效正则和危险路径；错误包含规则索引、名称与操作索引。
 
 ## Request Lifecycle
@@ -56,7 +57,7 @@
 1. 扩展加载时同步读取并验证配置；任何规则非法都使扩展加载失败，避免注册半套规则。
 2. `before_provider_request` 接收 `payload` 和 `ctx`，克隆 body，顺序执行目标为 body 的操作，返回新 body；无命中返回 `undefined`。
 3. `before_provider_headers` 接收 headers 和 `ctx`，克隆 headers，执行目标为 headers 的操作；成功后原地发布，失败不修改原 headers。
-4. provider 取 `ctx.model.provider`；model 优先取 body 的字符串 `model`，其次取 `ctx.model.id`。两者分别与规则正则匹配。
+4. provider 取 `ctx.model.provider`；body 规则的 model 优先取 body 的字符串 `model`，其次取 `ctx.model.id`。headers hook 执行时没有 body，因此 header 规则的 model 使用 `ctx.model.id`。两者分别与规则正则匹配。
 5. 请求头名称大小写不敏感；删除匹配所有大小写形式，设置时移除旧大小写键。`append` 对请求头按逗号拆分、去重并重新拼接。
 6. Anthropic SDK 的 `beta.messages.create` 从参数中取出 `betas`，用 `betas.toString()` 生成 `anthropic-beta` header，再将其余参数作为 HTTP body；因此修改 body `betas` 与直接修改最终 header 在该 provider 上等价，前者能复用 SDK 的合并行为。
 7. 每个 hook 各自原子发布，不跨 hook 保留状态；重试仍按各 hook 的宿主语义重新执行或复用 headers。

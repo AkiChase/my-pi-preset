@@ -13,18 +13,23 @@
 
 ## Stage 2: Provider hook 集成与用户文档
 
-- [ ] 实现 `extensions/request-tailor.ts` 和 body/headers 两个 hook。
-- [ ] 使用真实 Pi Anthropic `onPayload` 离线捕获验证 adaptive thinking 示例，并验证非匹配请求不变。
-- [ ] 验证无配置、重复 beta、已有 header 保留、加载错误和实际 SDK 扩展加载。
-- [ ] 新增 `docs/extensions/request-tailor.md`，更新 `docs/index.md`、`README.md`。
-- [ ] 检查：相关测试、`node --test scripts/pi-manifest.test.mjs`、`pnpm typecheck`、完整 `pnpm test`、`git diff --check`。
-- [ ] 检查点：提交 hook、文档和集成测试。
+- [x] 实现 `extensions/request-tailor.ts` 和 body/headers 两个 hook。
+- [x] 使用真实 Pi Anthropic `onPayload` 离线捕获验证 adaptive thinking 示例，并验证非匹配请求不变。
+- [x] 验证无配置、重复 beta、已有 header 保留、加载错误和实际 SDK 扩展加载。
+- [x] 新增 `docs/extensions/request-tailor.md`，更新 `docs/index.md`、`README.md`。
+- [x] 检查：`node --test extensions/request-tailor/__tests__/*.test.ts`（18/18 PASS）；`node --test scripts/pi-manifest.test.mjs`（11/11 PASS）；`git diff --check`（PASS）。
+- [x] 检查：隔离 Agent 目录并显式设置 `PI_SDK_DIR` 后执行 `pnpm check`，typecheck PASS，完整测试 2038/2038 PASS。
+- [x] 检查点：提交 hook、文档和集成测试。
+
+首次 `pnpm check` 因隔离环境覆盖 `PI_CODING_AGENT_DIR` 导致 SDK 链接脚本找不到安装而中止（exit 1，未运行测试）；设置 `PI_SDK_DIR` 后重跑通过。集成测试还发现 body `append` 缺失路径未创建数组，导致 `betas` 未进入最终 header；修复并新增回归后通过。未执行线上 Claude 请求。
+
+最终自审补充了 `all`/`any` 互斥和 regex 仅匹配字符串的校验。自审修复后重新执行完整隔离 `pnpm check`：typecheck PASS，2038/2038 测试 PASS；Markdown 本地链接检查 PASS。无需新增项目 spec：本次契约已由用户文档和任务设计覆盖，未改变既有跨模块规范。
 
 ## Final Review
 
-- [ ] 自审规则语法、路径安全、无部分发布、provider/model 匹配及文档示例一致性。
-- [ ] 核对 staged/unstaged/untracked 文件和最终 diff，保留无关改动。
-- [ ] 按项目规范记录实际命令、结果和未执行限制。
+- [x] 自审规则语法、路径安全、无部分发布、provider/model 匹配及文档示例一致性。
+- [x] 核对 staged/unstaged/untracked 文件和最终 diff，保留无关改动。
+- [x] 按项目规范记录实际命令、结果和未执行限制。
 
 ## Constraints
 

@@ -10,6 +10,7 @@
 
 - [Session Name](extensions/session-name.md)
 - [Response Trace：记录 LLM 响应头](extensions/response-trace.md)
+- [Request Tailor：按规则修改请求参数](extensions/request-tailor.md)
 - [Recap](extensions/recap.md)
 - [Task Composition：任务管理与共享面板](extensions/task-composition.md)
   - [命令进程](extensions/task-composition.md#命令进程)

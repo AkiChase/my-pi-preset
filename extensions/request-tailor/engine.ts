@@ -8,7 +8,7 @@ function test(condition: TestCondition, root: Record<string, unknown>): boolean 
   if (condition.mode === "not_exists") return !actual.found;
   if (!actual.found) return false;
   if (condition.mode === "equals") return jsonEqual(actual.value, condition.value);
-  if (condition.mode === "regex") return condition.regex!.test(String(actual.value));
+  if (condition.mode === "regex") return typeof actual.value === "string" && condition.regex!.test(actual.value);
   if (["gt", "gte", "lt", "lte"].includes(condition.mode)) {
     if (typeof actual.value !== "number" || typeof condition.value !== "number") return false;
     if (condition.mode === "gt") return actual.value > condition.value;
@@ -59,7 +59,7 @@ function applyValueOperation(root: Record<string, unknown>, operation: Extract<O
   }
   const current = getPath(root, operation.path);
   if (!current.found) {
-    if (operation.mode === "append" && target === "headers") setPath(root, operation.path, operation.value);
+    if (operation.mode === "append") setPath(root, operation.path, target === "headers" ? operation.value : [operation.value]);
     return;
   }
   if (Array.isArray(current.value) && (operation.mode === "append" || operation.mode === "prepend" || operation.mode === "remove")) {

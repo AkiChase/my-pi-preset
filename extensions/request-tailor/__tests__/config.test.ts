@@ -30,6 +30,7 @@ test("rejects malformed rules with rule and operation locations", () => {
   assert.throws(() => parseConfig([{ name: "x", operations: [{ target: "body", mode: "set", path: "a.__proto__.x", value: 1 }] }]), /unsafe JSON path/);
   assert.throws(() => parseConfig([{ name: "x", operations: [{ target: "body", mode: "set", path: "a", value: { constructor: {} } }] }]), /unsafe key/);
   assert.throws(() => parseConfig([{ name: "x", operations: [{ target: "headers", mode: "set", path: "x", value: 1 }] }]), /string value/);
+  assert.throws(() => parseConfig([{ name: "x", operations: [{ target: "body", mode: "delete", path: "a", when: { all: [], any: [] } }] }]), /mutually exclusive/);
   assert.throws(() => parseConfig([{ name: "x", operations: [{ target: "headers", mode: "set", path: "x", value: "a\r\nbad" }] }]), /single-line/);
   assert.throws(() => parseConfig([{ name: "x", operations: [{ target: "headers", mode: "set", path: "x.y", value: "a" }] }]), /header name/);
   assert.throws(() => parseConfig([{ name: "x", operations: [{ target: "body", mode: "delete", path: "a", keep_origin: true }] }]), /unknown field/);

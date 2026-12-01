@@ -23,12 +23,12 @@
 
 ## Acceptance Criteria
 
-- [ ] AC1：Claude 示例仅在 `ctx.model.provider` 匹配 `^mp-messages$`、请求 model 匹配 `^claude-` 且 `thinking.type=adaptive` 时写入 `thinking.block_binding.prefix_mismatch_behavior=drop_block`。
-- [ ] AC2：同一示例向中间请求体 `betas` 追加 `thinking-binding-controls-2026-08-01`；真实 SDK 离线测试证明最终 HTTP header 为 `anthropic-beta: thinking-binding-controls-2026-08-01`，保留已有 beta 且重复加载不重复追加。通用请求头追加另有测试。
-- [ ] AC3：provider 或 model 正则不匹配、或 thinking 不是 adaptive 的请求不被示例规则修改。
-- [ ] AC4：有序操作、条件组合、JSON 路径、各类首版操作和请求头大小写行为有自动化测试。
-- [ ] AC5：非法配置在加载阶段失败并报告具体规则/操作；运行中无论执行成功或失败，都不发布部分修改。
-- [ ] AC6：类型检查、相关测试与 manifest 测试通过；文档链接和语法示例经过核对。
+- [x] AC1：Claude 示例仅在 `ctx.model.provider` 匹配 `^mp-messages$`、请求 model 匹配 `^claude-` 且 `thinking.type=adaptive` 时写入 `thinking.block_binding.prefix_mismatch_behavior=drop_block`。
+- [x] AC2：同一示例向中间请求体 `betas` 追加 `thinking-binding-controls-2026-08-01`；真实 SDK 离线测试证明最终 HTTP header 为 `anthropic-beta: thinking-binding-controls-2026-08-01`，保留已有 beta 且重复加载不重复追加。通用请求头追加另有测试。
+- [x] AC3：provider 或 model 正则不匹配、或 thinking 不是 adaptive 的请求不被示例规则修改。
+- [x] AC4：有序操作、条件组合、JSON 路径、各类首版操作和请求头大小写行为有自动化测试。
+- [x] AC5：非法配置在加载阶段失败并报告具体规则/操作；运行中无论执行成功或失败，都不发布部分修改。
+- [x] AC6：类型检查、相关测试与 manifest 测试通过；文档链接和语法示例经过核对。
 
 ## Out of Scope
 

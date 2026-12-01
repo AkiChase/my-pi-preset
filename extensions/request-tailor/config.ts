@@ -57,6 +57,7 @@ function compilePattern(value: unknown, location: string): RegExp {
 
 function condition(value: unknown, location: string): Condition {
   const input = object(value, location);
+  if (Object.hasOwn(input, "all") && Object.hasOwn(input, "any")) fail(location, "all and any are mutually exclusive");
   if (Object.hasOwn(input, "all") || Object.hasOwn(input, "any")) {
     const kind = Object.hasOwn(input, "all") ? "all" : "any";
     keys(input, ["all", "any"], location);

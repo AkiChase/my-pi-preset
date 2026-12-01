@@ -38,6 +38,7 @@ test("supports all/any and every comparison mode", () => {
     { path: "missing", mode: "not_exists" }, { path: "count", mode: "exists" },
   ];
   for (const when of conditions) assert.equal(run(input, [{ target: "body", mode: "set", path: "hit", value: true, when }]).value.hit, true, JSON.stringify(when));
+  assert.equal(run({ name: 42 }, [{ target: "body", mode: "set", path: "hit", value: true, when: { path: "name", mode: "regex", value: "42" } }]).changed, false);
   assert.equal(run(input, [{ target: "body", mode: "set", path: "hit", value: true, when: { all: [{ path: "count", mode: "gt", value: 2 }, { path: "name", mode: "prefix", value: "gpt" }] } }]).changed, false);
   assert.equal(run(input, [{ target: "body", mode: "set", path: "hit", value: true, when: { any: [{ path: "count", mode: "gt", value: 2 }, { path: "name", mode: "prefix", value: "gpt" }] } }]).value.hit, true);
 });
@@ -73,6 +74,11 @@ test("normalizes and edits headers case-insensitively without duplicate beta val
   ], "headers");
   assert.deepEqual(result.value, { "anthropic-beta": "one,two,three", "x-test": "yes" });
   assert.deepEqual(input, { "anthropic-beta": "one,two", authorization: "secret" });
+});
+
+test("append creates a missing body array and a missing header", () => {
+  assert.deepEqual(run({}, [{ target: "body", mode: "append", path: "betas", value: "beta" }]).value, { betas: ["beta"] });
+  assert.deepEqual(run({}, [{ target: "headers", mode: "append", path: "x-test", value: "one" }], "headers").value, { "x-test": "one" });
 });
 
 test("skips invalid runtime types without changing input", () => {
