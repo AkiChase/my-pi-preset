@@ -1,0 +1,36 @@
+# 实现计划
+
+执行者：主会话直接实现，主会话自检（规模小、上下文已就绪），因此不使用派发清单，以 `--allow-empty-context` 启动。
+
+## 阶段 1：捕获与持久化（提交点 1）
+
+- `config.ts`、`capture.ts`、`records.ts`（类型/校验/收集）、`index.ts` 事件部分、入口文件。
+- 测试 `extensions/response-trace/__tests__/`：大小写匹配、无命中、配置缺失/非法/自定义、条目格式、多响应、激活关闭后不写入；用真实 SDK `AgentSession` + 离线脚本 provider 验证 `turn_end` 下条目位置与 `targetEntryId`，并验证错误响应场景。
+- 校验：`pnpm typecheck`；`node --test extensions/response-trace/__tests__/*.test.ts scripts/pi-manifest.test.mjs`（隔离 agent 目录，自然退出）。
+
+## 阶段 2：`/trace` 多选与复制（提交点 2）
+
+- `records.ts` 预览与 JSONL 序列化、`picker.ts`、`/trace` 命令。
+- 测试：预览（文本/工具调用/缺失）、JSONL 行格式与顺序、组件按键（移动/Space/a/Enter/Esc）、窄宽度渲染、空列表、非 TUI、复制失败、注入 copy。
+- 校验：同上命令。
+
+## 阶段 3：文档（提交点 3）
+
+- `docs/extensions/response-trace.md`、`docs/index.md`、README 插件列表。
+- 校验：链接与锚点、`git diff --check`。
+
+## 最终
+
+- `pnpm check`（隔离 agent 目录）。
+- 记录命令、退出码与未运行项于本文件。
+- 不推送、不归档，除非另行授权。
+
+## 执行记录
+
+### 阶段 1
+
+- 状态：完成，已自检。
+- `pnpm typecheck`：PASS，退出码 0（最终重跑日志 `/tmp/response-trace-run.Yz2fuq/typecheck-stage1-final.log`）。
+- 隔离 `PI_CODING_AGENT_DIR` 后 `node --test extensions/response-trace/__tests__/*.test.ts scripts/pi-manifest.test.mjs`：PASS，22/22，退出码 0，自然退出（日志 `/tmp/response-trace-run.Yz2fuq/tests-stage1-final.log`）。
+- 真实 SDK `AgentSession` + 持久化 `SessionManager` 验证了 JSONL 落盘、`parentId`/`targetEntryId`、同一轮 429→200 两条记录、最终 500 错误仍保存、自定义名单。
+- 首次类型检查失败：入口缺少默认导出、配置模块缺少 `ExtensionAPI` 类型导入；修复后通过。首次 SDK 测试失败：无匹配 fixture 误带 `X-TRACE-ID`；修正 fixture 后通过。产品行为未因该测试失败而改变。
