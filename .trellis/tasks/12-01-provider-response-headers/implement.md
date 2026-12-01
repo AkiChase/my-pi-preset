@@ -27,6 +27,14 @@
 
 ## 执行记录
 
+### 阶段 2
+
+- 状态：完成，已自检。
+- `pnpm typecheck`：PASS，退出码 0（`/tmp/response-trace-run.Yz2fuq/typecheck-stage2-rerun.log`）。
+- 隔离 `PI_CODING_AGENT_DIR` 后 `node --test extensions/response-trace/__tests__/*.test.ts scripts/pi-manifest.test.mjs`：PASS，31/31，退出码 0，自然退出（`/tmp/response-trace-run.Yz2fuq/tests-stage2-final.log`）。
+- 覆盖列表收集顺序、文本/工具预览、缺失目标、JSONL 字段与顺序、多选/全选/取消/单条复制、滚动与窄宽度、非 TUI、空列表、复制失败。
+- 首次检查失败：扩展编辑误删 `ENTRY_TYPE`，`Theme`/`ReadonlySessionManager` 导入不符合公开导出；修复后通过。控制字符测试最初把 SDK `truncateToWidth` 的正常重置码误判为污染，改为断言外部颜色码不存在。未做物理终端/TUI 外观验收。
+
 ### 阶段 1
 
 - 状态：完成，已自检。

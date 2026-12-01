@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { pickHeaders } from "./capture.ts";
 import { loadConfig, type ConfigLoader, type RegisterResponseTrace, type TraceConfig } from "./config.ts";
 import { ENTRY_TYPE, type TraceData } from "./records.ts";
+import { registerTraceCommand } from "./command.ts";
 
 interface PendingResponse {
     status: number;
@@ -10,6 +11,7 @@ interface PendingResponse {
 }
 
 export const registerResponseTrace: RegisterResponseTrace = (pi: ExtensionAPI, load: ConfigLoader = loadConfig) => {
+    registerTraceCommand(pi);
     let active = false;
     let pending: PendingResponse[] = [];
     let config: TraceConfig | undefined;

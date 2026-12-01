@@ -13,6 +13,7 @@ function harness(config: any = { ok: true, config: { headers: ["x-trace-id"] } }
     const pi = {
         on(name: string, handler: Handler) { handlers.set(name, handler); return () => handlers.delete(name); },
         appendEntry(type: string, data: unknown) { entries.push({ type, data }); },
+        registerCommand() {},
     } as unknown as ExtensionAPI;
     registerResponseTrace(pi, () => config);
     const ctx = { ui: { notify(text: string) { notices.push(text); } } };
