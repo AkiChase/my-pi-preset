@@ -649,3 +649,39 @@ Subagent sessions now live under <root>.subagents/ without parentSession (hidden
 ### Next Steps
 
 - 未推送分支；真实 provider 在线查询未执行，WebSocket/流内错误可能无记录
+
+
+## Session 78: Request Tailor 请求规则插件
+<!-- trellis-session: v=2 fp=89d0723b65f052f9 -->
+
+**Date**: 2026-12-01
+**Task**: Request Tailor 请求规则插件
+**Branch**: `main`
+
+### Summary
+
+完成 Request Tailor：支持 provider/model 正则、条件匹配、有序 JSON 路径操作，修改请求体与请求头；加入 Claude thinking block binding 默认规则并纳入预设同步。
+
+### Main Changes
+
+- 新增 request-tailor 扩展、规则引擎与真实 SDK 离线集成测试
+- 新增 request-tailor.json 并在 pi-preset.json 中同步默认 Claude 规则
+- 补充中文用户文档、预设说明与任务归档
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `1701b7c` | feat(request-tailor): add conditional request rewrite engine |
+| `7b4bcdd` | feat(request-tailor): integrate provider request hooks |
+| `62a15ab` | docs(task): record request tailor validation limits |
+| `498d432` | feat(request-tailor): sync default claude rules |
+
+### Testing
+
+- [OK] pnpm check：typecheck PASS，2039/2038 测试通过（最终为 2039）
+- [OK] Request Tailor 与 manifest 聚焦测试 30/30 PASS；Markdown 链接与 git diff --check PASS
+
+### Status
+
+[OK] **Completed**
