@@ -34,6 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.
 | 插件 | 一句话介绍 |
 | --- | --- |
 | [Session Name](docs/extensions/session-name.md) | 自动评估会话标题，也可手动刷新并保护手动命名。 |
+| [Response Trace](docs/extensions/response-trace.md) | 将 LLM 响应头写入 session，并通过 `/trace` 多选复制为 JSONL。 |
 | [Recap](docs/extensions/recap.md) | 会话结束并空闲后生成简短回顾，帮助恢复工作。 |
 | [Task Composition](docs/extensions/task-composition.md) | 在共享面板中统一管理命令、持续监听、子智能体和工作流；支持后台执行、查看与控制，以及运行提醒。 |
 | [Beautify](docs/extensions/beautify.md) | 精简工具结果展示，并美化输入框。 |

@@ -27,6 +27,15 @@
 
 ## 执行记录
 
+### 阶段 3
+
+- 状态：完成，已自检。
+- 新增 `docs/extensions/response-trace.md`，更新 `docs/index.md` 与 README 插件列表。
+- 文档相对链接检查：PASS；`git diff --check`：PASS。
+- `PI_SDK_DIR=/Users/jyxc-dz-0101322/.pi/agent/install/releases/1.7.0/node_modules`、隔离 `PI_CODING_AGENT_DIR` 后 `pnpm check`：PASS，退出码 0；TypeScript 通过，完整测试 2017/2017（`/tmp/response-trace-run.Yz2fuq/pnpm-check-rerun.log`）。
+- 首次完整检查失败：隔离 agent 目录内无 SDK，`link-sdk` 无法发现安装；显式传入已安装 `PI_SDK_DIR` 后通过，未下载依赖。
+- 未执行物理终端/TUI 外观验收、真实 provider 在线查询或个人安装/同步。
+
 ### 阶段 2
 
 - 状态：完成，已自检。
