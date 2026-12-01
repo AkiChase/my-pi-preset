@@ -89,7 +89,7 @@ export class TracePicker implements Component {
         }
         if (this.records.length === 0) lines.push(this.theme.fg("muted", "(no records)"));
         while (lines.length < Math.max(3, this.height - 1)) lines.push("");
-        const hint = "↑↓ move · Shift+↑↓ range · Space toggle · a all · n none · Enter copy · Esc cancel";
+        const hint = "↑↓ move · Shift+↑↓ range · Space toggle · a all/none · Enter copy · Esc cancel";
         lines.push(this.theme.fg("dim", truncateToWidth(hint, this.width, "…")));
         return lines;
     }
@@ -111,9 +111,8 @@ export class TracePicker implements Component {
             if (this.selected.has(this.cursor)) this.selected.delete(this.cursor);
             else this.selected.add(this.cursor);
         } else if (data === "a") {
-            this.records.forEach((_record, index) => this.selected.add(index));
-        } else if (data === "n") {
-            this.selected.clear();
+            if (this.selected.size === this.records.length) this.selected.clear();
+            else this.records.forEach((_record, index) => this.selected.add(index));
         } else if (matchesKey(data, "return") || matchesKey(data, "enter") || data === "\r") {
             const result = this.selected.size ? [...this.selected].sort((a, b) => a - b) : [this.cursor];
             this.finish(result);

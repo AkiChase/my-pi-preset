@@ -27,6 +27,11 @@
 
 ## 执行记录
 
+## 选择键简化
+
+- 移除 `n`；`a` 在未全选时全选，已全选时全部取消。提示行与文档同步为 `a all/none`。
+- `pnpm typecheck`：PASS；聚焦测试 23/23；完整 `pnpm check`：PASS，2020/2020，退出码 0（原始输出 `/tmp/response-trace-toggle-full-check.log`）。
+
 ## 单行布局修正
 
 - 按验收反馈将记录恢复为单行：`[x] 时间 状态 响应头 | 回复/工具预览`，不再显示第二行。

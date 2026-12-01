@@ -17,7 +17,7 @@ function picker(count = 3, rows = 12) {
     return { component, selected: () => result };
 }
 
-test("uses checkbox markers, background cursor, Space, a, n, Enter and Escape", () => {
+test("uses checkbox markers, background cursor, Space, a, Enter and Escape", () => {
     const h = picker();
     h.component.handleInput("\x1b[B");
     h.component.handleInput(" ");
@@ -27,7 +27,7 @@ test("uses checkbox markers, background cursor, Space, a, n, Enter and Escape", 
     assert.match(text, /<bg>/);
     h.component.handleInput("a");
     assert.match(h.component.render(80).join("\n"), /3\/3 selected/);
-    h.component.handleInput("n");
+    h.component.handleInput("a");
     assert.match(h.component.render(80).join("\n"), /0\/3 selected/);
     h.component.handleInput("a");
     h.component.handleInput("\r");
