@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 76
-- **Last Active**: 2026-11-30
+- **Total Sessions**: 77
+- **Last Active**: 2026-12-01
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~606 | Active |
+| `journal-2.md` | ~651 | Active |
 | `journal-1.md` | ~1975 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 77 | 2026-12-01 | 实现 Response Trace 响应头持久化插件 | `4b6eb5c`, `cb48527`, `224c45a`, `7322da5`, `ea60f44`, `abc774f`, `58dda86`, `8353cf3` | `feat/response-trace` |
 | 76 | 2026-11-30 | Subagent session storage | `83526b1`, `cd4edbd`, `e9b71e9`, `42f10d4` | `main` |
 | 75 | 2026-11-27 | Status bar latest-prompt TPS/TTFT | `032ba9d` | `main` |
 | 74 | 2026-11-26 | Subagent attention notices wake parent waits | `54d81c1` | `main` |

@@ -604,3 +604,48 @@ Subagent sessions now live under <root>.subagents/ without parentSession (hidden
 ### Status
 
 [OK] **Completed**
+
+
+## Session 77: 实现 Response Trace 响应头持久化插件
+<!-- trellis-session: v=2 fp=395e8d74716eb2da -->
+
+**Date**: 2026-12-01
+**Task**: 实现 Response Trace 响应头持久化插件
+**Branch**: `feat/response-trace`
+
+### Summary
+
+新增 Response Trace：按可配置名单忽略大小写捕获 LLM 响应头并写入 session；提供单行 /trace 多选列表、回复与工具参数预览、范围选择及 JSONL 复制。完成真实验收反馈修正后归档任务。
+
+### Main Changes
+
+- 捕获 x-trace-id 等响应头，无命中不写入，支持重试和错误响应
+- 新增 preset.response-trace.v1 session 条目与 jq 查询方式
+- /trace 支持单行预览、工具参数、范围选择、a 全选/取消和 JSONL 复制
+- 补充用户文档并完成三阶段实现与验收修正
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `4b6eb5c` | feat(response-trace): persist provider response headers |
+| `cb48527` | feat(response-trace): add multi-select trace picker |
+| `224c45a` | docs(response-trace): document configuration and trace picker |
+| `7322da5` | docs(response-trace): record final acceptance review |
+| `ea60f44` | fix(response-trace): improve picker selection and tool previews |
+| `abc774f` | fix(response-trace): keep response details on one line |
+| `58dda86` | fix(response-trace): toggle all selection with a |
+| `8353cf3` | chore(task): archive 12-01-provider-response-headers |
+
+### Testing
+
+- [OK] pnpm check 通过：TypeScript 类型检查通过，完整测试 2020/2020
+- [OK] 真实 SDK 持久化会话测试覆盖 429→200、最终 500、自定义名单与 targetEntryId
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 未推送分支；真实 provider 在线查询未执行，WebSocket/流内错误可能无记录
