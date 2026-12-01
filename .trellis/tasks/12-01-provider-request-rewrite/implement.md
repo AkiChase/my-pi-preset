@@ -27,6 +27,16 @@
 
 `task.py validate` 返回 exit 1，仅报告未使用的 `implement.jsonl` / `check.jsonl` 为空；本任务由主会话直接实施和自审，启动时已显式使用 `--allow-empty-context`，未将其描述为完整 validate 成功。
 
+## Stage 3: 预设同步默认配置
+
+- [x] 新增根目录 `request-tailor.json`，在 `pi-preset.json.files` 中声明同一 `rules` 数组。
+- [x] 默认规则省略 provider，仅匹配 `^claude-`；配置解析支持 `{ "rules": [...] }`。
+- [x] 更新用户文档和同步范围说明，增加随附配置与预设声明一致性的回归测试。
+- [x] 检查：Request Tailor 与 manifest 聚焦测试 30/30 PASS；完整隔离 `pnpm check` typecheck PASS、2039/2039 测试 PASS；`git diff --check` PASS。
+- [x] 检查点：提交同步配置、兼容调整和文档。
+
+未执行个人安装或真实预设同步；同步声明通过现有同步引擎的完整测试覆盖。
+
 ## Final Review
 
 - [x] 自审规则语法、路径安全、无部分发布、provider/model 匹配及文档示例一致性。

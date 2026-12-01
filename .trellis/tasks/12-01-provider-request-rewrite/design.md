@@ -14,12 +14,12 @@
 
 ## Configuration Contract
 
-配置为规则数组；缺少文件时等于空数组。每条规则：
+配置为 `{ "rules": [...] }` 对象（同时兼容直接数组）；缺少文件时等于空数组。每条规则：
 
 ```json
 {
   "name": "claude-thinking-binding",
-  "when": { "provider": "^mp-messages$", "model": "^claude-" },
+  "when": { "model": "^claude-" },
   "operations": [
     {
       "target": "body",
@@ -51,6 +51,7 @@
 - `keep_origin` 作为 `set` / `merge` 的可选布尔字段，表示仅缺失时设置。
 - `append` 对 body 缺失路径创建单元素数组，对 headers 缺失路径创建字符串请求头；对已有 body 字符串执行拼接，对 headers 执行逗号列表去重合并。
 - 严格拒绝未知字段、非法 mode、无效正则和危险路径；错误包含规则索引、名称与操作索引。
+- 根目录 `request-tailor.json` 是随附默认配置，`pi-preset.json.files` 声明同一 `rules` 数组；测试防止两者漂移。
 
 ## Request Lifecycle
 

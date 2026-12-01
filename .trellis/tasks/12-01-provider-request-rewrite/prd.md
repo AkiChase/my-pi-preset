@@ -20,6 +20,7 @@
 - R6：未命中规则时保持请求不变；无配置时默认不修改任何请求。
 - R7：非法配置必须被定位并明确报告，不能发送被错误规则部分改写的请求。
 - R8：提供中文用户文档，包含完整可用示例和语法说明。
+- R9：随预设同步默认 `request-tailor.json`，规则不限制 provider，仅匹配 `^claude-` 模型；同步声明与随附文件保持一致。
 
 ## Acceptance Criteria
 
@@ -29,6 +30,7 @@
 - [x] AC4：有序操作、条件组合、JSON 路径、各类首版操作和请求头大小写行为有自动化测试。
 - [x] AC5：非法配置在加载阶段失败并报告具体规则/操作；运行中无论执行成功或失败，都不发布部分修改。
 - [x] AC6：类型检查、相关测试与 manifest 测试通过；文档链接和语法示例经过核对。
+- [x] AC7：`pi-preset.json` 管理 `request-tailor.json.rules`，随附配置与同步声明一致，默认 provider 不限且 model 为 `^claude-`。
 
 ## Out of Scope
 
@@ -39,7 +41,7 @@
 
 ## Technical Notes
 
-- 配置固定为 Agent 全局 `~/.pi/agent/request-tailor.json`，可用 Pi 的 `PI_CODING_AGENT_DIR` 改变根目录；不读取项目配置。
+- 配置固定为 Agent 全局 `~/.pi/agent/request-tailor.json`，可用 Pi 的 `PI_CODING_AGENT_DIR` 改变根目录；不读取项目配置。文件使用 `{ "rules": [...] }` 结构，以便预设同步管理 `rules` 数组。
 - 修改请求体使用 `before_provider_request`；修改请求头使用 `before_provider_headers`。
 - provider 取 `ctx.model.provider`，对应 Pi `models.json` 中的名称（例如 `mp-messages`），不是底层 Anthropic/OpenAI 协议；规则中的 provider/model 均使用正则。
 - Pi 当前 Anthropic 序列化器已为 managed-effort adaptive thinking 自动添加 block binding 和 beta；`forceAdaptiveThinking` 路径仍缺少这些字段，作为示例和集成测试场景。

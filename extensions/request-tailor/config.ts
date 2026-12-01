@@ -150,7 +150,11 @@ function operation(value: unknown, location: string): Operation {
 }
 
 export function parseConfig(value: unknown): Rule[] {
-  if (!Array.isArray(value)) fail("config", "expected an array of rules");
+  if (isObject(value)) {
+    keys(value, ["rules"], "config");
+    value = value.rules;
+  }
+  if (!Array.isArray(value)) fail("config", "expected an array of rules or an object containing rules");
   return value.map((item, ruleIndex) => {
     const location = `rules[${ruleIndex}]`;
     const input = object(item, location);

@@ -12,47 +12,50 @@ Request Tailor 在 Pi 发送 provider 请求前，按配置修改请求体和请
 
 设置 `PI_CODING_AGENT_DIR` 时，使用对应 Agent 目录。修改配置后执行 `/reload`。文件不存在时不修改请求；配置无效时扩展加载失败并报告具体规则和操作。
 
+本预设会同步此文件，默认规则不限 provider，仅对模型 ID 以 `claude-` 开头的 adaptive thinking 请求补充 block binding。同步使用合并模式，但 `rules` 是数组，会作为整体值对齐；如需长期自定义规则，应同时修改预设中的 `pi-preset.json`，否则下次同步会恢复预设规则。
+
 ## Claude thinking block binding
 
-下面的规则为 `mp-messages` provider 的 Claude 模型补充 thinking block binding：
+下面的规则为所有 provider 下模型 ID 以 `claude-` 开头的请求补充 thinking block binding：
 
 ```json
-[
-  {
-    "name": "claude-thinking-binding",
-    "when": {
-      "provider": "^mp-messages$",
-      "model": "^claude-"
-    },
-    "operations": [
-      {
-        "target": "body",
-        "mode": "set",
-        "path": "thinking.block_binding.prefix_mismatch_behavior",
-        "value": "drop_block",
-        "when": {
-          "path": "thinking.type",
-          "mode": "equals",
-          "value": "adaptive"
-        }
+{
+  "rules": [
+    {
+      "name": "claude-thinking-binding",
+      "when": {
+        "model": "^claude-"
       },
-      {
-        "target": "body",
-        "mode": "append",
-        "path": "betas",
-        "value": "thinking-binding-controls-2026-08-01",
-        "when": {
-          "path": "thinking.type",
-          "mode": "equals",
-          "value": "adaptive"
+      "operations": [
+        {
+          "target": "body",
+          "mode": "set",
+          "path": "thinking.block_binding.prefix_mismatch_behavior",
+          "value": "drop_block",
+          "when": {
+            "path": "thinking.type",
+            "mode": "equals",
+            "value": "adaptive"
+          }
+        },
+        {
+          "target": "body",
+          "mode": "append",
+          "path": "betas",
+          "value": "thinking-binding-controls-2026-08-01",
+          "when": {
+            "path": "thinking.type",
+            "mode": "equals",
+            "value": "adaptive"
+          }
         }
-      }
-    ]
-  }
-]
+      ]
+    }
+  ]
+}
 ```
 
-`provider` 是 Pi `models.json` 中的 provider 名称，不是底层 API 协议名称。中转服务兼容 Anthropic 时，仍填写其中转 provider 名称。
+`provider` 是 Pi `models.json` 中的 provider 名称，不是底层 API 协议名称。省略 `when.provider` 时匹配所有 provider；也可以填写中转 provider 名称或正则。
 
 `betas` 是 Pi 在发送 hook 中使用的 Anthropic SDK 参数。SDK 会把它转换成最终 HTTP 请求头：
 

@@ -1,0 +1,34 @@
+{
+  "rules": [
+    {
+      "name": "claude-thinking-binding",
+      "when": {
+        "model": "^claude-"
+      },
+      "operations": [
+        {
+          "target": "body",
+          "mode": "set",
+          "path": "thinking.block_binding.prefix_mismatch_behavior",
+          "value": "drop_block",
+          "when": {
+            "path": "thinking.type",
+            "mode": "equals",
+            "value": "adaptive"
+          }
+        },
+        {
+          "target": "body",
+          "mode": "append",
+          "path": "betas",
+          "value": "thinking-binding-controls-2026-08-01",
+          "when": {
+            "path": "thinking.type",
+            "mode": "equals",
+            "value": "adaptive"
+          }
+        }
+      ]
+    }
+  ]
+}

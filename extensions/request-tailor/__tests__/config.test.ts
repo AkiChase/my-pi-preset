@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -23,8 +23,18 @@ test("compiles the Claude example and validates provider/model regex", () => {
   assert.equal(rules[0]!.operations.length, 2);
 });
 
+test("ships a synchronized provider-independent Claude rule", () => {
+  const shipped = JSON.parse(readFileSync(new URL("../../../request-tailor.json", import.meta.url), "utf8"));
+  const preset = JSON.parse(readFileSync(new URL("../../../pi-preset.json", import.meta.url), "utf8"));
+  assert.deepEqual(shipped, { rules: preset.files["request-tailor.json"].rules });
+  const [rule] = parseConfig(shipped);
+  assert.equal(rule!.provider, undefined);
+  assert.ok(rule!.model!.test("claude-opus-5-5-working"));
+  assert.equal(rule!.model!.test("gpt-6"), false);
+});
+
 test("rejects malformed rules with rule and operation locations", () => {
-  for (const value of [null, {}, [{}], [{ name: "x", operations: [] }]]) assert.throws(() => parseConfig(value), ConfigError);
+  for (const value of [null, {}, { rules: null }, { rules: [], extra: true }, [{}], [{ name: "x", operations: [] }]]) assert.throws(() => parseConfig(value), ConfigError);
   assert.throws(() => parseConfig([{ name: "x", operations: [{ target: "body", mode: "set", path: "a", value: 1, extra: true }] }]), /rules\[0\]\.operations\[0\].*unknown field/);
   assert.throws(() => parseConfig([{ name: "x", when: { provider: "[" }, operations: [{ target: "body", mode: "delete", path: "a" }] }]), /invalid regex/);
   assert.throws(() => parseConfig([{ name: "x", operations: [{ target: "body", mode: "set", path: "a.__proto__.x", value: 1 }] }]), /unsafe JSON path/);
