@@ -1,7 +1,10 @@
-import type { ExtensionAPI, ExtensionContext, ReadonlyFooterDataProvider, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ReadonlyFooterDataProvider, SessionEntry, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { Usage } from "@earendil-works/pi-ai";
 import type { TUI } from "@earendil-works/pi-tui";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
+import { deriveRequests } from "./shared/cache-stats/derive.ts";
+import { formatTokens, hitRateColor } from "./shared/cache-stats/format.ts";
 import { createWidgetClient } from "./shared/widget-display/client.ts";
 import type { Slot } from "./shared/widget-display/contracts.ts";
 import { formatTps, formatTtft, ThroughputTracker } from "./shared/response-throughput.ts";
@@ -48,15 +51,6 @@ type UsageTotals = {
 	cacheWrite: number;
 	cost: number;
 };
-
-/** Match pi's own footer token formatting so the numbers stay recognizable. */
-function formatTokens(count: number): string {
-	if (count < 1000) return count.toString();
-	if (count < 10000) return `${(count / 1000).toFixed(1)}k`;
-	if (count < 1000000) return `${Math.round(count / 1000)}k`;
-	if (count < 10000000) return `${(count / 1000000).toFixed(1)}M`;
-	return `${Math.round(count / 1000000)}M`;
-}
 
 function formatCwd(cwd: string, home: string | undefined): string {
 	if (!home) return cwd;
@@ -136,12 +130,13 @@ export function parseGitStatus(stdout: string): GitState {
 	return state;
 }
 
-/** Sum usage the way pi's footer does: every entry that carries usage counts. */
-function collectUsage(entries: Iterable<any>): { totals: UsageTotals; latestCacheHitRate: number | undefined } {
+/** Sum usage the way pi's footer does, while request metrics use the shared branch derivation. */
+function collectUsage(entries: readonly SessionEntry[]): { totals: UsageTotals; latestCacheHitRate: number | undefined } {
 	const totals: UsageTotals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
-	let latestCacheHitRate: number | undefined;
+	const latestHitRate = deriveRequests(entries).findLast(record => record.kind !== "error")?.hitRate;
+	const latestCacheHitRate = latestHitRate === undefined ? undefined : latestHitRate * 100;
 
-	const add = (usage: any) => {
+	const add = (usage: Usage | undefined) => {
 		if (!usage) return;
 		totals.input += usage.input ?? 0;
 		totals.output += usage.output ?? 0;
@@ -153,12 +148,9 @@ function collectUsage(entries: Iterable<any>): { totals: UsageTotals; latestCach
 	for (const entry of entries) {
 		if (entry.type === "usage") {
 			add(entry.usage);
-		} else if (entry.type === "message" && entry.message?.role === "assistant") {
+		} else if (entry.type === "message" && entry.message.role === "assistant") {
 			add(entry.message.usage);
-			const usage = entry.message.usage;
-			const prompt = (usage?.input ?? 0) + (usage?.cacheRead ?? 0) + (usage?.cacheWrite ?? 0);
-			latestCacheHitRate = prompt > 0 ? ((usage?.cacheRead ?? 0) / prompt) * 100 : undefined;
-		} else if (entry.type === "message" && entry.message?.role === "toolResult") {
+		} else if (entry.type === "message" && entry.message.role === "toolResult") {
 			add(entry.message.usage);
 		} else if (entry.type === "branch_summary" || entry.type === "compaction") {
 			add(entry.usage);
@@ -242,13 +234,6 @@ export function ttftColor(formatted: string): ThemeColor {
 	const seconds = Number.parseFloat(formatted);
 	if (seconds <= 5) return "success";
 	if (seconds <= 10) return "warning";
-	return "error";
-}
-
-/** Hit-rate coloring, shared by the request field and the cache chip. */
-function hitRateColor(percent: number): ThemeColor {
-	if (percent >= 80) return "success";
-	if (percent >= 50) return "warning";
 	return "error";
 }
 
@@ -350,9 +335,10 @@ export default function (pi: ExtensionAPI) {
 		const sessionStats = () => {
 			const sm = ctx?.sessionManager;
 			if (!sm) return { totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, latestCacheHitRate: undefined };
-			const key = `${sm.getSessionId()}:${sm.getLeafId()}:${sm.getEntries().length}`;
+			const branch = sm.getBranch();
+			const key = `${sm.getSessionId()}:${sm.getLeafId()}:${branch.length}`;
 			if (statsCache?.key === key) return statsCache;
-			const collected = collectUsage(sm.getEntries());
+			const collected = collectUsage(branch);
 			statsCache = { key, ...collected };
 			return statsCache;
 		};

@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/development/index.md", "reason": "Extension, lifecycle, UI rendering and footer ownership rules"}
+{"file": ".trellis/spec/testing/index.md", "reason": "Test commands, isolation and footer/display check sets"}
+{"file": ".trellis/spec/development/widget-display.md", "reason": "Status bar is a shared footer consumer"}
+{"file": ".trellis/spec/development/sdk-compatibility.md", "reason": "Public SDK imports and native layout boundary"}
+{"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "Moving formatTokens/hitRateColor into a shared owner"}

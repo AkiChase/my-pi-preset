@@ -12,9 +12,9 @@ const theme = {
 	style: (text: string, style: { fg: ThemeColor }) => `\u001b[${colors[style.fg] ?? 35}m${text}\u001b[39m`,
 } as unknown as Theme;
 
-type Entry = { type: "message"; message: { role: "assistant"; usage: { input: number; cacheRead: number; cacheWrite: number } } };
+type Entry = { type: "message"; message: { role: "assistant"; stopReason?: string; usage: { input: number; cacheRead: number; cacheWrite: number } } };
 
-function fixture(entries: Entry[]) {
+function fixture(entries: Entry[], branchEntries: Entry[] = entries) {
 	const handlers = new Map<string, ((event: never, context: ExtensionContext) => unknown)[]>();
 	const statuses = new Map<string, string>();
 	let footer: { render(width: number): string[]; dispose?(): void } | undefined;
@@ -24,6 +24,7 @@ function fixture(entries: Entry[]) {
 		getSessionId: () => sessionId,
 		getLeafId: () => "leaf",
 		getEntries: () => entries,
+		getBranch: () => branchEntries,
 		getCwd: () => "/tmp/status-bar-test",
 		getSessionName: () => undefined,
 	};
@@ -95,6 +96,39 @@ void it("places the optimizer session total before the concise latest-request ra
 		const line = stripTerminalSequences(f.render()[2]!);
 		assert.match(line, /↑100 R900\s+│\s+⛁ 84% 160k\/190k · req 90%/);
 		assert.doesNotMatch(line, /H90%/);
+	} finally {
+		f.dispose();
+	}
+});
+
+void it("counts usage and the latest request rate only from the current branch", () => {
+	const branchRequest: Entry = {
+		type: "message",
+		message: { role: "assistant", usage: { input: 100, cacheRead: 900, cacheWrite: 0 } },
+	};
+	const offBranchRequest: Entry = {
+		type: "message",
+		message: { role: "assistant", usage: { input: 9_999, cacheRead: 0, cacheWrite: 0 } },
+	};
+	const f = fixture([branchRequest, offBranchRequest], [branchRequest]);
+	try {
+		const line = stripTerminalSequences(f.render()[2]!);
+		assert.match(line, /↑100 R900\s+│\s+req 90%/);
+		assert.doesNotMatch(line, /↑10099/);
+		assert.doesNotMatch(line, /req 0%/);
+	} finally {
+		f.dispose();
+	}
+});
+
+void it("keeps the latest valid request rate when the final assistant request failed", () => {
+	const failedRequest: Entry = {
+		type: "message",
+		message: { role: "assistant", stopReason: "error", usage: { input: 0, cacheRead: 0, cacheWrite: 0 } },
+	};
+	const f = fixture([...cachedRequest, failedRequest]);
+	try {
+		assert.match(stripTerminalSequences(f.render()[2]!), /↑100 R900\s+│\s+req 90%/);
 	} finally {
 		f.dispose();
 	}
