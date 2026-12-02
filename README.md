@@ -34,6 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.
 | 插件 | 一句话介绍 |
 | --- | --- |
 | [Session Name](docs/extensions/session-name.md) | 自动评估会话标题，也可手动刷新并保护手动命名。 |
+| [Cache Panel](docs/extensions/cache-panel.md) | 通过 `/cache` 查看逐请求缓存柱状图、用量表格与关联响应详情。 |
 | [Response Trace](docs/extensions/response-trace.md) | 将 LLM 响应头写入 session，并通过 `/trace` 多选复制为 JSONL。 |
 | [Request Tailor](docs/extensions/request-tailor.md) | 按条件、正则和有序 JSON 路径操作修改请求体与请求头。 |
 | [Recap](docs/extensions/recap.md) | 会话结束并空闲后生成简短回顾，帮助恢复工作。 |

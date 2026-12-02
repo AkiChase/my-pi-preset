@@ -9,6 +9,7 @@
 ## 本仓库自带
 
 - [Session Name](extensions/session-name.md)
+- [Cache Panel：逐请求缓存用量](extensions/cache-panel.md)
 - [Response Trace：记录 LLM 响应头](extensions/response-trace.md)
 - [Request Tailor：按规则修改请求参数](extensions/request-tailor.md)
 - [Recap](extensions/recap.md)

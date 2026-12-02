@@ -76,3 +76,12 @@
 - 可视验证：使用实际 CachePanel + 测试 native-layout 边界渲染 100×30 的列表/详情，检查柱图、Token、原始节点与键位布局。未挂载真实 Pi 终端，未自动 reload/安装/push；测试布局不等价于真实终端外观验收。
 - 无关并行任务目录 `12-02-clear-session-thinking`、`12-02-response-trace-rules` 保持未暂存。
 - 提交前 `git diff --check` 曾因本记录末尾多一个空行返回 exit 2；删除空行后重跑。
+- 阶段 C 提交：`780513b`。
+
+### 阶段 D（2026-12-02）
+
+- 新增 `docs/extensions/cache-panel.md`：命令、图表/表格、详情、键位、缓存口径与限制；README、文档导航、Status Bar 文档同步。
+- 文档相对文件链接检查 PASS（检查路径存在，未校验锚点）；`git diff --check` PASS。
+- 最终 isolated `PI_SDK_DIR=<已安装 SDK> PI_CODING_AGENT_DIR=<本次临时 agent> pnpm check` → exit 0，类型检查通过，2096/2096，约 88 秒。临时 agent 已移除。
+- 本任务自建的三次全量日志目录在核对退出码、汇总和复跑关系后清理；没有清理其他会话临时文件或未完成的历史诊断材料。
+- 无新增安装、reload、push 或 archive；任务保持 `in_progress` 待用户终端验收。真实 Pi 终端外观仍为 NOT_RUN，源码/测试布局验证不能替代。
