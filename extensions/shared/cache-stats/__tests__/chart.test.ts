@@ -43,9 +43,9 @@ void it("renders proportional column heights in a stable width-2 snapshot with a
 		"    ┤████░░                                                 ",
 		"    ┤██████··                                               ",
 		"    └1",
-		"█ cacheRead 900   ▒ cacheWrite 90   ░ input 900   · 请求失败",
+		"▄ cacheRead 900  ▄ cacheWrite 90  ▄ input 900  · 失败",
 	]);
-	assert.match(renderStackedChart(mixed, { width: 80, height: 8 }).at(-1)!, /· 请求失败$/);
+	assert.match(renderStackedChart(mixed, { width: 80, height: 8 }).at(-1)!, /· 失败$/);
 });
 
 void it("uses one column when two do not fit", () => {
@@ -62,13 +62,13 @@ void it("shows only the most recent records when all columns cannot fit", () => 
 	assert.equal(rows[0], "最近 14 / 共 20 次");
 	assert.equal(rows.length, 5);
 	assert.match(rows.at(-2)!, /^ {5}└ {3}10/);
-	assert.doesNotMatch(rows.at(-1)!, /请求失败/);
+	assert.doesNotMatch(rows.at(-1)!, /· 失败/);
 });
 
 void it("always includes all legend totals, including zero totals", () => {
 	assert.equal(
 		renderStackedChart([record(1, "first", 0, 0, 10)], { width: 60, height: 2 }).at(-1),
-		"█ cacheRead 0   ▒ cacheWrite 0   ░ input 10",
+		"▄ cacheRead 0  ▄ cacheWrite 0  ▄ input 10",
 	);
 });
 
@@ -83,7 +83,7 @@ void it("paints failed placeholders only on the bottom row", () => {
 	const rows = renderStackedChart([record(1, "error", 0, 0, 0)], { width: 60, height: 3 });
 	assert.equal(rows.filter((line) => line.includes("·")).length, 2);
 	assert.match(rows[2]!, /^  ┤··/);
-	assert.match(rows.at(-1)!, /· 请求失败$/);
+	assert.match(rows.at(-1)!, /· 失败$/);
 });
 
 void it("highlights the selected column and replaces its tick with a marker", () => {
@@ -98,8 +98,10 @@ void it("highlights the selected column and replaces its tick with a marker", ()
 			return text;
 		},
 	});
-	assert.ok(calls.some(({ color, text }) => color === "selected" && text === "█"));
-	assert.equal(calls.filter(({ color }) => color === "selected").length, 4);
+	// Selection marks the tick only: bar cells keep their segment colour.
+	assert.ok(!calls.some(({ color, text }) => color === "selected" && !text.includes("▲")));
+	assert.equal(calls.filter(({ color }) => color === "selected").length, 1);
+	assert.ok(calls.some(({ color, text }) => color === "read" && text === "█"));
 	assert.match(rows.at(-2)!, /^ {3}└1 {7}▲$/);
 	const ten = Array.from({ length: 10 }, (_, position) => record(position + 1, "ok", 10, 0, 0));
 	assert.match(renderStackedChart(ten, { width: 30, height: 1, selectedIndex: 10 }).at(-2)!, /└1 {7}5 {9}▲$/);

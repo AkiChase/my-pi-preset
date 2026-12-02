@@ -85,3 +85,14 @@
 - 最终 isolated `PI_SDK_DIR=<已安装 SDK> PI_CODING_AGENT_DIR=<本次临时 agent> pnpm check` → exit 0，类型检查通过，2096/2096，约 88 秒。临时 agent 已移除。
 - 本任务自建的三次全量日志目录在核对退出码、汇总和复跑关系后清理；没有清理其他会话临时文件或未完成的历史诊断材料。
 - 无新增安装、reload、push 或 archive；任务保持 `in_progress` 待用户终端验收。真实 Pi 终端外观仍为 NOT_RUN，源码/测试布局验证不能替代。
+
+### 配色与文案修订（2026-12-02，用户验看真实终端后）
+
+用户反馈：配色刺眼、说明栏推断过度。原因：原实现用 `success` 绿 + `warning` 黄 + `muted` 灰，绿黄相邻在多数终端调色板下饱和度过高；说明栏把“前缀分歧 @N”写成确定的变更位置，缓存读取数无法证明这一点。
+
+- 配色改为语义映射：read → `mdLink`、write → `warning`、input → `muted`、失败 → `dim`、坐标 → `borderMuted`。选中不再给整根柱子换色，只染序号 `▸` 与刻度 `▲`；图例色块改半高块 `▄`。
+- 详情页构成条与列表图共用同一映射（`panel.detailPaint`），避免两处配色漂移。
+- 文案改为事实陈述：`缓存命中下降 · 无缓存读取 / 读取减少 / 区间内有上下文变更 / 模型变更 / provider 变更 / 超出估计 TTL`，第二行给出比较数字（`上一条 prompt · 本次读取 · 未读回 · 间隔`）。列表短形式同步替换，删除 `前缀分歧 @N`。
+- 测试更新：图例字形/文案断言、选中只标刻度（不再期望柱子被染色）、诊断表全部按新文案重写，并新增“比较数字必须出现”的断言。
+- 聚焦验证：`node --test --test-timeout=10000 extensions/cache-panel/__tests__/*.test.ts extensions/shared/cache-stats/__tests__/*.test.ts` → 33/33 通过；`tsc --noEmit` 通过。
+- 可视验证：用实际 `CachePanel` 渲染 92×26 的列表与详情，确认柱色分层、选中标记、HTTP 关联行（`200 · x-trace-id 38d3b9c3…4953`）与构成条。未在真实 Pi 终端复验。

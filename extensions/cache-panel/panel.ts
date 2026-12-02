@@ -10,7 +10,7 @@ import type { ChartColor } from "../shared/cache-stats/chart.ts";
 import type { RequestRecord } from "../shared/cache-stats/records.ts";
 import { formatGap, formatHitRate, formatTokens } from "../shared/cache-stats/format.ts";
 import { buildDetailBody, buildDetailHeader, clockTime, padCells, alignRight, shortCause, sanitize } from "./detail.ts";
-import type { CacheSnapshot } from "./detail.ts";
+import type { CacheSnapshot, DetailColor } from "./detail.ts";
 
 const { ScrollView, VStack } = hostTui;
 type ScrollView = hostTui.ScrollView;
@@ -24,7 +24,8 @@ export interface CachePanelOptions {
   onAction: (action: PanelAction) => void;
   unavailable?: (error: NativeLayoutError) => void;
 }
-const COLORS: Record<ChartColor, Parameters<Theme["fg"]>[0]> = { read: "success", write: "warning", input: "muted", failed: "dim", axis: "borderMuted", selected: "accent" };
+/** Calm cool read, warm write, neutral residual: distinguishable and harmonious across themes. */
+const COLORS: Record<ChartColor, Parameters<Theme["fg"]>[0]> = { read: "mdLink", write: "warning", input: "muted", failed: "dim", axis: "borderMuted", selected: "accent" };
 function cell(text: string, width: number): string {
   const value = truncateToWidth(text, Math.max(0, width), "…");
   return value + " ".repeat(Math.max(0, width - visibleWidth(value)));
@@ -145,6 +146,11 @@ export class CachePanel implements Component, Focusable {
   private textPaint(color: Parameters<Theme["fg"]>[0], text: string): string {
     try { return this.theme.fg(color, text); } catch { return text; }
   }
+  /** Detail/chart semantics share one token mapping, so both surfaces stay in the same palette. */
+  private detailPaint(color: DetailColor, text: string): string {
+    const token = color === "read" ? "mdLink" : color === "write" ? "warning" : color === "input" ? "muted" : color;
+    return this.textPaint(token, text);
+  }
   private tableRows(width: number): string[] {
     const records = this.snapshot.records;
     let columns = [
@@ -197,7 +203,7 @@ export class CachePanel implements Component, Focusable {
   }
   private header(width: number, limit: number): string[] {
     const record = this.snapshot.records[this.selected];
-    if (this.page === "detail" && record) return buildDetailHeader(record, width, (color, text) => this.textPaint(color, text)).slice(0, limit);
+    if (this.page === "detail" && record) return buildDetailHeader(record, width, (color, text) => this.detailPaint(color, text)).slice(0, limit);
     const right = `分支 ${sanitize(this.snapshot.branch)} · 共 ${this.snapshot.records.length} 次请求`;
     const room = Math.max(0, width - visibleWidth(right) - 2);
     const lines = [this.textPaint("accent", padCells(" /cache", room)) + "  " + this.textPaint("dim", right)];
@@ -215,8 +221,7 @@ export class CachePanel implements Component, Focusable {
     if (this.cachedDetail?.key === key) return this.cachedDetail.lines;
     const record = this.snapshot.records[this.selected];
     const context = this.snapshot.details[this.selected];
-    const theme = this.theme;
-    const paint = (color: Parameters<typeof theme.fg>[0], text: string) => { try { return theme.fg(color, text); } catch { return text; } };
+    const paint = (color: DetailColor, text: string) => this.detailPaint(color, text);
     const lines = record && context ? buildDetailBody(record, context, width, paint) : [cell("暂无请求", width)];
     this.cachedDetail = { key, lines }; return lines;
   }

@@ -17,11 +17,14 @@ it("covers every diagnosis table case", () => {
   assert.deepEqual(diagnosis({ ...record, kind: "first" }, { sinceBase: [] }), ["首次请求 · 建立缓存"]);
   assert.deepEqual(diagnosis({ ...record, kind: "error", stopReason: "503", prompt: 0, usage: { ...record.usage, output: 0 } }, { sinceBase: [] }), ["请求失败 · 503", "无用量数据"]);
   assert.deepEqual(diagnosis({ ...record, kind: "ok", hitRate: 0.99 }, { previousValid: base, sinceBase: [] }), ["命中 99%", "间隔 0s"]);
-  assert.deepEqual(diagnosis({ ...record, cause: "edited" }, { previousValid: base, sinceBase: fixtures().context.sinceBase })[0], "缓存未命中 · 上下文变更");
-  assert.deepEqual(diagnosis({ ...record, cause: "switch", model: "new" }, { previousValid: base, sinceBase: [] }), ["缓存未命中 · 模型切换", "m → new"]);
-  assert.deepEqual(diagnosis({ ...record, cause: "ttl", gapMs: DERIVE_CONSTANTS.ttlMs + 1000 }, { previousValid: base, sinceBase: [] })[0], "缓存未命中 · 疑似 TTL 过期");
-  assert.deepEqual(diagnosis(record, { previousValid: base, sinceBase: [] })[0], "缓存未命中 · 前缀自起点分歧");
-  assert.match(diagnosis({ ...record, usage: { ...record.usage, cacheRead: 12345 }, prompt: record.prompt + 12345 }, { previousValid: base, sinceBase: [] })[0], /部分命中 · 前缀于 12k 处分歧/);
+  assert.equal(diagnosis({ ...record, cause: "edited" }, { previousValid: base, sinceBase: fixtures().context.sinceBase })[0], "缓存命中下降 · 区间内有上下文变更");
+  assert.equal(diagnosis({ ...record, cause: "switch", model: "new" }, { previousValid: base, sinceBase: [] })[0], "缓存命中下降 · 模型变更");
+  assert.match(diagnosis({ ...record, cause: "switch", model: "new" }, { previousValid: base, sinceBase: [] })[1]!, /m → new/);
+  assert.equal(diagnosis({ ...record, cause: "ttl", gapMs: DERIVE_CONSTANTS.ttlMs + 1000 }, { previousValid: base, sinceBase: [] })[0], "缓存命中下降 · 超出估计 TTL");
+  assert.equal(diagnosis(record, { previousValid: base, sinceBase: [] })[0], "缓存命中下降 · 无缓存读取");
+  assert.match(diagnosis({ ...record, usage: { ...record.usage, cacheRead: 12345 }, prompt: record.prompt + 12345 }, { previousValid: base, sinceBase: [] })[0], /缓存命中下降 · 读取减少/);
+  // Facts, not causes: the numbers being compared are stated explicitly.
+  assert.match(diagnosis(record, { previousValid: base, sinceBase: [] })[1]!, /上一条 prompt .* · 本次读取 .* · 未读回 /);
 });
 
 it("Token secondary row appears only for non-zero 1h/reasoning and numbers are grouped", () => {
@@ -78,5 +81,6 @@ it("failed responses retain reported tokens and provider-only switches identify 
   assert.equal(diagnosis(failed, { previousValid: base, sinceBase: [] })[1], "已记录部分用量");
   assert.match(buildDetailBody(failed, context, 78, paint).join("\n"), /10,002/);
   const changed = { ...record, kind: "lost" as const, cause: "switch" as const, provider: "other" };
-  assert.deepEqual(diagnosis(changed, { previousValid: base, sinceBase: [] }), ["缓存未命中 · provider 切换", "p → other"]);
+  assert.equal(diagnosis(changed, { previousValid: base, sinceBase: [] })[0], "缓存命中下降 · provider 变更");
+  assert.match(diagnosis(changed, { previousValid: base, sinceBase: [] })[1]!, /p → other/);
 });

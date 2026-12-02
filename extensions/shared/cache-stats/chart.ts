@@ -23,6 +23,8 @@ const SEGMENTS: readonly { color: SegmentColor; glyph: string; key: "cacheRead" 
 	{ color: "input", glyph: "░", key: "input" },
 ];
 const EIGHTHS = "▁▂▃▄▅▆▇";
+/** Half blocks keep legend swatches visually lighter than the plot's bars. */
+const Legend: Record<SegmentColor | "failed", string> = { read: "▄", write: "▄", input: "▄", failed: "·" };
 
 /**
  * Column cells from the bottom up, measured in eighths of a row. Segment
@@ -116,7 +118,7 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 			if (height > 0) {
 				for (let offset = 0; offset < columnWidth; offset++) {
 					cells[height - 1]![start + offset] = "·";
-					colors[height - 1]![start + offset] = record.index === options.selectedIndex ? "selected" : "failed";
+					colors[height - 1]![start + offset] = "failed";
 				}
 			}
 			continue;
@@ -128,7 +130,7 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 			const row = height - 1 - fromBottom;
 			for (let offset = 0; offset < columnWidth; offset++) {
 				cells[row]![start + offset] = cell.glyph;
-				colors[row]![start + offset] = record.index === options.selectedIndex ? "selected" : cell.color;
+				colors[row]![start + offset] = cell.color;
 			}
 		}
 	}
@@ -142,13 +144,16 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 		return paint("axis", prefix) + rowCells.map((cell, column) => paint(colors[row]![column] ?? "axis", cell)).join("");
 	});
 
-	lines.push(paint("axis", `${" ".repeat(axisWidth)} └${tickLabels(visible, plotWidth, columnWidth, record => record.index === options.selectedIndex)}`));
+	const ticks = tickLabels(visible, plotWidth, columnWidth, record => record.index === options.selectedIndex);
+	const marker = ticks.indexOf("▲");
+	lines.push(paint("axis", `${" ".repeat(axisWidth)} └${marker < 0 ? ticks : ticks.slice(0, marker)}`)
+		+ (marker < 0 ? "" : paint("selected", "▲") + paint("axis", ticks.slice(marker + 1))));
 
-	const totals: { color: ChartColor; text: string }[] = SEGMENTS.map(({ color, glyph, key }) => ({
+	const totals: { color: ChartColor; text: string }[] = SEGMENTS.map(({ color, glyph, key }, index) => ({
 		color,
-		text: `${color === "read" ? "" : "   "}${glyph} ${color === "read" ? "cacheRead" : color === "write" ? "cacheWrite" : "input"} ${formatTokens(records.reduce((sum, record) => sum + record.usage[key], 0))}`,
+		text: `${index === 0 ? "" : "  "}${Legend[color]} ${key === "cacheRead" ? "cacheRead" : key === "cacheWrite" ? "cacheWrite" : "input"} ${formatTokens(records.reduce((sum, record) => sum + record.usage[key], 0))}`,
 	}));
-	if (visible.some((record) => record.kind === "error")) totals.push({ color: "failed", text: "   · 请求失败" });
+	if (visible.some((record) => record.kind === "error")) totals.push({ color: "failed", text: "  · 失败" });
 	lines.push(paintClipped(totals, width, paint));
 
 	if (visible.length !== records.length) lines.unshift(clip(options.lastVisibleIndex === undefined || windowEnd === records.length ? `最近 ${visible.length} / 共 ${records.length} 次` : `#${visible[0]!.index}–#${visible.at(-1)!.index} / 共 ${records.length} 次`, width));

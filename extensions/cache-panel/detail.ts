@@ -22,7 +22,8 @@ export interface CacheSnapshot {
   records: readonly RequestRecord[];
   details: readonly CacheDetailContext[];
 }
-export type DetailColor = "text" | "muted" | "dim" | "accent" | "success" | "warning" | "error";
+/** Semantic chart colors map onto injected theme tokens at the panel boundary. */
+export type DetailColor = "text" | "muted" | "dim" | "accent" | "read" | "write" | "input" | "warning" | "error";
 export type DetailPaint = (color: DetailColor, text: string) => string;
 
 const LABEL = 12;
@@ -72,38 +73,38 @@ function countTypes(entries: readonly SessionEntry[], keep: (entry: SessionEntry
   return [...counts].map(([type, count]) => `${type} ×${count}`).join(" · ");
 }
 
-/** The design's factual diagnosis: one short phrase, then the supporting facts. */
+/**
+ * Diagnosis states only what the recorded usage shows: hit counts, elapsed time,
+ * and which session entries exist in between. It never claims a cause.
+ */
 export function diagnosis(record: RequestRecord, context: Pick<CacheDetailContext, "previousValid" | "sinceBase">): [string, string?] {
   if (record.kind === "error") return [`请求失败 · ${sanitize(record.stopReason) || "无响应"}`, record.prompt > 0 || record.usage.output > 0 ? "已记录部分用量" : "无用量数据"];
   const base = context.previousValid;
   if (record.kind === "first" || !base) return ["首次请求 · 建立缓存"];
-  if (record.kind !== "lost") return [`命中 ${formatHitRate(record.hitRate)}`, `间隔 ${formatGap(record.gapMs ?? 0)}`];
   const sinceBaseMs = record.at.getTime() - base.at.getTime();
+  if (record.kind !== "lost") return [`命中 ${formatHitRate(record.hitRate)}`, `间隔 ${formatGap(record.gapMs ?? 0)}`];
+  const facts = `上一条 prompt ${formatTokens(base.prompt)} · 本次读取 ${formatTokens(record.usage.cacheRead)} · 未读回 ${formatTokens(record.lost ?? 0)}`;
+  const changed = countTypes(context.sinceBase, entry => EDIT_TYPES.has(entry.type));
   switch (record.cause) {
-    case "edited": return ["缓存未命中 · 上下文变更", countTypes(context.sinceBase, entry => EDIT_TYPES.has(entry.type))];
-    case "switch": return base.model === record.model
-      ? ["缓存未命中 · provider 切换", `${sanitize(base.provider)} → ${sanitize(record.provider)}`]
-      : ["缓存未命中 · 模型切换", `${sanitize(base.model)} → ${sanitize(record.model)}`];
-    case "ttl": return ["缓存未命中 · 疑似 TTL 过期", `间隔 ${formatGap(sinceBaseMs)}，超过 ${formatGap(ttlFor(base))}`];
-    default: {
-      const facts = `间隔 ${formatGap(sinceBaseMs)}，位于 TTL 内 · 区间内无上下文变更`;
-      return record.usage.cacheRead === 0
-        ? ["缓存未命中 · 前缀自起点分歧", facts]
-        : [`部分命中 · 前缀于 ${formatTokens(record.usage.cacheRead)} 处分歧`, facts];
-    }
+    case "edited": return ["缓存命中下降 · 区间内有上下文变更", `${facts} · ${changed}`];
+    case "switch": return [base.model === record.model ? "缓存命中下降 · provider 变更" : "缓存命中下降 · 模型变更",
+      base.model === record.model ? `${facts} · ${sanitize(base.provider)} → ${sanitize(record.provider)}` : `${facts} · ${sanitize(base.model)} → ${sanitize(record.model)}`];
+    case "ttl": return ["缓存命中下降 · 超出估计 TTL", `${facts} · 间隔 ${formatGap(sinceBaseMs)}，估计 TTL ${formatGap(ttlFor(base))}`];
+    default: return [record.usage.cacheRead === 0 ? "缓存命中下降 · 无缓存读取" : "缓存命中下降 · 读取减少",
+      `${facts} · 间隔 ${formatGap(sinceBaseMs)} · 区间内无上下文变更`];
   }
 }
 
-/** Short cause word for the list table, consistent with the diagnosis vocabulary. */
+/** Short, factual cause word for the list table. No inferred causality. */
 export function shortCause(record: RequestRecord): string {
   if (record.kind === "error") return `失败 ${sanitize(record.stopReason) || "无响应"}`;
   if (record.kind === "first") return "首次";
   if (record.kind !== "lost") return "";
   switch (record.cause) {
-    case "edited": return "上下文变更";
-    case "switch": return "模型切换";
-    case "ttl": return "疑似 TTL";
-    default: return `前缀分歧 @${formatTokens(record.usage.cacheRead)}`;
+    case "edited": return "上下文编辑/压缩";
+    case "switch": return "模型/provider 切换";
+    case "ttl": return "超出估计 TTL";
+    default: return record.usage.cacheRead === 0 ? "无缓存读取" : "缓存读取减少";
   }
 }
 
@@ -158,9 +159,9 @@ export function buildDetailBody(record: RequestRecord, context: CacheDetailConte
     out.push("");
     const barWidth = Math.max(1, Math.min(BAR_MAX, width - LABEL - 1));
     const parts = [
-      { value: usage.cacheRead, glyph: "█", color: "success" as const },
-      { value: usage.cacheWrite, glyph: "▒", color: "warning" as const },
-      { value: usage.input, glyph: "░", color: "muted" as const },
+      { value: usage.cacheRead, glyph: "█", color: "read" as const },
+      { value: usage.cacheWrite, glyph: "▒", color: "write" as const },
+      { value: usage.input, glyph: "░", color: "input" as const },
     ];
     const total = record.prompt;
     if (total > 0) {
