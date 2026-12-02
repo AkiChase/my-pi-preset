@@ -32,28 +32,29 @@ const mixed = [
 	record(4, "error", 0, 0, 0),
 ];
 
-void it("renders proportional column heights in a stable width-2 snapshot with axes, partial cells, failure, and legend", () => {
+void it("fills the plot with wide bars, axes, partial cells, failure, and legend", () => {
 	assert.deepEqual(renderStackedChart(mixed, { width: 60, height: 8 }), [
-		"730 ┤    ░░                                                 ",
-		"    ┤  ▇▇░░                                                 ",
-		"    ┤▆▆░░░░                                                 ",
-		"    ┤▒▒▒▒░░                                                 ",
-		"365 ┤████░░                                                 ",
-		"    ┤████░░                                                 ",
-		"    ┤████░░                                                 ",
-		"    ┤██████··                                               ",
+		"730 ┤                        ░░░░░░░░░░                     ",
+		"    ┤            ▇▇▇▇▇▇▇▇▇▇  ░░░░░░░░░░                     ",
+		"    ┤▆▆▆▆▆▆▆▆▆▆  ░░░░░░░░░░  ░░░░░░░░░░                     ",
+		"    ┤▒▒▒▒▒▒▒▒▒▒  ▒▒▒▒▒▒▒▒▒▒  ░░░░░░░░░░                     ",
+		"365 ┤██████████  ██████████  ░░░░░░░░░░                     ",
+		"    ┤██████████  ██████████  ░░░░░░░░░░                     ",
+		"    ┤██████████  ██████████  ░░░░░░░░░░                     ",
+		"    ┤██████████  ██████████  ██████████  ··········         ",
 		"    └1",
 		"▄ cacheRead 900  ▄ cacheWrite 90  ▄ input 900  · 失败",
 	]);
 	assert.match(renderStackedChart(mixed, { width: 80, height: 8 }).at(-1)!, /· 失败$/);
 });
 
-void it("uses one column when two do not fit", () => {
+void it("falls back to one column per request when the frame is dense", () => {
 	const records = [...mixed.slice(0, 3), ...Array.from({ length: 5 }, (_, position) => record(position + 5, "ok", 10_000, 0, 0)), mixed[3]!];
 	const rows = renderStackedChart(records, { width: 20, height: 1 });
 	assert.match(rows[0]!, /▁▁█████·/);
 	assert.equal(rows[1], "    └1  5");
-	assert.ok(renderStackedChart(mixed, { width: 60, height: 1 })[0]?.includes("····") === false);
+	// Wide frames give the same requests multi-column bars instead of 1-column ones.
+	assert.ok(renderStackedChart(mixed, { width: 60, height: 1 })[0]?.includes("··········"));
 });
 
 void it("shows only the most recent records when all columns cannot fit", () => {
@@ -74,15 +75,15 @@ void it("always includes all legend totals, including zero totals", () => {
 
 void it("does not inflate a segment smaller than half a row", () => {
 	const rows = renderStackedChart([record(1, "first", 99, 0, 1)], { width: 30, height: 2 });
-	assert.equal(rows[0], "100 ┤██                       ");
-	assert.equal(rows[1], " 50 ┤██                       ");
+	assert.equal(rows[0], "100 ┤██████████               ");
+	assert.equal(rows[1], " 50 ┤██████████               ");
 	assert.equal(rows[2], "    └1");
 });
 
 void it("paints failed placeholders only on the bottom row", () => {
 	const rows = renderStackedChart([record(1, "error", 0, 0, 0)], { width: 60, height: 3 });
 	assert.equal(rows.filter((line) => line.includes("·")).length, 2);
-	assert.match(rows[2]!, /^  ┤··/);
+	assert.match(rows[2]!, /^  ┤··········  /);
 	assert.match(rows.at(-1)!, /· 失败$/);
 });
 
@@ -102,9 +103,9 @@ void it("highlights the selected column and replaces its tick with a marker", ()
 	assert.ok(!calls.some(({ color, text }) => color === "selected" && !text.includes("▲")));
 	assert.equal(calls.filter(({ color }) => color === "selected").length, 1);
 	assert.ok(calls.some(({ color, text }) => color === "read" && text === "█"));
-	assert.match(rows.at(-2)!, /^ {3}└1 {7}▲$/);
+	assert.match(rows.at(-2)!, /^ {3}└1 +▲$/);
 	const ten = Array.from({ length: 10 }, (_, position) => record(position + 1, "ok", 10, 0, 0));
-	assert.match(renderStackedChart(ten, { width: 30, height: 1, selectedIndex: 10 }).at(-2)!, /└1 {7}5 {9}▲$/);
+	assert.match(renderStackedChart(ten, { width: 30, height: 1, selectedIndex: 10 }).at(-2)!, /└1 +5 +▲$/);
 });
 
 void it("handles empty data and narrow sparklines", () => {
@@ -129,8 +130,8 @@ void it("bounds every visible line to the requested terminal width", () => {
 
 void it("keeps shorter columns below the tallest instead of filling every column", () => {
 	const rows = renderStackedChart([record(1, "first", 0, 1_000, 0), record(2, "ok", 4_000, 0, 0)], { width: 30, height: 4 });
-	assert.match(rows[0]!, /┤  ██ *$/);
-	assert.match(rows[3]!, /┤▒▒██ *$/);
+	assert.match(rows[0]!, /┤ +██████████ *$/);
+	assert.match(rows[3]!, /┤▒▒▒▒▒▒▒▒▒▒ +██████████ *$/);
 });
 
 void it("historical windows preserve full-session legend totals and selected tick", () => {

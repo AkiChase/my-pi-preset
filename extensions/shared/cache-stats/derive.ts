@@ -74,7 +74,12 @@ export function deriveRequests(entries: readonly SessionEntry[]): RequestRecord[
 				const sinceBase = entries.slice(previousValid.position + 1, position);
 				const sinceBaseMs = at.getTime() - base.at.getTime();
 				if (sinceBase.some(isEdited)) record.cause = "edited";
-				else if (record.model !== base.model || record.provider !== base.provider) record.cause = "switch";
+				else if (record.model !== base.model || record.provider !== base.provider) {
+					record.cause = "switch";
+					const modelChanged = record.model !== base.model;
+					const providerChanged = record.provider !== base.provider;
+					record.switched = modelChanged && providerChanged ? "both" : modelChanged ? "model" : "provider";
+				}
 				else if (sinceBaseMs > ttlFor(base)) record.cause = "ttl";
 				else record.cause = "prefix";
 			}

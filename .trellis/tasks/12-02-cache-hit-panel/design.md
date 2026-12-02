@@ -59,10 +59,10 @@ export interface RequestRecord {
 
 `renderStackedChart(requests, { width, height, theme }): string[]`
 
-- 每列 = 一次请求；列宽 2 字符（宽度不足时降为 1 字符），列间不留空隙。
+- 每列 = 一次请求；柱宽随终端加宽（`floor(plotWidth / 请求数) - 1`，上限 10 列），柱间留 1–2 列撑满绘图区；请求密集时回落到每请求 1 列。
 - 纵轴 = prompt token 总量，线性，顶部标注最大值。
-- 自下而上堆叠：`cacheRead`（success 绿）→ `cacheWrite`（warning 黄）→ `input`（muted 灰）。三段顺序与颜色固定。
-- 图例始终列出三段，并附本会话合计：`█ cacheRead 243.5k   ▒ cacheWrite 4.0k   ░ input 70.5k`，合计为 0 也显示。
+- 自下而上堆叠：`cacheRead`（mdLink 蓝）→ `cacheWrite`（warning 琥珀）→ `input`（muted 灰）。三段顺序与颜色固定；选中只标记刻度，不改变柱色。
+- 图例始终列出三段，并附本会话合计：`▄ cacheRead 243.5k  ▄ cacheWrite 4.0k  ▄ input 70.5k`，合计为 0 也显示；色块用半高块 `▄`，与柱形区分。
 - 柱高严格按 prompt 总量线性缩放（以 1/8 行为单位）。不足半行的分段不占格子，避免把几个 token 放大成整行；其数值由图例合计、表格和详情页给出。（实施中修正：原"至少画一行"规则会把 2 token 的 input 画成两整行，并把所有柱子填满到顶。）
 
 参考效果（模拟 GPT 会话，input 占比较大）：
@@ -120,7 +120,7 @@ Anthropic 会话里 input 只有 2–4 token，在图上不可见，只体现在
  24  06:22:01  2m32s       —       —       —      —       —  失败 error
 ```
 
-- 列宽随终端宽度调整：先移除"说明"、"时间"、"命中"；更窄时依次移除"间隔"、input、write、read；保留 `#`、`prompt`、`丢失缓存`。表格常规宽度显示 input。
+- 列宽按内容测量（表头与所有实际值取最大），剩余宽度全部给"说明"列；绝不在仍有空位时截断。真正放不下时按 时间 → 命中 → 间隔 → input → write → read → 说明 的顺序丢列，保留 `#`、`prompt`、`丢失缓存`。
 - 图表与表头固定，表格行单独滚动。浏览历史请求时，图表窗口止于选中请求，图例仍使用整个当前分支的合计。
 - 选中行以 `▸` 和 accent 色标记；`lost` 非零的单元格用 warning，同时达到 ≥2k token / ≥20% 两个异常阈值时用 error。
 - `j/k` 或 `↑/↓` 移动，`PgUp/PgDn` 翻页，`Home/End` 首尾，滚轮滚动。

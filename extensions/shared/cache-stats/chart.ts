@@ -99,11 +99,20 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 	const axisWidth = Math.max(...records.map((record) => formatTokens(record.prompt).length));
 	const plotStart = axisWidth + 2;
 	const plotWidth = Math.max(1, width - plotStart);
-	const columnWidth = Math.floor(plotWidth / records.length) >= 2 ? 2 : 1;
-	const capacity = Math.max(1, Math.floor(plotWidth / columnWidth));
+	// Bars stretch to use the plot: a 2-column minimum keeps segments legible,
+	// and wide terminals widen the bars instead of leaving the right side empty.
+	const barWidth = Math.min(10, Math.max(1, Math.floor(plotWidth / records.length) - 1));
+	const gapHint = barWidth >= 2 ? 1 : 0;
+	const capacity = Math.max(1, Math.floor((plotWidth + gapHint) / (barWidth + gapHint)));
 	const windowEnd = options.lastVisibleIndex === undefined ? records.length : Math.max(1, records.findIndex(record => record.index === options.lastVisibleIndex) + 1);
 	const windowRecords = records.slice(0, windowEnd);
 	const visible = windowRecords.length > capacity ? windowRecords.slice(-capacity) : windowRecords;
+	// Widen bars (up to 8) and then the gaps, so a short session still spans the frame.
+	const bar = visible.length > 1
+		? Math.max(1, Math.min(barWidth, Math.floor((plotWidth - (visible.length - 1)) / visible.length)))
+		: barWidth;
+	const gap = visible.length > 1 ? Math.max(0, Math.min(2, Math.floor((plotWidth - bar * visible.length) / (visible.length - 1)))) : 0;
+	const step = bar + gap;
 	const maxPrompt = visible.reduce((largest, record) => Math.max(largest, record.prompt), 0);
 	const cells = Array.from({ length: height }, () => Array<string>(plotWidth).fill(" "));
 	const colors = Array.from({ length: height }, () => Array<ChartColor>(plotWidth).fill("axis"));
@@ -113,10 +122,10 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 
 	for (let position = 0; position < visible.length; position++) {
 		const record = visible[position]!;
-		const start = position * columnWidth;
+		const start = position * step;
 		if (record.kind === "error") {
 			if (height > 0) {
-				for (let offset = 0; offset < columnWidth; offset++) {
+				for (let offset = 0; offset < bar; offset++) {
 					cells[height - 1]![start + offset] = "·";
 					colors[height - 1]![start + offset] = "failed";
 				}
@@ -128,7 +137,7 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 		for (let fromBottom = 0; fromBottom < column.length; fromBottom++) {
 			const cell = column[fromBottom]!;
 			const row = height - 1 - fromBottom;
-			for (let offset = 0; offset < columnWidth; offset++) {
+			for (let offset = 0; offset < bar; offset++) {
 				cells[row]![start + offset] = cell.glyph;
 				colors[row]![start + offset] = cell.color;
 			}
@@ -144,7 +153,7 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 		return paint("axis", prefix) + rowCells.map((cell, column) => paint(colors[row]![column] ?? "axis", cell)).join("");
 	});
 
-	const ticks = tickLabels(visible, plotWidth, columnWidth, record => record.index === options.selectedIndex);
+	const ticks = tickLabels(visible, plotWidth, bar, gap, record => record.index === options.selectedIndex);
 	const marker = ticks.indexOf("▲");
 	lines.push(paint("axis", `${" ".repeat(axisWidth)} └${marker < 0 ? ticks : ticks.slice(0, marker)}`)
 		+ (marker < 0 ? "" : paint("selected", "▲") + paint("axis", ticks.slice(marker + 1))));
@@ -160,12 +169,12 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 	return lines;
 }
 
-function tickLabels(records: readonly RequestRecord[], plotWidth: number, columnWidth: number, selected: (record: RequestRecord) => boolean): string {
+function tickLabels(records: readonly RequestRecord[], plotWidth: number, barWidth: number, gap: number, selected: (record: RequestRecord) => boolean): string {
 	const cells = Array<string>(plotWidth).fill(" ");
 	const marks = Array<boolean>(plotWidth).fill(false);
 	for (let position = 0; position < records.length; position++) {
 		const record = records[position]!;
-		const start = position * columnWidth;
+		const start = position * (barWidth + gap);
 		if (selected(record)) {
 			marks[start] = true;
 			continue;

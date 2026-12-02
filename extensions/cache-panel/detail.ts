@@ -87,8 +87,15 @@ export function diagnosis(record: RequestRecord, context: Pick<CacheDetailContex
   const changed = countTypes(context.sinceBase, entry => EDIT_TYPES.has(entry.type));
   switch (record.cause) {
     case "edited": return ["缓存命中下降 · 区间内有上下文变更", `${facts} · ${changed}`];
-    case "switch": return [base.model === record.model ? "缓存命中下降 · provider 变更" : "缓存命中下降 · 模型变更",
-      base.model === record.model ? `${facts} · ${sanitize(base.provider)} → ${sanitize(record.provider)}` : `${facts} · ${sanitize(base.model)} → ${sanitize(record.model)}`];
+    case "switch": {
+      const changed = record.switched === "provider"
+        ? `${sanitize(base.provider)} → ${sanitize(record.provider)}`
+        : record.switched === "both"
+          ? `${sanitize(base.model)}/${sanitize(base.provider)} → ${sanitize(record.model)}/${sanitize(record.provider)}`
+          : `${sanitize(base.model)} → ${sanitize(record.model)}`;
+      const label = record.switched === "provider" ? "provider 变更" : record.switched === "both" ? "模型与 provider 变更" : "模型变更";
+      return [`缓存命中下降 · ${label}`, `${facts} · ${changed}`];
+    }
     case "ttl": return ["缓存命中下降 · 超出估计 TTL", `${facts} · 间隔 ${formatGap(sinceBaseMs)}，估计 TTL ${formatGap(ttlFor(base))}`];
     default: return [record.usage.cacheRead === 0 ? "缓存命中下降 · 无缓存读取" : "缓存命中下降 · 读取减少",
       `${facts} · 间隔 ${formatGap(sinceBaseMs)} · 区间内无上下文变更`];
@@ -102,7 +109,8 @@ export function shortCause(record: RequestRecord): string {
   if (record.kind !== "lost") return "";
   switch (record.cause) {
     case "edited": return "上下文编辑/压缩";
-    case "switch": return "模型/provider 切换";
+    case "switch":
+      return record.switched === "provider" ? "provider 变更" : record.switched === "both" ? "模型与 provider 变更" : "模型变更";
     case "ttl": return "超出估计 TTL";
     default: return record.usage.cacheRead === 0 ? "无缓存读取" : "缓存读取减少";
   }

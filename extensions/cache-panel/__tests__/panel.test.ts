@@ -48,8 +48,14 @@ it("narrow widths drop cause, then time, then hit while retaining required colum
   const h = make(snapshotOf([assistantEntry("a"), assistantEntry("b", { input: 0, cacheRead: 0, cacheWrite: 10000, output: 0 })]));
   const wide = stripTerminalSequences(h.text(120));
   assert.match(wide, /说明/); assert.match(wide, /时间/); assert.match(wide, /命中/);
-  const narrow = stripTerminalSequences(h.text(48));
-  assert.doesNotMatch(narrow, /说明/); assert.doesNotMatch(narrow, /时间/); assert.doesNotMatch(narrow, /命中/);
+  // Columns are sized to their content, so 说明 keeps its full text while it still fits.
+  const roomy = stripTerminalSequences(h.text(48)).split("\n");
+  const header = roomy.find(line => line.includes("#") && line.includes("prompt"))!;
+  // The 说明 column is widened to the frame, never clipped, while it still fits.
+  assert.match(header, /说明\s*$/);
+  assert.doesNotMatch(header, /…/);
+  const narrow = stripTerminalSequences(h.text(30));
+  assert.doesNotMatch(narrow, /说明/);
   assert.match(narrow, /prompt/); assert.match(narrow, /丢失缓存/);
   for (const width of [1, 2, 12, 30, 48, 78, 120]) bounded(h.panel, width);
 });
@@ -85,14 +91,14 @@ const ENTRY = "custom";
 it("keeps chart/table headers fixed while selection scrolls, including the initial last row", () => {
   const h = make(snapshotOf(many()));
   const initial = stripTerminalSequences(h.text());
-  assert.match(initial, /▸40/);
+  assert.match(initial, /▸\s*40/);
   h.panel.handleInput(keys.home);
   const first = stripTerminalSequences(h.text());
-  assert.match(first, /▸ 1/);
+  assert.match(first, /▸\s+1/);
   assert.match(first, /#1–#1 \/ 共 40 次/);
   assert.match(first, /▲/);
   h.panel.handleInput(keys.end);
-  assert.match(stripTerminalSequences(h.text()), /▸40/);
+  assert.match(stripTerminalSequences(h.text()), /▸\s*40/);
   assert.match(stripTerminalSequences(h.text()).split("\n")[0]!, /\/cache/);
 });
 

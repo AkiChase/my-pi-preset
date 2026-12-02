@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { buildDetailBody, buildDetailHeader, diagnosis, sanitize } from "../detail.ts";
+import { buildDetailBody, buildDetailHeader, diagnosis, sanitize, shortCause } from "../detail.ts";
 import { DERIVE_CONSTANTS, type RequestRecord } from "../../shared/cache-stats/records.ts";
 import { assistantEntry, customEntry, snapshotOf } from "./helpers.ts";
 
@@ -80,7 +80,11 @@ it("failed responses retain reported tokens and provider-only switches identify 
   const failed = { ...record, kind: "error" as const, stopReason: "error" };
   assert.equal(diagnosis(failed, { previousValid: base, sinceBase: [] })[1], "已记录部分用量");
   assert.match(buildDetailBody(failed, context, 78, paint).join("\n"), /10,002/);
-  const changed = { ...record, kind: "lost" as const, cause: "switch" as const, provider: "other" };
+  const changed = { ...record, kind: "lost" as const, cause: "switch" as const, switched: "provider" as const, provider: "other" };
   assert.equal(diagnosis(changed, { previousValid: base, sinceBase: [] })[0], "缓存命中下降 · provider 变更");
   assert.match(diagnosis(changed, { previousValid: base, sinceBase: [] })[1]!, /p → other/);
+  assert.equal(shortCause(changed), "provider 变更");
+  const modelChanged = { ...changed, switched: "model" as const, provider: base.provider, model: "m2" };
+  assert.equal(shortCause(modelChanged), "模型变更");
+  assert.equal(shortCause({ ...changed, switched: "both" as const }), "模型与 provider 变更");
 });

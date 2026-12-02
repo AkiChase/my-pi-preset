@@ -42,4 +42,6 @@ export interface RequestRecord {
 	between: SessionEntry[];
 	kind: "first" | "ok" | "lost" | "error";
 	cause?: "first" | "ttl" | "edited" | "switch" | "prefix" | "error";
+	/** Which identity changed for a "switch" cause; exactly what the numbers compare. */
+	switched?: "model" | "provider" | "both";
 }

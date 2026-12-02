@@ -151,21 +151,13 @@ export class CachePanel implements Component, Focusable {
     const token = color === "read" ? "mdLink" : color === "write" ? "warning" : color === "input" ? "muted" : color;
     return this.textPaint(token, text);
   }
+  /**
+   * Content-sized columns: every column starts at its widest real value, the
+   * 说明 column absorbs whatever is left, and columns are dropped only when the
+   * frame genuinely cannot hold them (never truncating text while space remains).
+   */
   private tableRows(width: number): string[] {
     const records = this.snapshot.records;
-    let columns = [
-      { key: "#", title: "#", size: Math.max(2, String(records.length).length) },
-      { key: "time", title: "时间", size: 8 }, { key: "gap", title: "间隔", size: 6 },
-      { key: "read", title: "read", size: 5 }, { key: "write", title: "write", size: 5 },
-      { key: "input", title: "input", size: 5 }, { key: "prompt", title: "prompt", size: 6 },
-      { key: "hit", title: "命中", size: 4 }, { key: "lost", title: "丢失缓存", size: 8 },
-      { key: "cause", title: "说明", size: 16 },
-    ];
-    const used = () => 1 + columns.reduce((sum, col) => sum + col.size, 0) + (columns.length - 1) * 2;
-    for (const key of ["cause", "time", "hit", "gap", "input", "write", "read"]) {
-      if (used() <= width) break;
-      columns = columns.filter(col => col.key !== key);
-    }
     const value = (record: RequestRecord, key: string): string => {
       if (key === "#") return String(record.index);
       if (key === "time") return clockTime(record.at);
@@ -181,14 +173,47 @@ export class CachePanel implements Component, Focusable {
         default: return record.lost ? formatTokens(record.lost) : "—";
       }
     };
+    type Column = { key: string; title: string; size: number; text: boolean };
+    const gap = 2;
+    const build = (): Column[] => [
+      { key: "#", title: "#", size: 0, text: false },
+      { key: "time", title: "时间", size: 0, text: true },
+      { key: "gap", title: "间隔", size: 0, text: true },
+      { key: "read", title: "read", size: 0, text: false },
+      { key: "write", title: "write", size: 0, text: false },
+      { key: "input", title: "input", size: 0, text: false },
+      { key: "prompt", title: "prompt", size: 0, text: false },
+      { key: "hit", title: "命中", size: 0, text: false },
+      { key: "lost", title: "丢失缓存", size: 0, text: false },
+      { key: "cause", title: "说明", size: 0, text: true },
+    ];
+    let columns = build();
+    const measure = () => {
+      for (const column of columns) {
+        let widest = visibleWidth(column.title);
+        for (const record of records) widest = Math.max(widest, visibleWidth(value(record, column.key)));
+        column.size = column.key === "#" ? Math.max(2, widest) + 1 : widest;
+      }
+    };
+    const used = () => 1 + columns.reduce((sum, col) => sum + col.size, 0) + (columns.length - 1) * gap;
+    measure();
+    // Drop optional columns only while natural widths exceed the frame; 说明 is the last to go.
+    for (const key of ["time", "hit", "gap", "input", "write", "read", "cause"]) {
+      if (used() <= width) break;
+      columns = columns.filter(col => col.key !== key);
+      measure();
+    }
+    // Hand the remaining space to 说明 instead of clipping it.
+    const cause = columns.find(col => col.key === "cause");
+    if (cause) cause.size = Math.max(cause.size, cause.size + Math.max(0, width - used()));
     const line = (record: RequestRecord | undefined, index: number): string => {
       const content = columns.map(col => {
         const raw = record ? value(record, col.key) : col.title;
-        const text = col.key === "cause" || col.key === "time" ? padCells(raw, col.size) : alignRight(raw, col.size);
+        const text = col.text ? padCells(raw, col.size) : alignRight(raw, col.size);
         if (!record) return this.textPaint("dim", text);
         const color = col.key === "lost" && record.lost ? (record.kind === "lost" ? "error" : "warning") : "text";
         return this.textPaint(color, text);
-      }).join("  ");
+      }).join(" ".repeat(gap));
       const selected = !!record && index === this.selected;
       const result = `${selected ? "▸" : " "}${content}`;
       return truncateToWidth(selected ? this.textPaint("accent", result) : result, width, "");
