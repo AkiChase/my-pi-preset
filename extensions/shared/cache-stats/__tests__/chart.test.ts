@@ -109,7 +109,7 @@ void it("handles empty data and narrow sparklines", () => {
 	assert.deepEqual(renderStackedChart([], { width: 60, height: 8 }), ["暂无请求"]);
 	const prompts = [record(1, "error", 0, 0, 0), record(2, "ok", 0, 0, 1), record(3, "ok", 0, 0, 2), record(4, "ok", 0, 0, 4), record(5, "ok", 0, 0, 8)];
 	assert.deepEqual(renderStackedChart(prompts, { width: 19, height: 8 }), ["·▂▃▅█"]);
-	assert.deepEqual(renderStackedChart(prompts, { width: 3, height: 8 }), ["·▂▃"]);
+	assert.deepEqual(renderStackedChart(prompts, { width: 3, height: 8 }), ["▃▅█"]);
 });
 
 void it("bounds every visible line to the requested terminal width", () => {
@@ -129,4 +129,19 @@ void it("keeps shorter columns below the tallest instead of filling every column
 	const rows = renderStackedChart([record(1, "first", 0, 1_000, 0), record(2, "ok", 4_000, 0, 0)], { width: 30, height: 4 });
 	assert.match(rows[0]!, /┤  ██ *$/);
 	assert.match(rows[3]!, /┤▒▒██ *$/);
+});
+
+void it("historical windows preserve full-session legend totals and selected tick", () => {
+  const records = [record(1, "first", 0, 100, 10), record(2, "ok", 100, 20, 10), record(3, "ok", 120, 20, 10)];
+  const rows = renderStackedChart(records, { width: 78, height: 4, lastVisibleIndex: 1, selectedIndex: 1 });
+  assert.match(rows[0]!, /#1–#1 \/ 共 3 次/);
+  assert.ok(rows.some(line => line.includes("▲")));
+  assert.match(rows.at(-1)!, /cacheRead 220.*cacheWrite 140.*input 30/);
+});
+
+void it("narrow charts retain the most recent window and selected painting", () => {
+  const records = [record(1, "first", 10, 0, 0), record(2, "error", 0, 0, 0), record(3, "ok", 100, 0, 0)];
+  const rows = renderStackedChart(records, { width: 2, height: 4, selectedIndex: 3, paint: (color, text) => color === "selected" ? `\x1b[31m${text}\x1b[0m` : text });
+  assert.equal(rows[0], "·\x1b[31m█\x1b[0m");
+  assert.equal(renderStackedChart(records, { width: 2, height: 4, lastVisibleIndex: 2 })[0], "█·");
 });

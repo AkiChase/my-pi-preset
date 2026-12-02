@@ -11,6 +11,8 @@ export interface ChartOptions {
 	/** Plot rows, excluding the axis, tick, and legend rows. */
 	height: number;
 	selectedIndex?: number;
+	/** End a historical chart window at this request without changing session legend totals. */
+	lastVisibleIndex?: number;
 	paint?: (color: ChartColor, text: string) => string;
 }
 
@@ -72,15 +74,16 @@ function paintClipped(parts: readonly { color: ChartColor; text: string }[], wid
 	return result;
 }
 
-function sparkline(records: readonly RequestRecord[], width: number): string[] {
-	const max = records.reduce((largest, record) => Math.max(largest, record.prompt), 0);
-	if (max <= 0) return [clip("暂无请求", width)];
-	const text = records.map((record) => {
-		if (record.kind === "error") return "·";
-		const level = Math.round((Math.max(0, record.prompt) / max) * 7);
-		return EIGHTHS[level] ?? "█";
+function sparkline(records: readonly RequestRecord[], width: number, options: ChartOptions): string[] {
+	const end = options.lastVisibleIndex === undefined ? records.length : Math.max(1, records.findIndex(record => record.index === options.lastVisibleIndex) + 1);
+	const visible = records.slice(Math.max(0, end - width), end);
+	const max = visible.reduce((largest, record) => Math.max(largest, record.prompt), 0);
+	const paint = options.paint ?? ((_color: ChartColor, text: string) => text);
+	const text = visible.map(record => {
+		const glyph = record.kind === "error" ? "·" : max <= 0 ? "▁" : (EIGHTHS[Math.round((Math.max(0, record.prompt) / max) * 7)] ?? "█");
+		return paint(record.index === options.selectedIndex ? "selected" : record.kind === "error" ? "failed" : "read", glyph);
 	}).join("");
-	return [clip(text, width)];
+	return [text];
 }
 
 /** Render a terminal-width-bounded stacked chart without themes or I/O. */
@@ -89,14 +92,16 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 	const height = Math.max(0, Math.floor(options.height));
 	const paint = options.paint ?? ((_color: ChartColor, text: string) => text);
 	if (records.length === 0) return [clip("暂无请求", width)];
-	if (width < 20) return sparkline(records, width);
+	if (width < 20) return sparkline(records, width, options);
 
 	const axisWidth = Math.max(...records.map((record) => formatTokens(record.prompt).length));
 	const plotStart = axisWidth + 2;
 	const plotWidth = Math.max(1, width - plotStart);
 	const columnWidth = Math.floor(plotWidth / records.length) >= 2 ? 2 : 1;
 	const capacity = Math.max(1, Math.floor(plotWidth / columnWidth));
-	const visible = records.length > capacity ? records.slice(-capacity) : records;
+	const windowEnd = options.lastVisibleIndex === undefined ? records.length : Math.max(1, records.findIndex(record => record.index === options.lastVisibleIndex) + 1);
+	const windowRecords = records.slice(0, windowEnd);
+	const visible = windowRecords.length > capacity ? windowRecords.slice(-capacity) : windowRecords;
 	const maxPrompt = visible.reduce((largest, record) => Math.max(largest, record.prompt), 0);
 	const cells = Array.from({ length: height }, () => Array<string>(plotWidth).fill(" "));
 	const colors = Array.from({ length: height }, () => Array<ChartColor>(plotWidth).fill("axis"));
@@ -146,7 +151,7 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 	if (visible.some((record) => record.kind === "error")) totals.push({ color: "failed", text: "   · 请求失败" });
 	lines.push(paintClipped(totals, width, paint));
 
-	if (visible.length !== records.length) lines.unshift(clip(`最近 ${visible.length} / 共 ${records.length} 次`, width));
+	if (visible.length !== records.length) lines.unshift(clip(options.lastVisibleIndex === undefined || windowEnd === records.length ? `最近 ${visible.length} / 共 ${records.length} 次` : `#${visible[0]!.index}–#${visible.at(-1)!.index} / 共 ${records.length} 次`, width));
 	return lines;
 }
 

@@ -120,8 +120,9 @@ Anthropic 会话里 input 只有 2–4 token，在图上不可见，只体现在
  24  06:22:01  2m32s       —       —       —      —       —  失败 error
 ```
 
-- 列宽随终端宽度调整：先砍"说明"，再砍"时间"，最后砍"命中"；`#`、`prompt`、`丢失缓存` 不砍。
-- 选中行反色；`lost` 非零的单元格用 warning，`> 20% prevPrompt` 用 error。
+- 列宽随终端宽度调整：先移除"说明"、"时间"、"命中"；更窄时依次移除"间隔"、input、write、read；保留 `#`、`prompt`、`丢失缓存`。表格常规宽度显示 input。
+- 图表与表头固定，表格行单独滚动。浏览历史请求时，图表窗口止于选中请求，图例仍使用整个当前分支的合计。
+- 选中行以 `▸` 和 accent 色标记；`lost` 非零的单元格用 warning，同时达到 ≥2k token / ≥20% 两个异常阈值时用 error。
 - `j/k` 或 `↑/↓` 移动，`PgUp/PgDn` 翻页，`Home/End` 首尾，滚轮滚动。
 
 ### 详情页（Enter）
@@ -176,22 +177,22 @@ Anthropic 会话里 input 只有 2–4 token，在图上不可见，只体现在
 | 条件 | 第一行 | 第二行 |
 | --- | --- | --- |
 | 首次请求 | `首次请求 · 建立缓存` | — |
-| 失败请求 | `请求失败 · <status>` | `无用量数据` |
+| 失败请求 | `请求失败 · <stopReason>` | 无计量时 `无用量数据`；有计量时 `已记录部分用量` |
 | 命中正常 | `命中 <hit>%` | `间隔 <gap>` |
 | 丢失 · 区间内有上下文变更 | `缓存未命中 · 上下文变更` | `<context_edit/compaction/…> × n` |
-| 丢失 · 模型切换 | `缓存未命中 · 模型切换` | `<旧模型> → <新模型>` |
+| 丢失 · 模型或 provider 切换 | `缓存未命中 · 模型切换` 或 `缓存未命中 · provider 切换` | 变化的模型或 provider：`<旧值> → <新值>` |
 | 丢失 · 间隔超过 TTL | `缓存未命中 · 疑似 TTL 过期` | `间隔 <gap>，超过 <ttl>` |
 | 丢失 · 以上皆否且 read = 0 | `缓存未命中 · 前缀自起点分歧` | `间隔 <gap>，位于 TTL 内 · 区间内无上下文变更` |
 | 丢失 · 以上皆否且 read > 0 | `部分命中 · 前缀于 <read> 处分歧` | 同上 |
 
-列表页"说明"列使用第一行文案的短形式：`首次`、`失败 503`、`上下文变更`、`模型切换`、`TTL 过期`、`前缀分歧 @0`、`前缀分歧 @25.9k`。
+列表页"说明"列使用第一行文案的短形式：`首次`、`失败 503`、`上下文变更`、`模型切换`、`疑似 TTL`、`前缀分歧 @0`、`前缀分歧 @25.9k`。
 
 #### 数据来源
 
 - 用户：本条 entry 之前最近一条 `user` 消息，单行截断。
 - 响应 / 工具：本条 assistant 的文本与 `toolCall`，参数压成单行；无文本显示 `—`。
 - 区间事件：上一条 assistant entry 与本条之间的所有 entry，按类型计数；`custom` 显示 `customType`。
-- HTTP：response-trace 中 `targetEntryId === 本条 id` 的记录；缺失时显示 `—  response-trace 未记录`。
+- HTTP：response-trace 中 `targetEntryId === 本条 id` 的全部记录（不丢弃重试响应）；缺失时显示 `—  response-trace 未记录`。
 - 详情只用打开时算好的快照，`render` 期间不做 I/O。
 
 ### 键位
@@ -217,7 +218,7 @@ Anthropic 会话里 input 只有 2–4 token，在图上不可见，只体现在
 | `extensions/shared/cache-stats/__tests__/derive.test.ts` | 首次/正常/失败/Switch/编辑/TTL 各分支、失败后基准顺延、阈值边界（1999 vs 2000、19% vs 20%）、分支隔离、空会话 |
 | `extensions/shared/cache-stats/__tests__/format.test.ts` | 单位换算边界（59s/60s/59m59s/24h）、token 缩写、命中率配色分档 |
 | `extensions/shared/cache-stats/__tests__/chart.test.ts` | 列数/宽度压缩、堆叠顺序、部分高度字符、超出宽度时的"最近 N"、失败请求占位、无请求时的空图 |
-| `extensions/cache-panel/__tests__/panel.test.ts` | 列表选择/翻页边界、Enter 进详情返回、`v` 原始 JSON 切换、空态与失败请求详情、`render` 不触发 I/O |
+| `extensions/cache-panel/__tests__/panel.test.ts` | 列表选择/翻页边界、Enter 进详情返回、常驻原始 JSON、空态与失败请求详情、`render` 不触发 I/O、固定表头和历史选中、刷新失败重试 |
 | `extensions/__tests__/status-bar.test.ts` | 现有断言保持通过；新增分支隔离用例 |
 
 命令：`pnpm run check`（typecheck + 全量测试）；面板渲染只做快照断言，不挂真实 TUI（遵循 `.trellis/spec/testing` 的分层规则）。
@@ -233,7 +234,7 @@ Anthropic 会话里 input 只有 2–4 token，在图上不可见，只体现在
 
 ## 待定与风险
 
-- TTL 常量假定 5 分钟；若会话实际使用 1h 缓存（`cacheWrite1h > 0`），`ttl` 判定会偏保守，只在间隔极长时触发。先按现状实现，观察后再调。
+- TTL 诊断仅为估计：默认取 5 分钟，基准请求有 `cacheWrite1h > 0` 则取 1 小时；不能凭 usage 确定服务端缓存存活时间或实际失效原因。前缀分歧也是基于缓存命中数字的推断，不是请求体字节对照。
 - 图表在极窄终端（< 40 列）退化为单行 sparkline，此时不显示堆叠分段。
 - response-trace 未启用时详情页缺少 `status`/响应头，只在对应分区说明，不影响其余内容。
 - `prompt === 0` 的成功响应（罕见代理实现）会被当成失败请求处理，需在实现时于详情页标出原始 usage 以便核对。

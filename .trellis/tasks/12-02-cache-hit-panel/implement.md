@@ -62,3 +62,17 @@
 - 实施：`trellis-implement`（`mp-chat/step-5-working`）完成首版；子 Agent 自报 isolated `pnpm check` 2065 项通过。
 - 主会话用真实会话数据渲染发现缺陷：`segmentCells` 的补齐循环把每根柱子填满到图表顶部，且"至少一格"规则把 2–4 token 的 input 画成整行。改为按 1/8 行累计边界逐格取段；更新 3 个基于错误行为的断言，新增"矮柱不被填满"回归用例。
 - 验证：`node --test extensions/shared/cache-stats/__tests__/chart.test.ts` → 10/10；isolated `pnpm check` → exit 0，2066/2066。
+
+### 阶段 C（2026-12-02）
+
+- 首版委派给 `trellis-implement`（`mp-chat/step-5-working`），执行约 102 分钟后由用户停止，没有完成报告。保留其 8 个产品/测试文件，主会话接管，不将该运行记为成功。
+- 接管时类型检查发现测试/上下文类型错误；测试存在 4 项 detail 失败、3 项 panel 失败，registration 的一项测试打开 overlay 后未关闭便等待结束，造成悬挂。初次诊断尝试使用系统不存在的 `timeout`（exit 127），后改用 Node `--test-timeout` 并保留未过滤输出，测试在约 0.8 秒内完成。
+- 主会话修复：详情格式化 JSON 不再压成单行；Token 次级字段正确对齐；统一 CJK 列宽与文本清洗；图表/表头固定、表格单独滚动；最后一条默认选中可见；历史图表窗口跟随选中项且合计保持整个分支；失败行保留序号；刷新失败可重试；session identity 重新检查；关联同一响应节点的全部 Response Trace 记录。
+- 独立审查：`trellis-check`（`mp-chat/step-5-working`）只读审查返回 5 个问题。采纳并修复极窄图的窗口/高亮、失败响应仍有用量、provider-only 切换文案、TTL 推断文案；颜色口径按用户确认的 ≥2k 且 ≥20% 双阈值统一文档，未扩大成单一比例阈值。均补回归测试。
+- 检查：
+  - `node --test --test-timeout=10000 extensions/cache-panel/__tests__/*.test.ts extensions/shared/cache-stats/__tests__/*.test.ts` → exit 0，48/48 通过，约 0.8 秒。
+  - `./node_modules/.bin/tsc -p tsconfig.json --noEmit` → exit 0。
+  - isolated `PI_SDK_DIR=<已安装 SDK> PI_CODING_AGENT_DIR=<自建临时 agent> pnpm check` → 首次 exit 0，2093/2093；审查修正后再次 exit 0，2096/2096，约 90 秒。两次临时 agent 目录均移除。完整日志保留在本次自建临时目录供核对，不作为长期材料。
+- 可视验证：使用实际 CachePanel + 测试 native-layout 边界渲染 100×30 的列表/详情，检查柱图、Token、原始节点与键位布局。未挂载真实 Pi 终端，未自动 reload/安装/push；测试布局不等价于真实终端外观验收。
+- 无关并行任务目录 `12-02-clear-session-thinking`、`12-02-response-trace-rules` 保持未暂存。
+- 提交前 `git diff --check` 曾因本记录末尾多一个空行返回 exit 2；删除空行后重跑。
