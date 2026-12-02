@@ -685,3 +685,35 @@ Subagent sessions now live under <root>.subagents/ without parentSession (hidden
 ### Status
 
 [OK] **Completed**
+
+
+## Session 79: Response Trace 原生滚动与详情页
+<!-- trellis-session: v=2 fp=9c4f7aee97f668de -->
+
+**Date**: 2026-12-02
+**Task**: Response Trace 原生滚动与详情页
+**Branch**: `main`
+
+### Summary
+
+修复 /trace 长列表滚动与高度，复用原生 ScrollView 和全屏 Overlay，增加详情页与 y 复制；用户已接受并授权归档。
+
+### Main Changes
+
+- 列表支持滚轮、翻页与动态缩放，详情完整折行展示已捕获响应头，返回保留列表选择和位置。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `811d54b` | feat(response-trace): add native scrolling and record details |
+| `91ffb44` | docs(task): record response trace design and verification |
+
+### Testing
+
+- [OK] 专项回归 118/118 通过，严格类型检查通过；真实 Pi 1.7.0 验证 208 条记录、详情往返与 100×28→40×12→100×28 缩放。
+- [OK] 扩大回归 2071 通过、2 跳过；排除并行 cache-panel 测试，原配置全量为 INCOMPLETE。原始诊断保留在 /tmp/response-trace-scroll-detail.6ZVHQY。
+
+### Status
+
+[OK] **Completed**
