@@ -69,6 +69,6 @@ git diff --check
 
 - 本次复用已有共享布局/滚轮/Overlay 契约，无新共享协议或可执行规范缺口，不新增重复 spec。
 - 任务的产品代码、测试与用户文档在阶段 1 保持同一个提交。
-- 未归档，未记录 journal，等待用户实际使用反馈；没有隐含 lifecycle 授权。
+- 用户回复“收尾吧”，接受交付并授权任务归档、清除当前绑定与记录 journal。本次直接在 main 实施，没有独立分支或 PR；归档使用 CLI 明确支持的 `--skip-branch-validation`（never PR-backed 场景），不伪造分支元数据。
 - 原始日志、终端文本和临时驱动位于 `/tmp/response-trace-scroll-detail.6ZVHQY`，任务不复制 bulk 输出或临时脚本。原配置全量停滞的 cache-panel 根因不在本任务范围内，保留该目录供并行工作诊断；没有活动测试进程继续使用它。
 - AC1–AC8 的专项验收已完成；原配置全量的 INCOMPLETE、物理终端输入与系统剪贴板的 NOT_RUN 限制按上述记录保留。
