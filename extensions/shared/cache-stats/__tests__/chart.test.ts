@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { visibleWidth } from "@earendil-works/pi-tui";
+
+import { renderStackedChart, type ChartColor } from "../chart.ts";
+import type { RequestRecord } from "../records.ts";
+
+function record(
+	index: number,
+	kind: RequestRecord["kind"],
+	cacheRead: number,
+	cacheWrite: number,
+	input: number,
+): RequestRecord {
+	return {
+		index,
+		entryId: `request-${index}`,
+		at: new Date("2026-12-02T06:00:00Z"),
+		model: "model",
+		provider: "provider",
+		usage: { cacheRead, cacheWrite, input, output: 1, total: cacheRead + cacheWrite + input + 1, cost: 0 },
+		prompt: cacheRead + cacheWrite + input,
+		between: [],
+		kind,
+	};
+}
+
+const mixed = [
+	record(1, "first", 400, 30, 100),
+	record(2, "ok", 400, 30, 200),
+	record(3, "lost", 100, 30, 600),
+	record(4, "error", 0, 0, 0),
+];
+
+void it("renders proportional column heights in a stable width-2 snapshot with axes, partial cells, failure, and legend", () => {
+	assert.deepEqual(renderStackedChart(mixed, { width: 60, height: 8 }), [
+		"730 ┤    ░░                                                 ",
+		"    ┤  ▇▇░░                                                 ",
+		"    ┤▆▆░░░░                                                 ",
+		"    ┤▒▒▒▒░░                                                 ",
+		"365 ┤████░░                                                 ",
+		"    ┤████░░                                                 ",
+		"    ┤████░░                                                 ",
+		"    ┤██████··                                               ",
+		"    └1",
+		"█ cacheRead 900   ▒ cacheWrite 90   ░ input 900   · 请求失败",
+	]);
+	assert.match(renderStackedChart(mixed, { width: 80, height: 8 }).at(-1)!, /· 请求失败$/);
+});
+
+void it("uses one column when two do not fit", () => {
+	const records = [...mixed.slice(0, 3), ...Array.from({ length: 5 }, (_, position) => record(position + 5, "ok", 10_000, 0, 0)), mixed[3]!];
+	const rows = renderStackedChart(records, { width: 20, height: 1 });
+	assert.match(rows[0]!, /▁▁█████·/);
+	assert.equal(rows[1], "    └1  5");
+	assert.ok(renderStackedChart(mixed, { width: 60, height: 1 })[0]?.includes("····") === false);
+});
+
+void it("shows only the most recent records when all columns cannot fit", () => {
+	const many = Array.from({ length: 20 }, (_, position) => record(position + 1, position === 19 ? "error" : "ok", 4_000, 0, 0));
+	const rows = renderStackedChart(many, { width: 20, height: 2 });
+	assert.equal(rows[0], "最近 14 / 共 20 次");
+	assert.equal(rows.length, 5);
+	assert.match(rows.at(-2)!, /^ {5}└ {3}10/);
+	assert.doesNotMatch(rows.at(-1)!, /请求失败/);
+});
+
+void it("always includes all legend totals, including zero totals", () => {
+	assert.equal(
+		renderStackedChart([record(1, "first", 0, 0, 10)], { width: 60, height: 2 }).at(-1),
+		"█ cacheRead 0   ▒ cacheWrite 0   ░ input 10",
+	);
+});
+
+void it("does not inflate a segment smaller than half a row", () => {
+	const rows = renderStackedChart([record(1, "first", 99, 0, 1)], { width: 30, height: 2 });
+	assert.equal(rows[0], "100 ┤██                       ");
+	assert.equal(rows[1], " 50 ┤██                       ");
+	assert.equal(rows[2], "    └1");
+});
+
+void it("paints failed placeholders only on the bottom row", () => {
+	const rows = renderStackedChart([record(1, "error", 0, 0, 0)], { width: 60, height: 3 });
+	assert.equal(rows.filter((line) => line.includes("·")).length, 2);
+	assert.match(rows[2]!, /^  ┤··/);
+	assert.match(rows.at(-1)!, /· 请求失败$/);
+});
+
+void it("highlights the selected column and replaces its tick with a marker", () => {
+	const records = Array.from({ length: 5 }, (_, position) => record(position + 1, "ok", 10, 0, 0));
+	const calls: { color: ChartColor; text: string }[] = [];
+	const rows = renderStackedChart(records, {
+		width: 30,
+		height: 2,
+		selectedIndex: 5,
+		paint: (color, text) => {
+			calls.push({ color, text });
+			return text;
+		},
+	});
+	assert.ok(calls.some(({ color, text }) => color === "selected" && text === "█"));
+	assert.equal(calls.filter(({ color }) => color === "selected").length, 4);
+	assert.match(rows.at(-2)!, /^ {3}└1 {7}▲$/);
+	const ten = Array.from({ length: 10 }, (_, position) => record(position + 1, "ok", 10, 0, 0));
+	assert.match(renderStackedChart(ten, { width: 30, height: 1, selectedIndex: 10 }).at(-2)!, /└1 {7}5 {9}▲$/);
+});
+
+void it("handles empty data and narrow sparklines", () => {
+	assert.deepEqual(renderStackedChart([], { width: 60, height: 8 }), ["暂无请求"]);
+	const prompts = [record(1, "error", 0, 0, 0), record(2, "ok", 0, 0, 1), record(3, "ok", 0, 0, 2), record(4, "ok", 0, 0, 4), record(5, "ok", 0, 0, 8)];
+	assert.deepEqual(renderStackedChart(prompts, { width: 19, height: 8 }), ["·▂▃▅█"]);
+	assert.deepEqual(renderStackedChart(prompts, { width: 3, height: 8 }), ["·▂▃"]);
+});
+
+void it("bounds every visible line to the requested terminal width", () => {
+	for (let width = 0; width <= 70; width++) {
+		for (const records of [mixed, Array.from({ length: 35 }, (_, position) => record(position + 1, position % 7 === 0 ? "error" : "ok", 900, 100, 2))]) {
+			for (const line of renderStackedChart(records, { width, height: 5, selectedIndex: 3 })) {
+				assert.ok(visibleWidth(line) <= width, `width ${width}: ${JSON.stringify(line)}`);
+			}
+		}
+	}
+	for (const line of renderStackedChart(mixed, { width: 20, height: 3, paint: (_color, text) => `\x1b[31m${text}\x1b[0m` })) {
+		assert.ok(visibleWidth(line) <= 20);
+	}
+});
+
+void it("keeps shorter columns below the tallest instead of filling every column", () => {
+	const rows = renderStackedChart([record(1, "first", 0, 1_000, 0), record(2, "ok", 4_000, 0, 0)], { width: 30, height: 4 });
+	assert.match(rows[0]!, /┤  ██ *$/);
+	assert.match(rows[3]!, /┤▒▒██ *$/);
+});

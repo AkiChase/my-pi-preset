@@ -56,3 +56,9 @@
 - 验证：
   - `node --test extensions/shared/cache-stats/__tests__/*.test.ts extensions/__tests__/status-bar.test.ts` → exit 0，24/24 通过。
   - isolated `PI_SDK_DIR=… PI_CODING_AGENT_DIR=$(mktemp -d) pnpm check` → exit 0，typecheck 通过，2056/2056 通过。
+
+### 阶段 B（2026-12-02）
+
+- 实施：`trellis-implement`（`mp-chat/step-5-working`）完成首版；子 Agent 自报 isolated `pnpm check` 2065 项通过。
+- 主会话用真实会话数据渲染发现缺陷：`segmentCells` 的补齐循环把每根柱子填满到图表顶部，且"至少一格"规则把 2–4 token 的 input 画成整行。改为按 1/8 行累计边界逐格取段；更新 3 个基于错误行为的断言，新增"矮柱不被填满"回归用例。
+- 验证：`node --test extensions/shared/cache-stats/__tests__/chart.test.ts` → 10/10；isolated `pnpm check` → exit 0，2066/2066。

@@ -63,7 +63,7 @@ export interface RequestRecord {
 - 纵轴 = prompt token 总量，线性，顶部标注最大值。
 - 自下而上堆叠：`cacheRead`（success 绿）→ `cacheWrite`（warning 黄）→ `input`（muted 灰）。三段顺序与颜色固定。
 - 图例始终列出三段，并附本会话合计：`█ cacheRead 243.5k   ▒ cacheWrite 4.0k   ░ input 70.5k`，合计为 0 也显示。
-- 非零但高度不足一行的分段，按最小一行（底部 1 行）绘制，保证图例里的分段在图上找得到；精确数值以表格和详情页为准。
+- 柱高严格按 prompt 总量线性缩放（以 1/8 行为单位）。不足半行的分段不占格子，避免把几个 token 放大成整行；其数值由图例合计、表格和详情页给出。（实施中修正：原"至少画一行"规则会把 2 token 的 input 画成两整行，并把所有柱子填满到顶。）
 
 参考效果（模拟 GPT 会话，input 占比较大）：
 
@@ -80,7 +80,7 @@ export interface RequestRecord {
        █ cacheRead 243.5k   ▒ cacheWrite 4.0k   ░ input 70.5k   · 请求失败
 ```
 
-Anthropic 会话里 input 只有 2–4 token，会退化成底部一条 `░` 细条；本会话实际就是这样，之前给的草图画矮了所以看不到。
+Anthropic 会话里 input 只有 2–4 token，在图上不可见，只体现在图例合计（如 `░ input 64`）和表格中。
 - 整块用 `█`；只覆盖部分行高的段落用 `▁▂▃▄▅▆▇` 表现高度，避免出现锯齿。
 - 请求数超过可用列数时，只显示**最近 N 次**，并在表头注明 `最近 N / 共 M 次`。
 - 选中行对应的柱子用反色高亮（主题 `accent` 文字或背景色）。
