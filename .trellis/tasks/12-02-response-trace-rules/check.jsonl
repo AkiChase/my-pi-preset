@@ -2,3 +2,5 @@
 {"file": ".trellis/spec/testing/index.md", "reason": "Review regression scope, actual host evidence, isolation and test reporting."}
 {"file": ".trellis/spec/guides/code-reuse-thinking-guide.md", "reason": "Review whether shared JSON path extraction preserves Request Tailor behavior and avoids speculative coupling."}
 {"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Review event-to-attempt-to-record-to-export/cache-panel data flow and failure boundaries."}
+{"file": ".trellis/spec/development/index.md", "reason": "Review extension state scoping, docs language/content rules and parallel-work preservation."}
+{"file": "docs/extensions/response-trace.md", "reason": "Verify user documentation matches implemented configuration, sources, window and limits."}
