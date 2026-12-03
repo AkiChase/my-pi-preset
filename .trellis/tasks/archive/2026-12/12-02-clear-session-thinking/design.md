@@ -4,7 +4,7 @@
 
 > 用户已明确接受 Pi 1.7.0 的公开 idle 不包含极少异步输入预检的兼容限制，要求直接用官方 waitForIdle，不再额外探测／修改 SDK。永久清理恢复正常实现；该已知限制不再作为验收阻塞，但不得声称完全覆盖输入准备阶段。其余文件、确认、分支与重载检查不变。
 
-本设计只覆盖 [PRD](prd.md) 的手动永久清理与签名错误指令提示。SSE／errorMessage 标准化归 [插件 1](../12-03-provider-error-normalize/prd.md)，两者独立；插件 2 不修改失败消息、重试规则、fetch 或供应商 payload。
+本设计只覆盖 [PRD](prd.md) 的手动永久清理与签名错误指令提示。SSE／errorMessage 标准化归 [插件 1](../../../12-03-provider-error-normalize/prd.md)，两者独立；插件 2 不修改失败消息、重试规则、fetch 或供应商 payload。
 
 不再需要原请求续行 API、失败请求 snapshots、恢复额度或 automatic/config 模块。错误提示可用公开 `message_end`、`agent_settled`、`appendEntry`、`registerEntryRenderer` 实现。手动清理可通过原子重写与同路径 `switchSession` 刷新磁盘／内存，但以下安全条件须在隔离宿主测试中确认后才能启用：
 
@@ -143,4 +143,4 @@ message_end 不保留完整错误载荷，只记录匹配候选与来源 manager
 
 ## 8. 收敛与检查
 
-产品范围已明确，无自动清理、重发或 config 待决项。用户已批准开工；先验证 H1/H2，再实现公开手动事务。主会话实施、独立 trellis-check 审查破坏性操作；当前实际进展与命令记录见 [implement.md](implement.md)。
+产品范围已明确，无自动清理、重发或 config 待决项。两个阶段已实现、独立审查并本地提交，用户已接受官方 idle 的兼容限制并授权收尾；最终检查、失败／修复关系与保留范围见 [implement.md](implement.md)。

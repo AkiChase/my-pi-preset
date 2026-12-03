@@ -4,11 +4,13 @@
 
 插件 2 提供 `/clear-thinking`，经用户确认后永久清理当前 Pi session 的全部分支思考块与工具调用 `thoughtSignature`；遇到签名相关的最终失败时，只在对话区提示用户可执行该命令。
 
-用户已认可拆为两个插件，并决定先完善本任务。插件 1 的 SSE／错误消息标准化已另建 [Provider Error Normalize](../12-03-provider-error-normalize/prd.md)，留待后续，两插件不强依赖。
+用户已认可拆为两个插件，并决定先完善本任务。插件 1 的 SSE／错误消息标准化已另建 [Provider Error Normalize](../../../12-03-provider-error-normalize/prd.md)，留待后续，两插件不强依赖。
 
 用户已明确批准本任务开工。实施与本地隔离验证、独立审查和分阶段 scoped local commits 均限于当前插件 2 范围；不包含插件 1 实现、个人 session 清理、安装、修改已安装 Pi、push 或归档。技术设计见 [design.md](design.md)，阶段与验证见 [implement.md](implement.md)。
 
 用户后续明确要求直接使用官方 `waitForIdle()`，接受 Pi 1.7.0 对极少的异步输入预检状态报告不完整这一兼容限制；不继续额外探测私有状态、不修改 SDK，也不把这个已接受限制作为验收阻塞。其余文件、分支、确认与提交后校验要求保持不变。
+
+用户后续确认可以收尾并要求继续，现授权本任务 archive／绑定清除／journal 与这些收尾材料的本地提交；不授权 push、历史重写、部署或修改个人 session／SDK。
 
 ## 已确定范围
 
