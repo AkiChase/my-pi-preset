@@ -12,29 +12,29 @@ agent_dir="$(mktemp -d)"; PI_CODING_AGENT_DIR="$agent_dir" <command>; rm -rf "$a
 
 ## Stage 1：共享安全路径模块
 
-- [ ] `git mv` path/json 与路径测试到 `extensions/shared/json-path/`，更新 Request Tailor 导入。
+- [x] `git mv` path/json 与路径测试到 `extensions/shared/json-path/`，更新 Request Tailor 导入。
 - Checkpoint：提交 `refactor(request-tailor): share safe JSON path helpers`。
 
 验证：`node --test extensions/shared/json-path/__tests__/*.test.ts extensions/request-tailor/__tests__/*.test.ts`、`pnpm typecheck`。
 
 ## Stage 2：规则化采集、记录与消费者
 
-- [ ] config：规则解析/校验；capture：值约束与规则执行；index：窗口与 attempt；records：v2 parser/JSONL。
-- [ ] picker、command、cache-panel 适配 attributes。
-- [ ] 测试：配置、规则语义、窗口、重试隔离、合成 attempt、message 合并、截断、坏配置、SDK AgentSession 实测（response + provider 事件）、picker/command/cache-panel。
+- [x] config：规则解析/校验；capture：值约束与规则执行；index：窗口与 attempt；records：v2 parser/JSONL。
+- [x] picker、command、cache-panel 适配 attributes。
+- [x] 测试：配置、规则语义、窗口、重试隔离、合成 attempt、message 合并、截断、坏配置、SDK AgentSession 实测（response + provider 事件）、picker/command/cache-panel。
 - Checkpoint：提交 `feat(response-trace): capture rule-based attributes per attempt`。
 
 验证：`node --test extensions/response-trace/__tests__/*.test.ts extensions/cache-panel/__tests__/*.test.ts`、`pnpm typecheck`。
 
 ## Stage 3：文档与整体检查
 
-- [ ] 更新 response-trace、cache-panel 文档，README 与 docs/index 摘要。
-- [ ] `pnpm check`（隔离）、`git diff --check`。
+- [x] 更新 response-trace、cache-panel 文档，README 与 docs/index 摘要。
+- [x] `pnpm check`（隔离）、`git diff --check`。
 - Checkpoint：提交 `docs(response-trace): document rule-based capture`。
 
 ## Stage 4：独立审阅
 
-- [ ] 派发 trellis-check 审阅 Stage 1-3 范围；修正后提交。
+- [x] 派发 trellis-check 审阅 Stage 1-3 范围；修正后提交。
 
 ## 记录
 
@@ -67,3 +67,10 @@ agent_dir="$(mktemp -d)"; PI_CODING_AGENT_DIR="$agent_dir" <command>; rm -rf "$a
 - `pnpm typecheck` exit 0；隔离 `pnpm check` 2159 pass / 0 fail，exit 0；`git diff --check` 通过。
 - 用户授权后合并 `74166d4` / `6db6c83` 为 `1c4cb3b`；备份引用 `backup/response-trace-before-squash` 指向 `970ce4a`。其余提交重写为 `36ecb46`、`21075d3`、`3082ca6`、`b4583c6`。rebase 前后产品和文档树一致。
 - 未进行真实 Gemini provider 联网验证。
+
+### 收尾
+
+- 用户接受当前离线验证结果，不进行真实 Gemini 联网测试。
+- 合并提交后重新执行隔离 `pnpm check`：2160 pass / 0 fail，exit 0；`git diff --check` 通过。
+- `task.py validate`：check manifest 6 项有效；implement manifest 按直接实现方案有意为空，因此不视为完整 validation 通过。check manifest 中 development/index.md 超过注入上限，独立审阅代理已完整读取该文件。
+- 本任务直接在 main 上完成、无 PR 分支，归档使用 `--skip-branch-validation`。
