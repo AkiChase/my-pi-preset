@@ -81,21 +81,22 @@ test("wheel scroll is native and independent of selection, fixed-region wheel ne
     assert.equal(h.component.handleMouse({ type: "press", x: 5, y: 5 } as TuiMouseEvent), undefined);
 });
 
-test("detail preserves complete headers, metadata and sanitized previews; long tokens wrap without loss", () => {
+test("detail preserves complete attributes, metadata and sanitized previews; long tokens wrap without loss", () => {
     const value = "TRACEID".repeat(40);
-    const r = record("long"); r.data.headers = { "x-trace-id": value, "x-empty": "", "x-control": "safe\x1b[31mvalue\x07" };
+    const r = record("long"); r.data.attributes = { "x-trace-id": value, "x-empty": "", "x-control": "safe\x1b[31mvalue\x07", usage: { input: 1 } };
     r.previews = ["bash {\"command\":\"npm test\"}", "read {\"path\":\"README.md\"}"];
     const h = picker(1, 200, { records: [r] }); h.component.handleInput(input.enter);
     const text = h.text(40);
-    assert.match(text, /Captured headers · 3/); assert.match(text, /\(empty\)/); assert.match(text, /safevalue/);
+    assert.match(text, /Attributes · 4/); assert.match(text, /\{"input":1\}/); assert.match(text, /\(empty\)/); assert.match(text, /safevalue/);
     assert.ok(!text.includes("\x07") && !text.includes("[31m"));
     const compact = h.lines(40).slice(3).map(line => line.slice(0, -1)).join("").replace(/\s/g, "");
     assert.ok(compact.includes(value));
     assert.match(text, /Provider/); assert.match(text, /assistant-long/);
     assert.match(text, /Reply \/ tool previews/); assert.match(text, /README.md/);
-    r.data.headers = {};
+    r.data.attributes = {}; delete r.data.status; r.data.truncated = ["x-long"];
     const empty = picker(1, 30, { records: [r] }); empty.component.handleInput(input.enter);
-    assert.match(empty.text(), /No captured headers/);
+    assert.match(empty.text(), /No attributes/); assert.match(empty.text(), /Truncated: x-long/);
+    assert.match(empty.text(), /Status\s+—/); assert.match(empty.text(), /API\s+a/);
 });
 
 test("detail scroll and page keys are independent; back preserves list cursor, checks and wheeled offset", () => {

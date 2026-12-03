@@ -1,7 +1,8 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import type { JsonValue } from "../shared/json-path/json.ts";
 
-export const ENTRY_TYPE = "preset.response-trace.v1";
+export const ENTRY_TYPE = "preset.response-trace.v2";
 
 export interface TraceRecord {
     entryId: string;
@@ -56,18 +57,23 @@ export function collectRecords(manager: Pick<ExtensionContext["sessionManager"],
 }
 
 export function traceJsonl(records: readonly TraceRecord[]): string {
-    return records.map(({ data }) => JSON.stringify({ time: data.receivedAt, status: data.status,
-        provider: data.provider, model: data.model, headers: data.headers, entryId: data.targetEntryId })).join("\n");
+    return records.map(({ data }) => JSON.stringify({ time: data.receivedAt, status: data.status ?? null,
+        provider: data.provider, api: data.api, model: data.model, attributes: data.attributes,
+        ...(data.truncated ? { truncated: data.truncated } : {}), entryId: data.targetEntryId })).join("\n");
 }
 
 export interface TraceData {
-    version: 1;
+    version: 2;
     targetEntryId: string;
-    status: number;
-    headers: Record<string, string>;
+    /** Absent when the attempt produced provider events without an HTTP response callback. */
+    status?: number;
     provider: string;
+    api: string;
     model: string;
     receivedAt: string;
+    attributes: Record<string, JsonValue>;
+    /** Attribute keys whose values were truncated or whose append list dropped items. */
+    truncated?: string[];
 }
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -76,14 +82,15 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
 /** Ignore unknown or malformed extension entries rather than failing the whole picker. */
 export function parseTraceData(value: unknown): TraceData | undefined {
     const data = record(value);
-    if (!data || data.version !== 1 || typeof data.targetEntryId !== "string" ||
-        typeof data.status !== "number" || !Number.isSafeInteger(data.status) || data.status < 100 || data.status > 599 ||
-        typeof data.provider !== "string" || typeof data.model !== "string" ||
+    if (!data || data.version !== 2 || typeof data.targetEntryId !== "string" ||
+        typeof data.provider !== "string" || typeof data.api !== "string" || typeof data.model !== "string" ||
         typeof data.receivedAt !== "string" || Number.isNaN(Date.parse(data.receivedAt))) return undefined;
-    const rawHeaders = record(data.headers);
-    if (!rawHeaders || Object.entries(rawHeaders).some(([name, header]) =>
-        typeof header !== "string" || name.trim() === "" || /[\r\n]/.test(name))) return undefined;
-    return { version: 1, targetEntryId: data.targetEntryId, status: data.status,
-        headers: { ...rawHeaders } as Record<string, string>, provider: data.provider,
-        model: data.model, receivedAt: data.receivedAt };
+    if (data.status !== undefined && (typeof data.status !== "number" || !Number.isSafeInteger(data.status) || data.status < 100 || data.status > 599)) return undefined;
+    const attributes = record(data.attributes);
+    if (!attributes) return undefined;
+    if (data.truncated !== undefined && (!Array.isArray(data.truncated) || data.truncated.some(key => typeof key !== "string"))) return undefined;
+    return { version: 2, targetEntryId: data.targetEntryId, ...(data.status === undefined ? {} : { status: data.status as number }),
+        provider: data.provider, api: data.api, model: data.model, receivedAt: data.receivedAt,
+        attributes: { ...attributes } as Record<string, JsonValue>,
+        ...(data.truncated === undefined ? {} : { truncated: [...data.truncated as string[]] }) };
 }

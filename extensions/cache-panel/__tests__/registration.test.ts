@@ -41,11 +41,11 @@ function harness(options: { loadLayout?: () => Promise<NativeLayout>; entries?: 
 
 it("registers the real entry, joins trace data, and defers r reload outside render/input", async () => {
   const h = harness();
-  const entries = [assistantEntry("a"), { type: "custom", id: "t", parentId: null, timestamp: new Date().toISOString(), customType: ENTRY_TYPE, data: { version: 1, targetEntryId: "a", status: 200, headers: { "x-trace-id": "1234567890abcdef" }, provider: "p", model: "m", receivedAt: new Date().toISOString() } } as SessionEntry];
+  const entries = [assistantEntry("a"), { type: "custom", id: "t", parentId: null, timestamp: new Date().toISOString(), customType: ENTRY_TYPE, data: { version: 2, targetEntryId: "a", status: 200, attributes: { "x-trace-id": "1234567890abcdef" }, provider: "p", api: "x", model: "m", receivedAt: new Date().toISOString() } } as SessionEntry];
   h.setEntries(entries);
   h.scripts.push(panel => {
     const scans = h.scans; panel.render(78); panel.handleInput(keys.enter); assert.equal(h.scans, scans);
-    assert.match(panel.render(78).join("\n"), /12345678…cdef/);
+    assert.match(panel.render(78).join("\n"), /x-trace-id  1234567890abcdef/);
     panel.handleInput("r"); assert.equal(h.scans, scans);
     queueMicrotask(() => { panel.handleInput(keys.escape); panel.handleInput(keys.escape); });
   });
@@ -86,7 +86,7 @@ it("default activation registers and closes pending overlay on shutdown", async 
 
 it("keeps all response-trace records associated with the same assistant node", () => {
   const message = assistantEntry("target");
-  const trace = (id: string, status: number): SessionEntry => ({ type: "custom", id, parentId: null, timestamp: "2026-12-02T06:00:00Z", customType: ENTRY_TYPE, data: { version: 1, targetEntryId: "target", status, headers: { "x-trace-id": id }, provider: "p", model: "m", receivedAt: "2026-12-02T06:00:00Z" } });
+  const trace = (id: string, status: number): SessionEntry => ({ type: "custom", id, parentId: null, timestamp: "2026-12-02T06:00:00Z", customType: ENTRY_TYPE, data: { version: 2, targetEntryId: "target", status, attributes: { "x-trace-id": id }, provider: "p", api: "a", model: "m", receivedAt: "2026-12-02T06:00:00Z" } });
   const h = harness({ entries: [message, trace("retry", 429), trace("success", 200)] });
   const snapshot = loadCacheSnapshot(h.ctx, "branch");
   assert.equal(snapshot.details[0]?.trace?.status, 429);

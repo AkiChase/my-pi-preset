@@ -24,6 +24,11 @@ function cell(value: string, width: number): string {
     const clipped = truncateToWidth(value, width, "…");
     return clipped + " ".repeat(Math.max(0, width - visibleWidth(clipped)));
 }
+/** Strings display as-is; other JSON values display compactly. */
+function attributeText(value: unknown): string {
+    if (typeof value === "string") return value;
+    try { return JSON.stringify(value) ?? String(value); } catch { return String(value); }
+}
 function fitPreviews(previews: readonly string[], width: number): string {
     if (previews.length === 1) return truncateToWidth(oneLine(previews[0]!), width, "…");
     const fitted: string[] = [];
@@ -76,9 +81,9 @@ export class TracePicker implements Component, Focusable {
         if (this.listCache?.key === key) return this.listCache.lines;
         const theme = this.args.theme;
         const lines = this.args.records.map((record, index) => {
-            const prefix = `${this.selected.has(index) ? "[x]" : "[ ]"} ${oneLine(record.data.receivedAt.slice(11, 19))} ${record.data.status} `;
+            const prefix = `${this.selected.has(index) ? "[x]" : "[ ]"} ${oneLine(record.data.receivedAt.slice(11, 19))} ${record.data.status ?? "—"} `;
             const available = Math.max(0, width - visibleWidth(prefix));
-            const header = Object.entries(record.data.headers).map(([name, value]) => `${oneLine(name)}: ${oneLine(value)}`).join(" · ");
+            const header = Object.entries(record.data.attributes).map(([name, value]) => `${oneLine(name)}: ${oneLine(attributeText(value))}`).join(" · ");
             const budget = Math.min(visibleWidth(header), Math.floor(available / 2), Math.max(0, available - 35));
             const shownHeader = truncateToWidth(header, budget, "…");
             const separator = available - visibleWidth(shownHeader) >= 4 ? " | " : " ";
@@ -106,16 +111,18 @@ export class TracePicker implements Component, Focusable {
             if (width >= 32) wrapped(`${label.padEnd(11)}${value}`);
             else { wrapped(label, 0, "muted"); wrapped(value, 2); }
         };
-        const headers = Object.entries(record.data.headers);
-        heading(`Captured headers · ${headers.length}`);
-        if (!headers.length) wrapped("No captured headers", 0, "muted");
-        for (const [name, value] of headers) {
-            wrapped(name, 0, "muted"); wrapped(value || "(empty)", 2); lines.push("");
+        const attributes = Object.entries(record.data.attributes);
+        heading(`Attributes · ${attributes.length}`);
+        if (!attributes.length) wrapped("No attributes", 0, "muted");
+        for (const [name, value] of attributes) {
+            wrapped(name, 0, "muted"); wrapped(attributeText(value) || "(empty)", 2); lines.push("");
         }
+        if (record.data.truncated?.length) { wrapped(`Truncated: ${record.data.truncated.join(", ")}`, 0, "muted"); lines.push(""); }
         heading("Response");
         field("Time (UTC)", new Date(record.data.receivedAt).toISOString());
-        field("Status", String(record.data.status));
+        field("Status", record.data.status === undefined ? "—" : String(record.data.status));
         field("Provider", record.data.provider || "—");
+        field("API", record.data.api || "—");
         field("Model", record.data.model || "—");
         field("Entry ID", record.data.targetEntryId);
         lines.push(""); heading("Reply / tool previews");
@@ -241,8 +248,9 @@ export class TracePicker implements Component, Focusable {
         if (rows >= 3) header.push(theme.fg("accent", truncateToWidth(detail ? `Response Trace · Detail · ${this.cursor + 1}/${records.length}` : `Response Trace · ${this.selected.size}/${records.length} selected`, width, "…")));
         if (detail && rows >= 7) {
             const data = records[this.cursor]!.data;
-            const color = data.status >= 500 ? "error" : data.status >= 400 ? "warning" : data.status < 300 ? "success" : "accent";
-            header.push(truncateToWidth(theme.fg(color, `${data.status}`) + theme.fg("muted", ` · ${new Date(data.receivedAt).toISOString().replace("T", " ").replace("Z", " UTC")}`), width, "…"));
+            const status = data.status;
+            const color = status === undefined ? "muted" : status >= 500 ? "error" : status >= 400 ? "warning" : status < 300 ? "success" : "accent";
+            header.push(truncateToWidth(theme.fg(color, `${status ?? "—"}`) + theme.fg("muted", ` · ${new Date(data.receivedAt).toISOString().replace("T", " ").replace("Z", " UTC")}`), width, "…"));
         }
         if (rows >= 8) header.push(theme.fg("dim", "─".repeat(width)));
         const footerRows = rows >= 5 ? 2 : 1;

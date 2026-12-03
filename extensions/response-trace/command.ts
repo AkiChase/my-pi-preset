@@ -13,7 +13,7 @@ export function registerTraceCommand(pi: ExtensionAPI, copy: TraceCopy = copyToC
     pi.on("session_start", close);
     pi.on("session_shutdown", close);
     pi.registerCommand("trace", {
-        description: "查看 LLM 响应详情并以 JSONL 复制响应头",
+        description: "查看 LLM 响应 trace 记录并以 JSONL 复制",
         handler: async (_args, ctx: ExtensionCommandContext) => {
             if (!ctx.hasUI || ctx.mode !== "tui") {
                 ctx.ui.notify("Response Trace: /trace requires interactive TUI mode", "warning");

@@ -38,4 +38,14 @@ agent_dir="$(mktemp -d)"; PI_CODING_AGENT_DIR="$agent_dir" <command>; rm -rf "$a
 
 ## 记录
 
-（执行结果在此追加）
+### Stage 1
+
+- `node --test extensions/shared/json-path/__tests__/*.test.ts extensions/request-tailor/__tests__/*.test.ts`（隔离 agent 目录）：19 pass / 0 fail，exit 0。
+- `pnpm typecheck`：无错误。
+- 提交问题：`git mv` 的重命名已在暂存区，被一并提交进 `74166d4 chore(task): plan ...`；`6db6c83 refactor(request-tailor): ...` 只含导入修改。`74166d4` 单独检出时 Request Tailor 导入不可解析，`6db6c83` 起正确。未授权改写历史，待用户决定是否合并两个提交。
+
+### Stage 2
+
+- `node --test extensions/response-trace/__tests__/*.test.ts extensions/cache-panel/__tests__/*.test.ts`（隔离 agent 目录，无 forced exit）：首次 61 pass / 1 fail——测试用例误把 `$.a` 当作非法路径，但共享路径语法允许 `$` 字段名（Request Tailor 原有语义，不改）；改用 `a.*` 后重跑 62 pass / 0 fail，exit 0。
+- `pnpm typecheck`：无错误。`git diff --check`：无问题。
+- SDK 实测覆盖 AgentSession 中 429→200 重试、provider 事件只入最后 attempt、无 HTTP 响应的合成记录、最终错误、缺省配置空 attributes、旧 headers 配置禁用。

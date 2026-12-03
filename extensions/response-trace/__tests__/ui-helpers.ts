@@ -15,5 +15,5 @@ export function tui(rows = 12, columns = 80): TestTui {
     return { terminal: { rows, columns }, renders: 0, requestRender() { this.renders++; } } as TestTui;
 }
 export const record = (id: string): TraceRecord => ({ entryId: id, previews: [`reply ${id}`],
-    data: { version: 1, targetEntryId: `assistant-${id}`, status: 200, headers: { "x-trace-id": id },
-        provider: "p", model: "m", receivedAt: "2025-12-01T00:00:00.000Z" } });
+    data: { version: 2, targetEntryId: `assistant-${id}`, status: 200, attributes: { "x-trace-id": id },
+        provider: "p", api: "a", model: "m", receivedAt: "2025-12-01T00:00:00.000Z" } });

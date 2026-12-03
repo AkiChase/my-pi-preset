@@ -1,6 +1,6 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import type { TraceData } from "../response-trace/records.ts";
+import { ENTRY_TYPE as TRACE_ENTRY_TYPE, type TraceData } from "../response-trace/records.ts";
 import { ttlFor } from "../shared/cache-stats/derive.ts";
 import { formatGap, formatHitRate, formatThousands, formatTokens } from "../shared/cache-stats/format.ts";
 import type { RequestRecord } from "../shared/cache-stats/records.ts";
@@ -52,10 +52,6 @@ export function padCells(text: string, width: number): string {
 export function alignRight(text: string, width: number): string {
   const value = truncateToWidth(text, Math.max(0, width), "…");
   return " ".repeat(Math.max(0, width - visibleWidth(value))) + value;
-}
-export function shortTraceId(id: string): string {
-  const characters = [...id];
-  return characters.length > 12 ? `${characters.slice(0, 8).join("")}…${characters.slice(-4).join("")}` : id;
 }
 export function percentage(part: number, total: number): string {
   if (part <= 0 || total <= 0) return "0%";
@@ -207,14 +203,12 @@ export function buildDetailBody(record: RequestRecord, context: CacheDetailConte
   row("区间事件", countTypes(record.between) || "无");
   const traces = context.trace ? [{ data: context.trace, entry: context.traceEntry }, ...(context.additionalTraces ?? [])] : [];
   if (traces.length) for (const [index, { data: trace }] of traces.entries()) {
-    const headers = Object.entries(trace.headers);
-    const traceId = headers.find(([name]) => name.toLowerCase() === "x-trace-id")?.[1];
-    const parts = [String(trace.status)];
-    if (traceId) parts.push(`x-trace-id ${shortTraceId(sanitize(traceId))}`);
-    for (const [name, value] of headers) if (name.toLowerCase() !== "x-trace-id") parts.push(`${sanitize(name)} ${sanitize(value)}`);
-    parts.push(clockTime(new Date(trace.receivedAt), true));
-    row(index === 0 ? "HTTP" : "", parts.join(" · "), trace.status >= 400 ? "error" : "text");
-  } else row("HTTP", "—  response-trace 未记录", "dim");
+    row(index === 0 ? "Trace" : "", `${trace.status ?? "—"} · ${clockTime(new Date(trace.receivedAt), true)}`, trace.status !== undefined && trace.status >= 400 ? "error" : "text");
+    const attributes = Object.entries(trace.attributes);
+    if (!attributes.length) more("(no attributes)", "dim");
+    for (const [name, value] of attributes) more(`${sanitize(name)}  ${sanitize(value)}`, "text");
+    if (trace.truncated?.length) more(`truncated: ${trace.truncated.map(sanitize).join(", ")}`, "dim");
+  } else row("Trace", "—  response-trace 未记录", "dim");
   out.push("");
 
   const title = " 原始记录 ";
@@ -224,6 +218,6 @@ export function buildDetailBody(record: RequestRecord, context: CacheDetailConte
     for (const line of pretty(value)) out.push(paint("dim", truncateToWidth(`   ${line}`, width, "…")));
   };
   raw(`message ${sanitize(record.entryId)}`, context.entry);
-  for (const trace of traces) if (trace.entry) raw("preset.response-trace.v1", trace.entry);
+  for (const trace of traces) if (trace.entry) raw(TRACE_ENTRY_TYPE, trace.entry);
   return out.map(line => truncateToWidth(line, width, ""));
 }

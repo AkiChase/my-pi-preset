@@ -8,11 +8,11 @@ import { TracePicker } from "../picker.ts";
 import { ENTRY_TYPE } from "../records.ts";
 import { input, layout, tui } from "./ui-helpers.ts";
 
-const data = { version: 1, targetEntryId: "a", status: 200, headers: { "x-trace-id": "one" },
-    provider: "p", model: "m", receivedAt: "2025-12-01T00:00:00.000Z" };
+const data = { version: 2, targetEntryId: "a", status: 200, attributes: { "x-trace-id": "one" },
+    provider: "p", api: "a", model: "m", receivedAt: "2025-12-01T00:00:00.000Z" };
 const entries = [0, 1].map(index => ({ type: "custom", id: `entry-${index}`, parentId: null,
     timestamp: "2025-12-01T00:00:00.000Z", customType: ENTRY_TYPE,
-    data: { ...data, headers: { "x-trace-id": `trace-${index}` } } }) as unknown as SessionEntry);
+    data: { ...data, attributes: { "x-trace-id": `trace-${index}` } } }) as unknown as SessionEntry);
 
 function harness(options: { mode?: string; hasUI?: boolean; empty?: boolean; copyError?: boolean; loadLayout?: TraceCommandOptions["loadLayout"]; copy?: () => Promise<void> } = {}) {
     let command!: RegisteredCommand;
@@ -61,7 +61,7 @@ test("installed SDK mounts native full-screen overlay, copies selected JSONL and
     h.panel.handleInput("j"); h.panel.handleInput(" "); h.panel.handleInput("y");
     await pending;
     assert.equal(h.copied.length, 1);
-    assert.deepEqual(JSON.parse(h.copied[0]!).headers, { "x-trace-id": "trace-0" });
+    assert.deepEqual(JSON.parse(h.copied[0]!).attributes, { "x-trace-id": "trace-0" });
     assert.match(h.notices[0]!.text, /copied 1 record/);
     assert.equal(h.hidden, 1); assert.equal(h.host.extensionOverlays.size, 0);
 });

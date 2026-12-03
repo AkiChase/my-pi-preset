@@ -44,14 +44,20 @@ it("composition percentages include tiny non-zero segments and Unicode width bou
   }
 });
 
-it("interval event counts include custom types; HTTP and trace id are joined/shortened", () => {
+it("interval event counts include custom types; trace status and attributes are listed", () => {
   const { record } = fixtures();
-  const traceEntry = customEntry("trace", "preset.response-trace.v1", {});
-  const trace = { version: 1 as const, targetEntryId: record.entryId, status: 200, provider: "p", model: "m", receivedAt: "2026-12-02T06:11:32.037Z", headers: { "x-trace-id": "38d3b9c3123456789534953", "x-request-id": "req-1" } };
-  const text = render(record, undefined, { ...fixtures().context, trace, traceEntry }).join("\n");
-  assert.match(text, /context_edit ×2/); assert.match(text, /HTTP\s+200 · x-trace-id 38d3b9c3…4953 · x-request-id req-1/);
-  assert.match(text, /preset.response-trace.v1/);
-  const absent = render(record).join("\n"); assert.match(absent, /—  response-trace 未记录/);
+  const traceEntry = customEntry("trace", "preset.response-trace.v2", {});
+  const trace = { version: 2 as const, targetEntryId: record.entryId, status: 200, provider: "p", api: "a", model: "m", receivedAt: "2026-12-02T06:11:32.037Z",
+    attributes: { "x-trace-id": "38d3b9c3123456789534953", usage: { output: 3 }, "\x1b[31mbad": "x\ny" }, truncated: ["usage"] };
+  const synthetic = { ...trace, status: undefined, attributes: {}, truncated: undefined };
+  const text = render(record, undefined, { ...fixtures().context, trace, traceEntry, additionalTraces: [{ data: synthetic, entry: traceEntry }] }).join("\n");
+  assert.match(text, /context_edit ×2/); assert.match(text, /Trace\s+200 · \d\d:\d\d:\d\d\.\d{3}/);
+  assert.match(text, /x-trace-id  38d3b9c3123456789534953/); assert.match(text, /usage  \{"output":3\}/);
+  assert.match(text, /bad  x y/); assert.ok(!text.includes("\x1b[31mbad"));
+  assert.match(text, /truncated: usage/);
+  assert.match(text, /\n\s+— · \d\d:\d\d/); assert.match(text, /\(no attributes\)/);
+  assert.match(text, /preset.response-trace.v2/);
+  const absent = render(record).join("\n"); assert.match(absent, /Trace\s+—  response-trace 未记录/);
   assert.match(absent, /用户\s+用户 中文/); assert.match(absent, /响应\s+response/);
 });
 
