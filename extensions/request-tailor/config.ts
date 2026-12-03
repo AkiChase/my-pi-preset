@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { isObject } from "./json.ts";
-import { parsePath } from "./path.ts";
-import type { PathSegments } from "./path.ts";
+import { isObject } from "../shared/json-path/json.ts";
+import { parsePath } from "../shared/json-path/path.ts";
+import type { PathSegments } from "../shared/json-path/path.ts";
 import type { CompareMode, Condition, Operation, OperationMode, Rule, Target, TestCondition } from "./types.ts";
 
 export const CONFIG_FILENAME = "request-tailor.json";

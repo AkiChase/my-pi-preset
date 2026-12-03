@@ -1,4 +1,4 @@
-import type { PathSegments } from "./path.ts";
+import type { PathSegments } from "../shared/json-path/path.ts";
 
 export type Target = "body" | "headers";
 export type CompareMode = "equals" | "prefix" | "suffix" | "contains" | "regex" | "exists" | "not_exists" | "gt" | "gte" | "lt" | "lte";

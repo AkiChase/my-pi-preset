@@ -1,5 +1,5 @@
-import { cloneJson, isObject, jsonEqual, mergeObjects } from "./json.ts";
-import { deletePath, getPath, setPath } from "./path.ts";
+import { cloneJson, isObject, jsonEqual, mergeObjects } from "../shared/json-path/json.ts";
+import { deletePath, getPath, setPath } from "../shared/json-path/path.ts";
 import type { Condition, Operation, RequestScope, Rule, Target, TestCondition } from "./types.ts";
 
 function test(condition: TestCondition, root: Record<string, unknown>): boolean {

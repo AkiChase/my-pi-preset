@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { loadConfig, type ConfigLoader } from "./config.ts";
 import { applyRules, normalizeHeaders } from "./engine.ts";
-import { isObject } from "./json.ts";
+import { isObject } from "../shared/json-path/json.ts";
 import type { RequestScope } from "./types.ts";
 
 export type RegisterRequestTailor = (pi: ExtensionAPI, load?: ConfigLoader) => void;
