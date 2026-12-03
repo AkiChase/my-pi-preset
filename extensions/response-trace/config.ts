@@ -87,7 +87,7 @@ export function parseConfig(value: unknown): ConfigResult {
     try {
         const input = object(value, "config");
         keys(input, ["rules"], "config");
-        const list = input.rules ?? [];
+        const list = Object.hasOwn(input, "rules") ? input.rules : [];
         if (!Array.isArray(list)) fail("config.rules", "expected an array");
         const modes = new Map<string, TraceMode>();
         const rules = list.map((item, ruleIndex): TraceRule => {

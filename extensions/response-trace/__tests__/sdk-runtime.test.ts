@@ -103,6 +103,19 @@ it("provider events without an HTTP response still produce a status-less record"
     });
 });
 
+it("a retry whose success reports no HTTP response gets its own status-less record", async () => {
+    await withSession(async (session) => {
+        responses.push({ status: 429, headers: { "x-trace-id": "failed" } });
+        providerEvents.push({ modelVersion: "retried" });
+        await session.prompt("google-like retry");
+        const traces = session.sessionManager.getEntries().filter(entry => entry.type === "custom" && entry.customType === ENTRY_TYPE) as { data: Record<string, unknown> }[];
+        assert.deepEqual(traces.map(trace => [trace.data.status, trace.data.attributes]), [
+            [429, { trace: "failed" }],
+            [undefined, { modelVersion: "retried", stop: "stop" }],
+        ]);
+    });
+});
+
 it("final error responses are still recorded", async () => {
     await withSession(async (session) => {
         responses.push({ status: 500, headers: { "X-Trace-Id": "failed-request" }, error: true });

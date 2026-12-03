@@ -26,6 +26,11 @@ test("configuration accepts rules only and reports rule locations", () => {
         [null, /config: expected an object/],
         [{ headers: ["x-trace-id"] }, /config: unknown field "headers"/],
         [{ rules: {} }, /config.rules: expected an array/],
+        [{ rules: null }, /config.rules: expected an array/],
+        [{ rules: [
+            { name: "a", when: { source: "response" }, operations: [{ mode: "first", from: "a", to: "shared" }] },
+            { name: "b", when: { source: "message" }, operations: [{ mode: "append", from: "b", to: "shared" }] },
+        ] }, /rules\[1\].operations\[0\].mode: key "shared" already uses mode first/],
         [{ rules: [{ name: "r", operations: [{ mode: "last", from: "a", to: "a" }] }] }, /rules\[0\].when: expected an object/],
         [rule([{ mode: "last", from: "a", to: "a" }], { source: "request" }), /rules\[0\].when.source: expected one of/],
         [rule([{ mode: "last", from: "a", to: "a" }], { source: "response", provider: "(" }), /rules\[0\].when.provider: invalid regex/],
@@ -76,6 +81,13 @@ test("last overwrites, first keeps the first hit, append collects only hits", ()
     }
     assert.deepEqual(attempt.attributes, { last: "v3", first: "v1", finish: ["STOP"] });
     assert.equal(attempt.truncated.size, 0);
+});
+
+test("first stores the first representable hit", () => {
+    const config = compiled(rule([{ mode: "first", from: "v", to: "v" }]));
+    const attempt = createAttempt(identity);
+    for (const v of [Number.NaN, "kept", "later"]) applyRules(config, "provider_event", identity, { v }, attempt);
+    assert.deepEqual(attempt.attributes, { v: "kept" });
 });
 
 test("rules match source and provider/model/api patterns independently", () => {

@@ -17,7 +17,7 @@ export interface TracePickerArgs {
 }
 
 function clean(value: string): string {
-    return stripTerminalSequences(value).replace(/[\u0000-\u001f\u007f]/gu, " ");
+    return stripTerminalSequences(value).replace(/[\u0000-\u001f\u007f-\u009f]/gu, " ");
 }
 function oneLine(value: string): string { return clean(value).replace(/\s+/gu, " ").trim(); }
 function cell(value: string, width: number): string {

@@ -70,6 +70,32 @@ test("provider events attach to the latest attempt; message fields only to the l
     ]);
 });
 
+test("stream events after an error response start a new status-less attempt (Google retry)", () => {
+    const h = harness();
+    turn(h, () => {
+        h.emit("after_provider_response", { status: 429, headers: { "x-trace-id": "failed" } });
+        h.emit("after_provider_response", { status: 503, headers: {} });
+        h.emit("provider_stream_event", event({ modelVersion: "gemini-001" }));
+        h.emit("provider_stream_event", event({ finish: "STOP" }));
+    });
+    assert.deepEqual(h.entries.map(entry => [entry.data.status, entry.data.attributes]), [
+        [429, { trace: "failed" }],
+        [503, {}],
+        [undefined, { modelVersion: "gemini-001", finish: ["STOP"], output: 7 }],
+    ]);
+});
+
+test("out-of-range response status is stored as a status-less attempt", () => {
+    const h = harness();
+    turn(h, () => {
+        h.emit("after_provider_response", { status: 0, headers: { "x-trace-id": "odd" } });
+        h.emit("provider_stream_event", event({ finish: "STOP" }));
+    });
+    assert.equal(h.entries.length, 1);
+    assert.equal("status" in h.entries[0]!.data, false);
+    assert.deepEqual(h.entries[0]!.data.attributes, { trace: "odd", finish: ["STOP"], output: 7 });
+});
+
 test("provider events without an HTTP response create a status-less attempt", () => {
     const h = harness();
     turn(h, () => h.emit("provider_stream_event", event({ modelVersion: "gemini-2.5-pro-001" })));

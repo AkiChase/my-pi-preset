@@ -56,3 +56,13 @@ agent_dir="$(mktemp -d)"; PI_CODING_AGENT_DIR="$agent_dir" <command>; rm -rf "$a
 - 核实：`provider_stream_event` 于 pi-coding-agent 0.99.0 引入；`/debug-provider` 是 SDK 示例扩展，需自行加载。
 - `PI_SDK_DIR=<installed> PI_CODING_AGENT_DIR=<mktemp> pnpm check`：typecheck 通过，2154 pass / 0 fail，exit 0（工作区含 clear-thinking 未提交改动）。
 - `git diff --check`、文档相对链接：无问题。
+
+### Stage 4：独立审阅
+
+- trellis-check（agent_trellis_check_0_bd8612b0，只读）：81 个聚焦测试通过；发现 1 blocker、2 should-fix、4 nit、1 历史提示。
+- Blocker（已确认并修复）：Google `retryGoogleRequest` 只对失败 attempt 调用 `onResponse`，成功重试只有流事件，导致成功字段被写入 429 记录。修复：最新 attempt 状态码 ≥400 时，provider 事件开启新的无状态码 attempt；design 同步更新。
+- Should-fix（已修复）：状态码不在 100..599 时按无状态码保存，避免写入后无法读取；补充跨规则同 key mode 冲突、`first` 跳过不可表示值、列表 `—` 状态码测试。
+- Nit（已修复）：`{"rules": null}` 拒绝；picker 清理 C1 控制字符；文档 `name` 用途与数据丢失限制措辞；design 删除未实现的匹配缓存描述。
+- 回归验证：将修复临时还原后，新增的 registration 与 SDK 用例 2 项失败；恢复修复后，聚焦测试 85 pass / 0 fail（无 forced exit）。
+- `pnpm typecheck` exit 0；隔离 `pnpm check` 2159 pass / 0 fail，exit 0；`git diff --check` 通过。
+- 未处理：`74166d4` 与 `6db6c83` 的提交拆分问题（需改写历史，待用户决定）；未进行真实 Gemini provider 联网验证。

@@ -53,13 +53,13 @@ attributes 使用普通对象，key 已在配置阶段排除危险名。
 
 1. `session_start`：加载配置；失败则通知并保持 `config = undefined`（不采集）。
 2. `turn_start`：`attempts = []`，`windowOpen = true`。
-3. `after_provider_response`：窗口外忽略；否则新建 attempt（status、receivedAt、identity=ctx.model），执行 response 规则。
-4. `provider_stream_event`：窗口外忽略；无 attempt 时新建无 status 合成 attempt（identity=事件）；执行 provider_event 规则写入最后一个 attempt。
+3. `after_provider_response`：窗口外忽略；否则新建 attempt（status 仅在 100..599 整数时保存、receivedAt、identity=ctx.model），执行 response 规则。
+4. `provider_stream_event`：窗口外忽略；无 attempt，或最后一个 attempt 状态码 ≥400（错误响应在流数据前抛出，后续流属于重试；Google 成功的重试不报告 HTTP 响应）时，新建无 status 合成 attempt（identity=事件）；执行 provider_event 规则写入最后一个 attempt。
 5. `message_end`（assistant）：`windowOpen = false`。
 6. `turn_end`：关闭窗口；若无 attempt 跳过；对 assistant message 执行 message 规则写入最后一个 attempt；逐个 attempt 写 v2 记录；清空。
 7. `session_shutdown`：全部清空、停止。
 
-provider_event 规则开销：每个事件对每条 provider_event 规则执行正则匹配，按 identity 缓存匹配结果（每 attempt identity 不变）。
+provider_event 规则开销：每个事件对每条规则执行 source 比较和最多三个正则匹配，规则数量小，不做缓存。
 
 已知限制：流式响应持续超过 cache warming 延迟时，warming 可能落入窗口；记录在文档限制中。
 

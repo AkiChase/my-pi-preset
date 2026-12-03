@@ -66,7 +66,7 @@ Response Trace 为每次模型请求在当前 session 中写一条 trace 记录�
 
 规则按顺序执行，每条规则包含：
 
-- `name`：规则名称，用于错误提示；
+- `name`：规则名称，用于标识规则；
 - `when.source`（必填）：数据来源，见下表；
 - `when.provider` / `when.model` / `when.api`（可选）：正则表达式，分别匹配 provider 名、模型 id 和 API 类型，例如 `"^google$"`、`"^gemini-"`、`"^anthropic-messages$"`；省略表示不限制；
 - `operations`：非空的提取操作列表。
@@ -174,8 +174,8 @@ jq -c 'select(.type == "custom" and .customType == "preset.response-trace.v2") |
 ## 限制
 
 - 只能读取 Pi 暴露给扩展的数据：HTTP 状态码和响应头、provider SDK 解析后的事件对象、最终助手消息。原始 SSE 字节、SDK 已丢弃的字段、请求体和请求头无法采集。
-- 不同 provider 触发的回调不同：部分 provider 只在请求失败时提供 HTTP 响应，成功时只有流事件，此时记录没有状态码；连接失败时可能没有任何记录。
+- 不同 provider 触发的回调不同：部分 provider 只在请求失败时提供 HTTP 响应，成功时只有流事件，此时记录没有状态码；失败响应之后出现的流事件会记为一次新的尝试。连接失败时可能没有任何记录。
 - 部分 provider 只返回空响应头或省略部分响应头。
 - 流式响应持续时间很长时，个别后台保温请求可能恰好落在本轮采集范围内，被计为一次额外尝试。
-- 记录在本轮正常结束时写入；会话被中止、崩溃或提前切换时，尚未写入的数据会丢失。
+- 记录在每轮结束时写入；本轮结束前 Pi 崩溃、退出或切换 session 时，尚未写入的数据会丢失。
 - `/trace` 只查看当前分支已有记录，不会重新请求 provider。

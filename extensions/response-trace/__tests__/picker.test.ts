@@ -94,6 +94,8 @@ test("detail preserves complete attributes, metadata and sanitized previews; lon
     assert.match(text, /Provider/); assert.match(text, /assistant-long/);
     assert.match(text, /Reply \/ tool previews/); assert.match(text, /README.md/);
     r.data.attributes = {}; delete r.data.status; r.data.truncated = ["x-long"];
+    const list = picker(1, 12, { records: [r] });
+    assert.match(list.text(), /\[ \] 00:00:00 — /);
     const empty = picker(1, 30, { records: [r] }); empty.component.handleInput(input.enter);
     assert.match(empty.text(), /No attributes/); assert.match(empty.text(), /Truncated: x-long/);
     assert.match(empty.text(), /Status\s+—/); assert.match(empty.text(), /API\s+a/);

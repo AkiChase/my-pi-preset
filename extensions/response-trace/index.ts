@@ -40,7 +40,8 @@ export const registerResponseTrace: RegisterResponseTrace = (pi: ExtensionAPI, l
     pi.on("after_provider_response", (event, ctx) => {
         if (!config || !windowOpen) return;
         const identity = contextIdentity(ctx);
-        const attempt = createAttempt(identity, event.status);
+        const valid = Number.isSafeInteger(event.status) && event.status >= 100 && event.status <= 599;
+        const attempt = createAttempt(identity, valid ? event.status : undefined);
         attempts.push(attempt);
         applyRules(config, "response", identity, responseRoot(event.status, event.headers), attempt);
     });
@@ -49,7 +50,9 @@ export const registerResponseTrace: RegisterResponseTrace = (pi: ExtensionAPI, l
         if (!config || !windowOpen) return;
         const identity: Identity = { provider: event.provider, api: event.api, model: event.model };
         let attempt = attempts.at(-1);
-        if (!attempt) {
+        // Error responses end their attempt before any stream data; a later stream belongs to a retry
+        // whose success may not report an HTTP response (Google only reports failed attempts).
+        if (!attempt || (attempt.status !== undefined && attempt.status >= 400)) {
             attempt = createAttempt(identity);
             attempts.push(attempt);
         }
