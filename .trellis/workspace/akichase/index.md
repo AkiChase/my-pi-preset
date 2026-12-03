@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 79
-- **Last Active**: 2026-12-02
+- **Total Sessions**: 80
+- **Last Active**: 2026-12-03
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~719 | Active |
+| `journal-2.md` | ~758 | Active |
 | `journal-1.md` | ~1975 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 80 | 2026-12-03 | 逐请求缓存用量面板完成 | `3c371a5`, `0f8dd9a`, `780513b`, `97b9c27`, `223fb31`, `c197939` | `main` |
 | 79 | 2026-12-02 | Response Trace 原生滚动与详情页 | `811d54b`, `91ffb44` | `main` |
 | 78 | 2026-12-01 | Request Tailor 请求规则插件 | `1701b7c`, `7b4bcdd`, `62a15ab`, `498d432` | `main` |
 | 77 | 2026-12-01 | 实现 Response Trace 响应头持久化插件 | `4b6eb5c`, `cb48527`, `224c45a`, `7322da5`, `ea60f44`, `abc774f`, `58dda86`, `8353cf3` | `feat/response-trace` |

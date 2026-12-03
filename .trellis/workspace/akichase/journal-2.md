@@ -717,3 +717,42 @@ Subagent sessions now live under <root>.subagents/ without parentSession (hidden
 ### Status
 
 [OK] **Completed**
+
+
+## Session 80: 逐请求缓存用量面板完成
+<!-- trellis-session: v=2 fp=c4a6b30d53702004 -->
+
+**Date**: 2026-12-03
+**Task**: 逐请求缓存用量面板完成
+**Branch**: `main`
+
+### Summary
+
+实现 /cache 逐请求缓存面板、状态栏口径统一、主题配色和自适应布局；真实 tmux 验收后归档。
+
+### Main Changes
+
+- 从 session assistant usage 派生当前分支逐请求记录，无新增持久化 entry。
+- 实现 /cache 全屏面板：堆叠图、表格、Enter 详情、response-trace 联动。
+- 状态栏命中率与面板共用派生口径。
+- 按内容自适应列宽和图表柱宽，拆分模型/provider 变更文案。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3c371a5` | feat(cache-stats): derive per-request cache usage from the current branch |
+| `0f8dd9a` | feat(cache-stats): render stacked request chart |
+| `780513b` | feat(cache-panel): add per-request cache inspector |
+| `97b9c27` | docs: document per-request cache inspector |
+| `223fb31` | refactor(cache-panel): calm chart palette and factual diagnosis |
+| `c197939` | fix(cache-panel): size chart bars and table columns to the frame |
+
+### Testing
+
+- [OK] pnpm check：2096/2096 通过，typecheck 通过。
+- [OK] 真实 tmux 120/84/60 列验收列表、详情、HTTP 和空间利用。
+
+### Status
+
+[OK] **Completed**
