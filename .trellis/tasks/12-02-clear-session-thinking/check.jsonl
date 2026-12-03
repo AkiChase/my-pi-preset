@@ -1,0 +1,6 @@
+{"file":".trellis/spec/development/index.md","reason":"独立审查扩展入口、手动破坏性数据操作、提示状态与用户文档边界"}
+{"file":".trellis/spec/development/sdk-compatibility.md","reason":"验证公开 SDK 重载与分支行为，禁止修改只读状态；本任务不需要请求续行"}
+{"file":".trellis/spec/development/dialog-scopes.md","reason":"手动范围确认的取消、session identity、stale preview 与同步重入"}
+{"file":".trellis/spec/testing/index.md","reason":"文件失败、offline provider 零请求、真实宿主 fixture、自然退出和隔离要求"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用 dialog 所有者，不改无关插件或实现 SSE 标准化"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"文件到 SessionManager、模型上下文和对话区提示的跨层一致性与失败处理"}
