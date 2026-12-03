@@ -756,3 +756,38 @@ Subagent sessions now live under <root>.subagents/ without parentSession (hidden
 ### Status
 
 [OK] **Completed**
+
+
+## Session 81: Response Trace 规则化采集与 cache-panel 适配
+<!-- trellis-session: v=2 fp=4c2230c639a197af -->
+
+**Date**: 2026-12-03
+**Task**: Response Trace 规则化采集与 cache-panel 适配
+**Branch**: `main`
+
+### Summary
+
+把 Response Trace 升级为规则化 v2 采集，并同步更新 /trace 与 cache-panel；独立审阅修复 Google 失败响应后流事件归属问题，任务已归档。
+
+### Main Changes
+
+- 每个本轮请求 attempt 写一条记录，支持 response/provider_event/message 来源以及 last/first/append；值有界并记录截断。
+- 新配置仅接受 rules，旧 headers 配置与 v1 记录不再读取；共享 Request Tailor 安全路径实现。
+- 补齐配置、生命周期、重试、合成 attempt、JSONL、picker 和 cache-panel 测试及中文文档。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `36ecb46` | feat(response-trace): capture rule-based attributes per attempt |
+| `21075d3` | docs(response-trace): document rule-based capture |
+| `b4583c6` | fix(response-trace): attribute streams after error responses to a new attempt |
+
+### Testing
+
+- [OK] 隔离 pnpm check：2160 pass / 0 fail；独立审阅后新增回归测试并重跑通过。
+- [OK] 真实 AgentSession 离线 provider 验证；未做真实 Gemini 联网测试（用户接受）。
+
+### Status
+
+[OK] **Completed**
