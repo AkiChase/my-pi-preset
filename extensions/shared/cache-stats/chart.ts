@@ -23,8 +23,8 @@ const SEGMENTS: readonly { color: SegmentColor; glyph: string; key: "cacheRead" 
 	{ color: "input", glyph: "░", key: "input" },
 ];
 const EIGHTHS = "▁▂▃▄▅▆▇";
-/** Half blocks keep legend swatches visually lighter than the plot's bars. */
-const Legend: Record<SegmentColor | "failed", string> = { read: "▄", write: "▄", input: "▄", failed: "·" };
+/** Legend swatches reuse the plot glyphs, so both rows share one full-cell height. */
+const FAILED_GLYPH = "·";
 
 /**
  * Column cells from the bottom up, measured in eighths of a row. Segment
@@ -82,7 +82,7 @@ function sparkline(records: readonly RequestRecord[], width: number, options: Ch
 	const max = visible.reduce((largest, record) => Math.max(largest, record.prompt), 0);
 	const paint = options.paint ?? ((_color: ChartColor, text: string) => text);
 	const text = visible.map(record => {
-		const glyph = record.kind === "error" ? "·" : max <= 0 ? "▁" : (EIGHTHS[Math.round((Math.max(0, record.prompt) / max) * 7)] ?? "█");
+		const glyph = record.kind === "error" ? FAILED_GLYPH : max <= 0 ? "▁" : (EIGHTHS[Math.round((Math.max(0, record.prompt) / max) * 7)] ?? "█");
 		return paint(record.index === options.selectedIndex ? "selected" : record.kind === "error" ? "failed" : "read", glyph);
 	}).join("");
 	return [text];
@@ -126,7 +126,7 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 		if (record.kind === "error") {
 			if (height > 0) {
 				for (let offset = 0; offset < bar; offset++) {
-					cells[height - 1]![start + offset] = "·";
+					cells[height - 1]![start + offset] = FAILED_GLYPH;
 					colors[height - 1]![start + offset] = "failed";
 				}
 			}
@@ -160,9 +160,9 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 
 	const totals: { color: ChartColor; text: string }[] = SEGMENTS.map(({ color, glyph, key }, index) => ({
 		color,
-		text: `${index === 0 ? "" : "  "}${Legend[color]} ${key === "cacheRead" ? "cacheRead" : key === "cacheWrite" ? "cacheWrite" : "input"} ${formatTokens(records.reduce((sum, record) => sum + record.usage[key], 0))}`,
+		text: `${index === 0 ? "" : "  "}${glyph} ${key === "cacheRead" ? "cacheRead" : key === "cacheWrite" ? "cacheWrite" : "input"} ${formatTokens(records.reduce((sum, record) => sum + record.usage[key], 0))}`,
 	}));
-	if (visible.some((record) => record.kind === "error")) totals.push({ color: "failed", text: "  · 失败" });
+	if (visible.some((record) => record.kind === "error")) totals.push({ color: "failed", text: `  ${FAILED_GLYPH} 失败` });
 	lines.push(paintClipped(totals, width, paint));
 
 	if (visible.length !== records.length) lines.unshift(clip(options.lastVisibleIndex === undefined || windowEnd === records.length ? `最近 ${visible.length} / 共 ${records.length} 次` : `#${visible[0]!.index}–#${visible.at(-1)!.index} / 共 ${records.length} 次`, width));

@@ -43,7 +43,7 @@ void it("fills the plot with wide bars, axes, partial cells, failure, and legend
 		"    ┤██████████  ██████████  ░░░░░░░░░░                     ",
 		"    ┤██████████  ██████████  ██████████  ··········         ",
 		"    └1",
-		"▄ cacheRead 900  ▄ cacheWrite 90  ▄ input 900  · 失败",
+		"█ cacheRead 900  ▒ cacheWrite 90  ░ input 900  · 失败",
 	]);
 	assert.match(renderStackedChart(mixed, { width: 80, height: 8 }).at(-1)!, /· 失败$/);
 });
@@ -69,7 +69,7 @@ void it("shows only the most recent records when all columns cannot fit", () => 
 void it("always includes all legend totals, including zero totals", () => {
 	assert.equal(
 		renderStackedChart([record(1, "first", 0, 0, 10)], { width: 60, height: 2 }).at(-1),
-		"▄ cacheRead 0  ▄ cacheWrite 0  ▄ input 10",
+		"█ cacheRead 0  ▒ cacheWrite 0  ░ input 10",
 	);
 });
 

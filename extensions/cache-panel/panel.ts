@@ -24,8 +24,9 @@ export interface CachePanelOptions {
   onAction: (action: PanelAction) => void;
   unavailable?: (error: NativeLayoutError) => void;
 }
-/** Calm cool read, warm write, neutral residual: distinguishable and harmonious across themes. */
-const COLORS: Record<ChartColor, Parameters<Theme["fg"]>[0]> = { read: "mdLink", write: "warning", input: "muted", failed: "dim", axis: "borderMuted", selected: "accent" };
+/** Green read, red write, violet uncached input: one semantic palette for chart, bar, and legend. */
+const SEGMENT_TOKENS: Record<"read" | "write" | "input", Parameters<Theme["fg"]>[0]> = { read: "success", write: "error", input: "syntaxType" };
+const COLORS: Record<ChartColor, Parameters<Theme["fg"]>[0]> = { ...SEGMENT_TOKENS, failed: "dim", axis: "borderMuted", selected: "accent" };
 function cell(text: string, width: number): string {
   const value = truncateToWidth(text, Math.max(0, width), "…");
   return value + " ".repeat(Math.max(0, width - visibleWidth(value)));
@@ -148,7 +149,7 @@ export class CachePanel implements Component, Focusable {
   }
   /** Detail/chart semantics share one token mapping, so both surfaces stay in the same palette. */
   private detailPaint(color: DetailColor, text: string): string {
-    const token = color === "read" ? "mdLink" : color === "write" ? "warning" : color === "input" ? "muted" : color;
+    const token = color === "read" || color === "write" || color === "input" ? SEGMENT_TOKENS[color] : color;
     return this.textPaint(token, text);
   }
   /**
