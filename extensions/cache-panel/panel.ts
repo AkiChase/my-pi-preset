@@ -163,6 +163,7 @@ export class CachePanel implements Component, Focusable {
       if (key === "time") return clockTime(record.at);
       if (key === "gap") return record.gapMs === undefined ? "—" : formatGap(record.gapMs);
       if (key === "cause") return shortCause(record);
+      if (key === "model") return sanitize(record.model) || "—";
       if (record.kind === "error") return "—";
       switch (key) {
         case "read": return formatTokens(record.usage.cacheRead);
@@ -184,6 +185,7 @@ export class CachePanel implements Component, Focusable {
       { key: "input", title: "input", size: 0, text: false },
       { key: "prompt", title: "prompt", size: 0, text: false },
       { key: "hit", title: "命中", size: 0, text: false },
+      { key: "model", title: "model", size: 0, text: true },
       { key: "lost", title: "丢失缓存", size: 0, text: false },
       { key: "cause", title: "说明", size: 0, text: true },
     ];
@@ -197,8 +199,8 @@ export class CachePanel implements Component, Focusable {
     };
     const used = () => 1 + columns.reduce((sum, col) => sum + col.size, 0) + (columns.length - 1) * gap;
     measure();
-    // Drop optional columns only while natural widths exceed the frame; 说明 is the last to go.
-    for (const key of ["time", "hit", "gap", "input", "write", "read", "cause"]) {
+    // Drop optional columns only while natural widths exceed the frame; model goes first, 说明 last.
+    for (const key of ["model", "time", "hit", "gap", "input", "write", "read", "cause"]) {
       if (used() <= width) break;
       columns = columns.filter(col => col.key !== key);
       measure();

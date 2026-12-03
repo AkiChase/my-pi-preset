@@ -44,6 +44,23 @@ it("empty session and failed rows have distinct display", () => {
   h.panel.handleInput(keys.enter); assert.match(h.text(), /请求失败 · error[\s\S]*无用量数据/);
 });
 
+it("shows model between hit and lost, hiding model first when space is tight", () => {
+  const h = make(snapshotOf([
+    assistantEntry("a", undefined, { model: "step-5-working" }),
+    assistantEntry("b", undefined, { model: "claude-opus-5-5-working" }),
+  ]), 30, 140);
+  const wide = stripTerminalSequences(h.text(140));
+  const header = wide.split("\n").find(line => line.includes("#") && line.includes("prompt"))!;
+  assert.match(header, /命中\s+model\s+丢失缓存\s+说明/);
+  assert.ok(wide.includes("step-5-working"));
+  assert.ok(wide.includes("claude-opus-5-5-working"));
+  const narrow = stripTerminalSequences(h.text(90));
+  assert.doesNotMatch(narrow, /step-5-working|claude-opus-5-5-working/);
+  assert.match(narrow, /命中/);
+  assert.match(narrow, /丢失缓存/);
+  for (const width of [1, 2, 12, 30, 48, 78, 90, 140]) bounded(h.panel, width);
+});
+
 it("narrow widths drop cause, then time, then hit while retaining required columns", () => {
   const h = make(snapshotOf([assistantEntry("a"), assistantEntry("b", { input: 0, cacheRead: 0, cacheWrite: 10000, output: 0 })]));
   const wide = stripTerminalSequences(h.text(120));
