@@ -63,6 +63,41 @@
           ]
         }
       ]
+    },
+    "response-trace.json": {
+      "rules": [
+        {
+          "name": "response-headers",
+          "when": {
+            "source": "response"
+          },
+          "operations": [
+            {
+              "mode": "last",
+              "from": "headers.x-trace-id",
+              "to": "x-trace-id"
+            },
+            {
+              "mode": "last",
+              "from": "headers.x-mp-label",
+              "to": "x-mp-label"
+            }
+          ]
+        },
+        {
+          "name": "provider-model-version",
+          "when": {
+            "source": "provider_event"
+          },
+          "operations": [
+            {
+              "mode": "first",
+              "from": "modelVersion",
+              "to": "modelVersion"
+            }
+          ]
+        }
+      ]
     }
   },
   "preserve": {
