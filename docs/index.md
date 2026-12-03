@@ -10,6 +10,7 @@
 
 - [Session Name](extensions/session-name.md)
 - [Cache Panel：逐请求缓存用量](extensions/cache-panel.md)
+- [Clear Thinking：手动清理会话思考](extensions/clear-thinking.md)
 - [Response Trace：按规则记录 LLM 响应信息](extensions/response-trace.md)
 - [Request Tailor：按规则修改请求参数](extensions/request-tailor.md)
 - [Recap](extensions/recap.md)

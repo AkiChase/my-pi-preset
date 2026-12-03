@@ -21,6 +21,6 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "先完成本任务（插件 2）；插件 1 的独立 SSE/错误消息标准化任务为 .trellis/tasks/12-03-provider-error-normalize，后续展开。当前只批准规划。",
+  "notes": "先完成本任务（插件 2）；插件 1 的独立 SSE/错误消息标准化任务为 .trellis/tasks/12-03-provider-error-normalize，后续展开。用户已批准插件 2 实施、本地隔离验证、独立审查及分阶段 scoped local commits；不含 push、归档、安装或个人会话清理。阶段 1 已提交；用户现已接受 Pi 1.7.0 官方 idle 未覆盖极少 async input preflight 的限制，要求直接用 waitForIdle、不修改 SDK／私有探测，永久清理已恢复，阶段 2 实施及按最新 R3/AC4 的独立审查已通过；仅 scoped local commit，任务仍 in_progress，未 push／归档／部署或操作个人 session。",
   "meta": {}
 }

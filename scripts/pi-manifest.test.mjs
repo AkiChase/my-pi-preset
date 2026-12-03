@@ -71,6 +71,14 @@ describe("package.json pi.extensions", () => {
     assert.equal(existsSync(join(root, "extensions/agent-tasks/LICENSE.upstream")), true);
   });
 
+  it("loads Clear Thinking once without helpers or personal configuration", () => {
+    assert.equal(declaredExtensions().filter(path => path === "extensions/clear-thinking.ts").length, 1);
+    assert.equal(declaredExtensions().some(path => path.startsWith("extensions/clear-thinking/")), false);
+    assert.ok(existsSync(join(root, "extensions/clear-thinking/index.ts")));
+    assert.equal(Object.hasOwn(preset.files, "clear-thinking.json"), false);
+    for (const file of ["config.ts", "recovery.ts"]) assert.equal(existsSync(join(root, "extensions/clear-thinking", file)), false);
+  });
+
   it("loads session naming once and removes its external counterpart", () => {
     assert.equal(declaredExtensions().filter(path => path === "extensions/session-name.ts").length, 1);
     assert.equal(declaredExtensions().some(path => path.startsWith("extensions/session-assist/")), false);

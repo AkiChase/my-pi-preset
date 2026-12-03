@@ -56,3 +56,52 @@ Exercise public loader/schema identity, required refusal/nonmutation/zero effect
 Wrong: suppress a real collapsed-paste regression by adjusting cursor expectations or use an external Type export shim as acceptance.
 
 Correct: adapt the transient public-text guard, retain the failing state-preservation assertions, and pass the installed SDK's unshimmed checks plus natural-exit lifecycle suites. These are not physical terminal/IME or bundled-launcher acceptance.
+
+## Scenario: Destructive Same-Session Reopen (Pi 1.7.0)
+
+> **Accepted Clear Thinking compatibility limit:** Pi 1.7.0 public `isIdle()` / `waitForIdle()` omits already-pending input preparation; `hasPendingMessages()` sees queues only. The user explicitly chose the official `waitForIdle()` contract and accepted this rare gap for Clear Thinking, rather than additional preflight detection or SDK changes. Do not claim full prompt-preparation quiescence. Production must not read `_promptPreflightCount` or patch the installed SDK; other destructive features do not inherit this exception without their own approved scope.
+
+### 1. Scope / Trigger
+
+Apply when an extension permanently rewrites a live session file and then reopens it. The reference `extensions/clear-thinking/index.ts` supports verified Pi `1.7.0` persistence/refresh behavior and uses its official idle API with the explicit compatibility exception above; do not infer future-version safety from type compatibility alone.
+
+### 2. Signatures
+
+Use public `ctx.waitForIdle()` and recheck `ctx.isIdle()` / `ctx.hasPendingMessages()` at preview and admission; do not add private readiness probes or fixed delays. Use public `ctx.switchSession(path, { withSession: async fresh => { ... } }): Promise<{ cancelled: boolean }>` and `fresh.navigateTree(checkpointId, { summarize: false })`. The extension manager is readonly; use exported `buildSessionContext(entries, anchor)` rather than casting to its mutable owner. `refreshSession(...)` returns `{ success: true } | { success: false; message: string }`.
+
+### 3. Contracts
+
+- Bind the preview to session/path/manager/leaf and an exact UTF-8 file snapshot. An owned checkpoint append may change bytes, size and timestamps, but must retain `dev`, `ino`, `mode`, `uid` and `gid`; even byte-identical inode replacement invalidates approval. Verify the exact old prefix and sole expected appended entry before the atomic scrub commit.
+- Checkpoint data is `{ operationId, anchor, counts }` under `preset.clear-thinking.checkpoint.v1`; it proves only the requested scope. After rename and before the first switch, append-only `pi.appendEntry` persists `preset.clear-thinking.committed.v1` with `{ operationId, checkpointId, counts }`, on the checkpoint's branch. Verify that this append retains the already-cleaned prefix and file identity; never serialize the old manager's still-unscrubbed history.
+- A committed renderer proves disk commit, not successful runtime refresh. These custom entries stay out of model messages. The old runtime is usable only before switching; after a second switch, propagate pure outcome data and never access the invalidated outer context.
+- Pi opens the replacement manager before shutdown handlers run. Compare the complete already-committed raw prefix and retained file identity at every open and after navigation, then compare all disk/manager entries, not just the active leaf; matching disk/manager copies of a changed header or removed branch do not prove the original session was preserved. Allow at most two opens to absorb a one-shot append; never scrub newly appended thinking or overwrite unknown records. Verify checkpoint ancestry, not exact leaf equality, because null-anchor initialization may append model/thinking entries.
+
+### 4. Validation / Error Matrix
+
+| Boundary | Required outcome |
+| --- | --- |
+| Accepted Clear Thinking input-preflight gap | Follow the official idle result; document possible interruption of still-preparing input rather than claim a complete concurrency barrier |
+| Cancel/no targets/unsupported host or file | No checkpoint, rewrite or model request |
+| File identity changes during checkpoint append | Refuse before deletion; report that an attempted checkpoint may remain, including append-then-throw |
+| Expected fresh verification failure | Notify inside the last valid fresh callback and return a failure outcome, not a rejection through native resume |
+| First or nested switch returns `cancelled` | Return a failure outcome; never throw it through an enclosing `withSession` or assume a second callback ran |
+| Disk committed but refresh incomplete | Ordinary command error states disk commit and reopen guidance; no success claim, restoration or extra scrub |
+| Real runtime creation fails before fresh context | Native TUI may exit; the committed warning must already be rendered and durable. An outer command catch cannot intercept the host's `process.exit(1)` |
+
+### 5. Good / Base / Bad Cases
+
+- Base: no-op and Cancel-first selection leave inode, bytes and mtime unchanged; Enter/Esc do not delete.
+- Good: one shutdown append is preserved by a second open; a veto of that second open returns a full committed-but-incomplete command error without fatal exit.
+- Bad: accept new inode because the checkpoint bytes match, rescrub newly appended thinking, or throw expected nested cancellation into the first native resume callback.
+
+### 6. Tests Required
+
+Use the actual `session.prompt` and installed native resume/fatal/custom-entry/notification/error methods, not only a direct command handler or copied UI algorithms. Assert complete error visibility after native resume status, zero fatal stops for expected failures (including second-open veto), retained appended records and no invalidated-context access. Keep a separately labeled native pre-context fatal negative control: exit `1` is expected there, with committed text rendered and the disk record preserved; it is not positive natural-exit evidence. Assert exact retained numeric/string lexemes, permission/owner identity and zero extra provider/fetch calls. Separately label the accepted async-input-preparation case as compatibility evidence, not proof of full quiescence; SDK-reported retry/compaction busy states must still prevent premature confirmation/deletion.
+
+Concrete regression owners: `extensions/clear-thinking/__tests__/{command,sdk-confirmation,sdk-compatibility,sdk-runtime,sdk-tui}.test.ts`, with `sdk-host.mjs`, `sdk-compatibility-host.mjs` and `sdk-tui-host.mjs`. Focused positive suites must exit naturally; repository forced-exit tests prove regressions, not lifecycle release.
+
+### 7. Wrong vs Correct
+
+Wrong: `await ctx.switchSession(file, { withSession: verifyOrThrow })` followed by an outer `ctx.ui.notify` catch. Native resume may terminate first, and the captured context may already be invalid.
+
+Correct: persist the committed-disk notice before switching, settle expected verification/cancellation as structured outcomes inside the refresh owner, then raise an ordinary extension error from outcome data only after the native wrapper returns. Keep real pre-context host-fatal behavior explicit rather than claiming recovery.
