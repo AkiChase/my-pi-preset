@@ -49,3 +49,10 @@ agent_dir="$(mktemp -d)"; PI_CODING_AGENT_DIR="$agent_dir" <command>; rm -rf "$a
 - `node --test extensions/response-trace/__tests__/*.test.ts extensions/cache-panel/__tests__/*.test.ts`（隔离 agent 目录，无 forced exit）：首次 61 pass / 1 fail——测试用例误把 `$.a` 当作非法路径，但共享路径语法允许 `$` 字段名（Request Tailor 原有语义，不改）；改用 `a.*` 后重跑 62 pass / 0 fail，exit 0。
 - `pnpm typecheck`：无错误。`git diff --check`：无问题。
 - SDK 实测覆盖 AgentSession 中 429→200 重试、provider 事件只入最后 attempt、无 HTTP 响应的合成记录、最终错误、缺省配置空 attributes、旧 headers 配置禁用。
+
+### Stage 3
+
+- 文档：重写 `docs/extensions/response-trace.md`，更新 `docs/extensions/cache-panel.md`；README 与 `docs/index.md` 只暂存本任务的一行（clear-thinking 并行改动保留在工作区）。
+- 核实：`provider_stream_event` 于 pi-coding-agent 0.99.0 引入；`/debug-provider` 是 SDK 示例扩展，需自行加载。
+- `PI_SDK_DIR=<installed> PI_CODING_AGENT_DIR=<mktemp> pnpm check`：typecheck 通过，2154 pass / 0 fail，exit 0（工作区含 clear-thinking 未提交改动）。
+- `git diff --check`、文档相对链接：无问题。
