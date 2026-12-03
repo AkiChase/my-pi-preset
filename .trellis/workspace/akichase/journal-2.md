@@ -791,3 +791,44 @@ Subagent sessions now live under <root>.subagents/ without parentSession (hidden
 ### Status
 
 [OK] **Completed**
+
+
+## Session 82: Clear Thinking 手动清理与被动签名提示完成
+<!-- trellis-session: v=2 fp=4c6dde797e17c7f3 -->
+
+**Date**: 2026-12-03
+**Task**: Clear Thinking 手动清理与被动签名提示完成
+**Branch**: `main`
+
+### Summary
+
+完成 /clear-thinking 确认后全分支永久清理、安全原子替换与同路径刷新；最终签名错误仅持久提示命令。按用户决定使用官方 waitForIdle 并记录已接受的 Pi 1.7.0 输入预检限制，未修改 SDK。任务已归档。
+
+### Main Changes
+
+- 新增严格 JSONL scrub、文件身份/权限保护、原子事务与保真非目标数据保留。
+- 实现 Cancel-first 确认、committed record、最多两次 fresh switch、分支祖先和完整 prefix 校验；原生 TUI 预期失败可完整报告，pre-context 宿主失败有持久记录。
+- 实现最终签名错误被动英文 hint、session-wide 去重、跨分支恢复不重放；无自动清理/重试/SSE/fetch/占位符或 config。
+- 补齐真实 Pi 1.7.0 SDK、native TUI、默认取消、递归取消、追加记录、自然退出和兼容边界回归，以及中文文档、manifest 与 SDK spec。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `970ce4a` | feat(clear-thinking): add safe scrub and signature matching primitives |
+| `4d97853` | feat(clear-thinking): add manual cleanup and passive signature hints |
+| `757daed` | chore(task): archive 12-02-clear-session-thinking |
+
+### Testing
+
+- [OK] 最终 focused/shared dialog/manifest 76/76 PASS，自然退出；完整 pnpm check 2160/2160 PASS，strict typecheck 0；独立审查 PASS。
+- [OK] actual SDK 13 场景、4 次用户发起 scripted 请求，0 多余 provider/fetch；native TUI 5 个 expected failure 场景自然退出；pre-context fatal exit 1 为明确负对照。
+- [OK] 用户已接受 Pi 1.7.0 官方 idle 未覆盖极少 async input preflight；未宣称完整 quiescence、physical terminal 或真实 DeepSeek/Gemini 续聊验证。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Provider Error Normalize 保持 planning，待后续授权实施；本任务无剩余交付项。
