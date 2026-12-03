@@ -65,4 +65,5 @@ agent_dir="$(mktemp -d)"; PI_CODING_AGENT_DIR="$agent_dir" <command>; rm -rf "$a
 - Nit（已修复）：`{"rules": null}` 拒绝；picker 清理 C1 控制字符；文档 `name` 用途与数据丢失限制措辞；design 删除未实现的匹配缓存描述。
 - 回归验证：将修复临时还原后，新增的 registration 与 SDK 用例 2 项失败；恢复修复后，聚焦测试 85 pass / 0 fail（无 forced exit）。
 - `pnpm typecheck` exit 0；隔离 `pnpm check` 2159 pass / 0 fail，exit 0；`git diff --check` 通过。
-- 未处理：`74166d4` 与 `6db6c83` 的提交拆分问题（需改写历史，待用户决定）；未进行真实 Gemini provider 联网验证。
+- 用户授权后合并 `74166d4` / `6db6c83` 为 `1c4cb3b`；备份引用 `backup/response-trace-before-squash` 指向 `970ce4a`。其余提交重写为 `36ecb46`、`21075d3`、`3082ca6`、`b4583c6`。rebase 前后产品和文档树一致。
+- 未进行真实 Gemini provider 联网验证。
