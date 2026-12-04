@@ -1,6 +1,11 @@
 import type { DetachReason, TaskControl, TaskDetail, TaskDetailRequest, TaskIdentity, TaskSource, TaskSourceView, TaskView, WaitLease, WaitOutcome, WaitRegistration } from "./types.ts";
 import { taskKey } from "./types.ts";
 
+/** A non-finite, negative or zero bound means "no bound"; fractional ms would round elsewhere. */
+function normalizeCapMs(ms: number | undefined): number {
+    return typeof ms === "number" && Number.isFinite(ms) && ms > 0 ? Math.round(ms) : 0;
+}
+
 /** One composition-owned coordinator; execution and terminal result ownership stay in backends. */
 export class TaskCoordinator {
     private readonly waits = new Set<{ key: string; detach(reason: DetachReason): boolean; dispose(): boolean }>();
@@ -10,9 +15,19 @@ export class TaskCoordinator {
     private closed = false;
     private accepting = true;
     private stamp = 0;
+    private capMs = 0;
+
+    constructor(options: { waitCapMs?: number } = {}) {
+        this.capMs = normalizeCapMs(options.waitCapMs);
+    }
 
     get revision(): number { return this.stamp; }
     get waitCount(): number { return this.waits.size; }
+    /** Effective wait bound in ms; 0 means waits are unbounded. */
+    get waitCapMs(): number { return this.capMs; }
+
+    /** Bound applied to waits registered from now on. 0 disables it. */
+    setWaitCapMs(ms: number): void { this.capMs = normalizeCapMs(ms); }
 
     countWaits(identity: TaskIdentity): number {
         const key = taskKey(identity);
@@ -52,11 +67,14 @@ export class TaskCoordinator {
     registerWait<T>(registration: WaitRegistration): WaitLease<T> {
         if (this.closed || !this.accepting) throw new Error("Task coordinator is disposed");
         let settled = false;
+        let capTimer: NodeJS.Timeout | undefined;
         let resolve!: (outcome: WaitOutcome<T>) => void;
         const result = new Promise<WaitOutcome<T>>((done) => { resolve = done; });
         const finish = (outcome: WaitOutcome<T>, callback?: () => void): boolean => {
             if (settled) return false;
             settled = true;
+            // Settling is the only owner of the cap timer: every exit path clears it.
+            if (capTimer !== undefined) { clearTimeout(capTimer); capTimer = undefined; }
             registration.signal?.removeEventListener("abort", onAbort);
             this.waits.delete(entry);
             // Callbacks run synchronously: cancellation links must be removed before
@@ -83,6 +101,12 @@ export class TaskCoordinator {
         registration.signal?.addEventListener("abort", onAbort, { once: true });
         this.waitsChanged();
         if (registration.signal?.aborted) onAbort();
+        // Release the wait, never the execution: a bounded wait is the manual detach
+        // path on a timer. `unref` stops a pending bound from holding the process open.
+        if (!settled && this.capMs > 0) {
+            capTimer = setTimeout(() => { capTimer = undefined; lease.detach("timeout"); }, this.capMs);
+            capTimer.unref();
+        }
         return lease;
     }
 

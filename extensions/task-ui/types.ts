@@ -181,6 +181,12 @@ export type WaitOutcome<T> =
     | Readonly<{ kind: "detached"; reason: DetachReason }>
     | Readonly<{ kind: "interrupted" | "disposed" }>;
 
+/** One wording for a released wait: hitting the wait bound is neither a user action
+ *  nor a failure, and the target keeps running either way. */
+export function releasedWaitText(reason: DetachReason): string {
+    return reason === "timeout" ? "released at the wait cap" : "released by user";
+}
+
 export interface WaitLease<T> {
     readonly result: Promise<WaitOutcome<T>>;
     readonly settled: boolean;

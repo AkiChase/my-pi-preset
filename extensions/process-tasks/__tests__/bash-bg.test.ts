@@ -12,13 +12,14 @@ import { registerBashTool } from "../tools/bash.ts";
 import { createProcessLifecycleParticipant } from "../lifecycle.ts";
 import { processExists } from "../spawn.ts";
 import { EVENT } from "../types.ts";
+import { TaskCoordinator } from "../../task-ui/coordinator.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-function harness() {
+function harness(waitCapMs = 0) {
     const dir = mkdtempSync(join(tmpdir(), "bash-contract-test-"));
     const messages: Array<{ customType: string; content: unknown }> = [];
     let tool!: Parameters<ExtensionAPI["registerTool"]>[0];
-    const reg = new BackgroundRegistry({ ...DEFAULTS, logDir: dir });
+    const reg = new BackgroundRegistry({ ...DEFAULTS, logDir: dir }, new TaskCoordinator({ waitCapMs }));
     const pi = { registerTool: (def: typeof tool) => { tool = def; }, sendMessage: (m: typeof messages[number]) => { messages.push(m); } };
     registerBashTool(pi as never, reg, createBashToolDefinition(dir));
     const ctx = { cwd: dir, ui: { notify() {}, setWidget() {}, setStatus() {}, theme: { fg: (_c: string, t: string) => t } } };
@@ -56,6 +57,33 @@ void describe("bash execution contract", () => {
             await h.reg.executions.get(job)!.done;
             assert.equal(job.status, "completed");
             assert.equal(h.messages.filter(m => m.customType === EVENT.taskNotification).length, 1);
+        } finally { await h.close(); }
+    });
+    for (const requested of [-1, 3600] as const) {
+        it(`wait cap backgrounds a ${requested} foreground request without killing or changing PID`, async () => {
+            const h = harness(50);
+            try {
+                const started = Date.now();
+                const result = await h.tool.execute("cap", bashInput({ command: "sleep 0.4", background_after_seconds: requested }), undefined, undefined, h.ctx as never);
+                assert.ok(Date.now() - started < 350, "the cap, not the command, must end the wait");
+                const job = [...h.reg.jobs.values()][0]!;
+                assert.equal(job.isBackgrounded, true);
+                assert.equal(processExists(job.pid), true);
+                assert.match(JSON.stringify(result.content), /Command running in background/);
+                assert.equal(h.reg.coordinator.waitCount, 0);
+                await h.reg.executions.get(job)!.done;
+                assert.equal(job.status, "completed");
+                assert.equal(h.messages.filter(m => m.customType === EVENT.taskNotification).length, 1);
+            } finally { await h.close(); }
+        });
+    }
+    it("a shorter explicit threshold still wins over the wait cap", async () => {
+        const h = harness(5_000);
+        try {
+            const started = Date.now();
+            await h.tool.execute("short", bashInput({ command: "sleep 0.4", background_after_seconds: 0.02 }), undefined, undefined, h.ctx as never);
+            assert.ok(Date.now() - started < 350);
+            assert.equal([...h.reg.jobs.values()][0]!.isBackgrounded, true);
         } finally { await h.close(); }
     });
     it("non-interactive -1 foreground waits to completion without duplicate notification", async () => {

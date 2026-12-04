@@ -54,7 +54,7 @@ const processGuidance = `Process_manage usage:
     search: pattern; task_id/task_type ("null" for all), case/context ("default")
   - Copy task_id from launch/list. task_type filters only bash/monitor.
   - output reads a bounded tail page by default; offset "0" reads from the start. offset/limit count bytes; wait accepts limit for its final log page. Use returned ranges to continue reading. Search uses a regex, optional case-insensitivity, and context lines.
-  - wait waits for the whole task; for monitor, observation must end, not merely emit an event. /task-detach or cancellation releases only the wait. stop requests execution cancellation; execution may still be draining afterward.
+  - wait waits for the whole task; for monitor, observation must end, not merely emit an event. /task-detach, cancellation, or the configured wait cap releases only the wait. stop requests execution cancellation; execution may still be draining afterward.
   - Successful terminal output/wait delivery reports the result and avoids a duplicate completion notification. list/status/search do not consume results. Completion is notified automatically; do not poll solely to detect completion.
   - Examples:
     Read log: {"action":"output","task_id":"<task_id>","task_type":"null","offset":"0","limit":"default","pattern":"null","case":"null","context":"null"}
@@ -71,7 +71,7 @@ const agentGuidance = `Agent_manage usage:
   - Copy the complete agent_id for subagents from launch/list. Workflow keeps its execution_id contract. Subagent execution identities are internal: do not construct or provide execution_id for a subagent.
   - Resuming an agent keeps its agent_id while replacing its internal execution; an admitted wait stays bound to the execution present at admission. Workflow replay creates a separate execution with a new ID.
   - output returns current output/progress or a final result; wait awaits the whole execution, but a subagent's attention message ends it early with wait_outcome "message" while the agent keeps running. detail "full" is only for subagent output/wait and requests additional conversation, not an unlimited trace.
-  - /task-detach or cancellation releases a wait without stopping execution. stop requests cancellation; it may still be draining. Stopping a workflow also stops its owned agents, not independent siblings. Visible owned children cannot necessarily be managed directly by another owner.
+  - /task-detach, cancellation, or the configured wait cap releases a wait without stopping execution. stop requests cancellation; it may still be draining. Stopping a workflow also stops its owned agents, not independent siblings. Visible owned children cannot necessarily be managed directly by another owner.
   - Successful terminal output/wait delivery reports that execution's result and avoids duplicate completion notifications; list/status do not consume it. Completion is notified automatically; do not poll solely to detect completion.
   - Examples:
     List workflows: {"action":"list","agent_id":"null","execution_id":"null","kind":"workflow","detail":"null"}

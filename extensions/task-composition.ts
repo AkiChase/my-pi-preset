@@ -18,9 +18,11 @@ import { registerBackgroundReminder } from "./runtime-tasks/reminder-owner.ts";
 export { runInChildSessionContext };
 // Composition owns execution, lifecycle and shared task UI; beautify owns presentation.
 export default async function taskComposition(pi: ExtensionAPI): Promise<void> {
-  const coordinator = new TaskCoordinator();
-  const lifecycle = new TaskLifecycle(coordinator);
   const uiLoad = loadTaskUIConfig();
+  // The wait bound belongs to the coordinator: it covers bash foreground waits and
+  // every process/agent/workflow wait with one policy instead of per-tool timers.
+  const coordinator = new TaskCoordinator({ waitCapMs: uiLoad.config.waitCapSeconds * 1000 });
+  const lifecycle = new TaskLifecycle(coordinator);
   const capabilities: RuntimeTaskCapability[] = [];
   const branch = childManagement(coordinator);
   if (branch) capabilities.push(branch);

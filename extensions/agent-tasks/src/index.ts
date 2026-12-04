@@ -13,6 +13,7 @@ import type { RuntimeTaskCapability } from "../../runtime-tasks/facade.ts";
 
 import { TaskLifecycle } from "../../task-ui/lifecycle.ts";
 import { TaskCoordinator } from "../../task-ui/coordinator.ts";
+import { releasedWaitText } from "../../task-ui/types.ts";
 /**
  * pi-agents — A pi extension providing Claude Code-style autonomous sub-agents.
  *
@@ -2613,7 +2614,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
         return textResult(`${head(phase)}\nWait ended early by an attention message from the agent; it is still running. The question stays open and a later reply will be delivered to you.`);
       }
       if (outcome.kind !== "completed") {
-        return textResult(`${head(phase)}\nWait ${outcome.kind === "detached" ? "released by user" : "cancelled"}; the question stays open and a later reply will be delivered to you.`);
+        return textResult(`${head(phase)}\nWait ${outcome.kind === "detached" ? releasedWaitText(outcome.reason) : "cancelled"}; the question stays open and a later reply will be delivered to you.`);
       }
       const value = outcome.value;
       if (value.kind === "replied") return textResult(`${head(phase)}\nReply:\n${value.message.text}`);

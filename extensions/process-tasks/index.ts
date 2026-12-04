@@ -111,6 +111,9 @@ export default function (pi: ExtensionAPI, options: ProcessTasksOptions = {}) {
             process.argv,
             Boolean(process.stdin.isTTY)
         );
+        // Non-interactive foreground waits to completion: there is no later turn to
+        // receive a released wait, so the bound applies to interactive sessions only.
+        coordinator.setWaitCapMs(reg.nonInteractive ? 0 : uiLoad.config.waitCapSeconds * 1000);
     });
 
     lifecycle.register(createProcessLifecycleParticipant(reg, () => {

@@ -12,6 +12,9 @@ export interface TaskUIConfig {
     readonly animations?: boolean;
     /** Main-model requests between background-task reminders; 0 disables periodic reminders. */
     readonly backgroundReminderInterval: number;
+    /** Longest a wait (bash foreground, process/agent/workflow wait) holds a turn before
+     *  being released; the execution keeps running. 0 disables the bound. */
+    readonly waitCapSeconds: number;
 }
 export const CONFIG_FILENAME = "task-ui.json";
 export const DEFAULTS: TaskUIConfig = Object.freeze({
@@ -20,7 +23,11 @@ export const DEFAULTS: TaskUIConfig = Object.freeze({
     downOpener: true,
     animations: true,
     backgroundReminderInterval: 8,
+    waitCapSeconds: 600,
 });
+
+/** A seven-day bound is the sanity rail: anything longer is a typo, not a policy. */
+export const MAX_WAIT_CAP_SECONDS = 7 * 24 * 3_600;
 
 function parseShortcut(raw: unknown, key: string, warnings: string[]): ShortcutBinding | undefined {
     if (typeof raw === "string") {
@@ -58,12 +65,16 @@ export function loadConfig(agentDir = getConfigDir()): { config: TaskUIConfig; w
     const interval = raw.backgroundReminderInterval;
     const validInterval = typeof interval === "number" && Number.isSafeInteger(interval) && interval >= 0;
     if (interval !== undefined && !validInterval) warnings.push("backgroundReminderInterval: expected a non-negative integer — using default");
+    const cap = raw.waitCapSeconds;
+    const validCap = typeof cap === "number" && Number.isSafeInteger(cap) && cap >= 0 && cap <= MAX_WAIT_CAP_SECONDS;
+    if (cap !== undefined && !validCap) warnings.push(`waitCapSeconds: expected an integer in 0–${MAX_WAIT_CAP_SECONDS} (0 disables the bound) — using default`);
     const config = Object.freeze({
         shortcutBackground: Object.freeze(raw.shortcutBackground === undefined ? [...DEFAULTS.shortcutBackground] : parseShortcut(raw.shortcutBackground, "shortcutBackground", warnings) ?? [...DEFAULTS.shortcutBackground]),
         shortcutTaskPanel: Object.freeze(raw.shortcutTaskPanel === undefined ? [...DEFAULTS.shortcutTaskPanel] : parseShortcut(raw.shortcutTaskPanel, "shortcutTaskPanel", warnings) ?? [...DEFAULTS.shortcutTaskPanel]),
         downOpener: typeof raw.downOpener === "boolean" ? raw.downOpener : DEFAULTS.downOpener,
         animations: typeof raw.animations === "boolean" ? raw.animations : DEFAULTS.animations,
         backgroundReminderInterval: validInterval ? interval as number : DEFAULTS.backgroundReminderInterval,
+        waitCapSeconds: validCap ? cap as number : DEFAULTS.waitCapSeconds,
     });
     return { config, warnings, path: found ? path : undefined };
 }

@@ -5,6 +5,7 @@ import type { AgentManager } from "./agent-manager.ts";
 import type { AgentRecord } from "./types.ts";
 import type { TaskCoordinator } from "../../task-ui/coordinator.ts";
 import type { TaskSource } from "../../task-ui/types.ts";
+import { releasedWaitText } from "../../task-ui/types.ts";
 import { registerAgentWait } from "./waits.ts";
 
 function taskResult(text: string, metadata: Omit<RuntimeTaskMetadata, "version">) {
@@ -79,7 +80,7 @@ export function createAgentManagement(options: {
         if (outcome.kind === "detached" && outcome.reason === "message") {
           return taskResult(`kind=subagent agent_id=${record.id}\nWait ended early by an attention message from the agent; it is still running. Decide whether to steer it with subagent_message, stop it, or wait again.${options.wakeOnAttention ? " The message is delivered to you separately." : ""}`, { ...meta({ ...record }), wait_outcome: "message" });
         }
-        if (outcome.kind !== "completed") return taskResult(`Wait ${outcome.kind === "detached" ? "released by user" : "cancelled"}; target unchanged.`, { ...meta(), wait_outcome: outcome.kind === "detached" ? "released" : "cancelled" });
+        if (outcome.kind !== "completed") return taskResult(`Wait ${outcome.kind === "detached" ? releasedWaitText(outcome.reason) : "cancelled"}; target unchanged.`, { ...meta(), wait_outcome: outcome.kind === "detached" ? "released" : "cancelled" });
         if (currentTarget()) options.cancelNotice(record.id);
         return taskResult(`kind=subagent agent_id=${record.id}\n${options.format(outcome.value, params.verbose)}`, { ...meta(outcome.value), wait_outcome: "completed" });
       } finally { offAttention?.(); if (!lease.settled) lease.dispose(); }

@@ -178,3 +178,53 @@ void it("optional history routes only listed history identities, bounds requests
     coordinator.registerSource({ sourceId: "optional", revision: 0, list: () => [], detail: () => undefined, stop: () => false, subscribe: () => () => {}, dispose() {} });
     assert.deepEqual(coordinator.history(), []); coordinator.dispose();
 });
+
+void it("the wait cap releases a wait with reason timeout and never touches execution", async () => {
+    const coordinator = new TaskCoordinator({ waitCapMs: 20 });
+    try {
+        const stops: string[] = [];
+        const lease = coordinator.registerWait<number>({ identity, label: "shell", kind: "launch",
+            onDetach: (reason) => { stops.push(`detach:${reason}`); }, onInterrupt: () => { stops.push("interrupt"); } });
+        const outcome = await lease.result;
+        assert.deepEqual(outcome, { kind: "detached", reason: "timeout" });
+        assert.deepEqual(stops, ["detach:timeout"]);
+        assert.equal(coordinator.waitCount, 0);
+        assert.equal(lease.complete(1), false);
+        assert.equal(coordinator.waitCapMs, 20);
+    } finally { coordinator.dispose(); }
+});
+
+void it("completion before the cap clears the timer and a released cap never re-fires", async () => {
+    const coordinator = new TaskCoordinator({ waitCapMs: 15 });
+    try {
+        let detached = 0;
+        let cleanups = 0;
+        const lease = coordinator.registerWait<number>({ identity, label: "result", kind: "retrieval",
+            onDetach: () => { detached++; }, cleanup: () => { cleanups++; } });
+        assert.equal(lease.complete(9), true);
+        assert.deepEqual(await lease.result, { kind: "completed", value: 9 });
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        assert.equal(detached + cleanups, 1, "cleanup ran once and the cap timer never fired");
+        coordinator.setWaitCapMs(10);
+        const capped = coordinator.registerWait<number>({ identity, label: "bounded", kind: "retrieval" });
+        coordinator.setWaitCapMs(0);
+        assert.deepEqual(await capped.result, { kind: "detached", reason: "timeout" });
+        const unbounded = coordinator.registerWait<number>({ identity, label: "free", kind: "retrieval" });
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        assert.equal(unbounded.settled, false, "0 disables the bound for waits registered afterwards");
+        unbounded.dispose();
+    } finally { coordinator.dispose(); }
+});
+
+void it("a non-finite or negative cap means unbounded", async () => {
+    for (const cap of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+        const coordinator = new TaskCoordinator({ waitCapMs: cap });
+        try {
+            assert.equal(coordinator.waitCapMs, 0);
+            const lease = coordinator.registerWait<number>({ identity, label: "x", kind: "retrieval" });
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            assert.equal(lease.settled, false);
+            lease.dispose();
+        } finally { coordinator.dispose(); }
+    }
+});

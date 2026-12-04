@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { DEFAULTS, CONFIG_FILENAME, loadConfig } from "../config.ts";
+import { DEFAULTS, CONFIG_FILENAME, MAX_WAIT_CAP_SECONDS, loadConfig } from "../config.ts";
 
 void it("task-ui owns canonical chords, supports remapping/off, never falls back to process config", () => {
     const dir = mkdtempSync(join(tmpdir(), "task-ui-config-"));
@@ -75,6 +75,28 @@ void it("animations defaults on, accepts explicit static fallback and rejects no
         for (const value of [0, "false", null]) {
             writeFileSync(join(dir, CONFIG_FILENAME), JSON.stringify({ animations: value }));
             assert.equal(loadConfig(dir).config.animations, true); assert.equal(loadConfig(dir).warnings.length, 1);
+        }
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+void it("waitCapSeconds defaults to 600, accepts 0 to disable, and rejects out-of-range values", () => {
+    const dir = mkdtempSync(join(tmpdir(), "task-ui-config-"));
+    const path = join(dir, CONFIG_FILENAME);
+    try {
+        assert.equal(loadConfig(dir).config.waitCapSeconds, 600);
+        assert.equal(DEFAULTS.waitCapSeconds, 600);
+        for (const value of [0, 1, 30, 3_600, MAX_WAIT_CAP_SECONDS]) {
+            writeFileSync(path, JSON.stringify({ waitCapSeconds: value }));
+            const result = loadConfig(dir);
+            assert.equal(result.config.waitCapSeconds, value);
+            assert.deepEqual(result.warnings, []);
+        }
+        for (const value of [-1, 1.5, "600", null, true, MAX_WAIT_CAP_SECONDS + 1, 1e300]) {
+            writeFileSync(path, JSON.stringify({ waitCapSeconds: value }));
+            const result = loadConfig(dir);
+            assert.equal(result.config.waitCapSeconds, 600, JSON.stringify(value));
+            assert.equal(result.warnings.length, 1, JSON.stringify(value));
+            assert.match(result.warnings[0]!, /waitCapSeconds/);
         }
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
