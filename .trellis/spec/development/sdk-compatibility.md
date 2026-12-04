@@ -57,13 +57,13 @@ Wrong: suppress a real collapsed-paste regression by adjusting cursor expectatio
 
 Correct: adapt the transient public-text guard, retain the failing state-preservation assertions, and pass the installed SDK's unshimmed checks plus natural-exit lifecycle suites. These are not physical terminal/IME or bundled-launcher acceptance.
 
-## Scenario: Destructive Same-Session Reopen (Pi 1.7.0)
+## Scenario: Destructive Same-Session Reopen (Pi 1.7.0, 1.8.0)
 
-> **Accepted Clear Thinking compatibility limit:** Pi 1.7.0 public `isIdle()` / `waitForIdle()` omits already-pending input preparation; `hasPendingMessages()` sees queues only. The user explicitly chose the official `waitForIdle()` contract and accepted this rare gap for Clear Thinking, rather than additional preflight detection or SDK changes. Do not claim full prompt-preparation quiescence. Production must not read `_promptPreflightCount` or patch the installed SDK; other destructive features do not inherit this exception without their own approved scope.
+> **Accepted Clear Thinking compatibility limit:** Pi 1.7.0 and 1.8.0 public `isIdle()` / `waitForIdle()` omits already-pending input preparation; `hasPendingMessages()` sees queues only. The user explicitly chose the official `waitForIdle()` contract and accepted this rare gap for Clear Thinking, rather than additional preflight detection or SDK changes. Do not claim full prompt-preparation quiescence. Production must not read `_promptPreflightCount` or patch the installed SDK; other destructive features do not inherit this exception without their own approved scope.
 
 ### 1. Scope / Trigger
 
-Apply when an extension permanently rewrites a live session file and then reopens it. The reference `extensions/clear-thinking/index.ts` supports verified Pi `1.7.0` persistence/refresh behavior and uses its official idle API with the explicit compatibility exception above; do not infer future-version safety from type compatibility alone.
+Apply when an extension permanently rewrites a live session file and then reopens it. The reference `extensions/clear-thinking/index.ts` supports the explicit verified host list `SUPPORTED_HOST_VERSIONS` (Pi `1.7.0`, `1.8.0`) for persistence/refresh behavior and uses its official idle API with the explicit compatibility exception above; do not infer future-version safety from type compatibility alone. Add a host only after the clear-thinking SDK host suites pass against that installed release, and keep an unlisted-version refusal case.
 
 ### 2. Signatures
 

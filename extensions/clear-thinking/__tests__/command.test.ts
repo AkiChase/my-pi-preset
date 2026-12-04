@@ -28,7 +28,7 @@ it("confirms actual counts and permanently clears every branch without old-conte
 
 it("cancellation, no-op and unsupported arguments/host never rewrite or switch", async () => {
     for (const options of [
-        { confirm: async () => false }, { hostVersion: "1.6.0" },
+        { confirm: async () => false }, { hostVersion: "1.6.0" }, { hostVersion: "1.9.0" },
         { source: jsonl(entry("a", null, { type: "message", message: reply() })) },
     ]) {
         const host = unitHost(options);

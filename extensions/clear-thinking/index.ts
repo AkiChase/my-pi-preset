@@ -8,7 +8,10 @@ import { assertUnchanged, commitCleanup, readSnapshot } from "./store.ts";
 import { CHECKPOINT_TYPE, COMMITTED_TYPE, incompleteRefreshMessage, refreshSession, selection, verifyDisk, type Checkpoint, type CommittedNotice } from "./session.ts";
 import { registerNotices } from "./notices.ts";
 
-export const SUPPORTED_HOST_VERSION = "1.7.0";
+/** Hosts whose persistence/refresh behavior the SDK host suites verified. Add a version only
+ *  after running those suites against it; type compatibility alone is not evidence. */
+export const SUPPORTED_HOST_VERSIONS: readonly string[] = Object.freeze(["1.7.0", "1.8.0"]);
+export const SUPPORTED_HOST_VERSION = SUPPORTED_HOST_VERSIONS.at(-1)!;
 
 export default function clearThinking(pi: ExtensionAPI, hostVersion = VERSION): void {
     const dialogs = createDialogOwner();
@@ -39,10 +42,10 @@ export default function clearThinking(pi: ExtensionAPI, hostVersion = VERSION): 
             let checkpointAttempted = false;
             try {
                 if (args.trim()) throw new Error("Usage: /clear-thinking (no arguments)");
-                if (hostVersion !== SUPPORTED_HOST_VERSION) throw new Error(`Permanent cleanup is verified only on Pi ${SUPPORTED_HOST_VERSION}; this host is ${hostVersion}`);
+                if (!SUPPORTED_HOST_VERSIONS.includes(hostVersion)) throw new Error(`Permanent cleanup is verified only on Pi ${SUPPORTED_HOST_VERSIONS.join(", ")}; this host is ${hostVersion}`);
                 if (!ctx.hasUI || typeof ctx.ui.select !== "function" || typeof ctx.switchSession !== "function") throw new Error("Cleanup requires a dialog-capable host with fresh session switching");
                 if (!file) throw new Error("This session has no persisted file to clear");
-                // Use the official idle contract; the accepted SDK 1.7.0 input-preflight gap is documented.
+                // Use the official idle contract; the accepted SDK input-preflight gap is documented.
                 await ctx.waitForIdle();
                 if (!current()) return;
                 if (!ctx.isIdle() || ctx.hasPendingMessages()) throw new Error("Wait until the session and its queues are idle");

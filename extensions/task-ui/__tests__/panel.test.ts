@@ -658,7 +658,9 @@ void it("native clipped mouse clicks expand only one stable entry, after scrolli
 });
 
 void it("clock refresh performs zero detail IO and dispose clears timers", t => {
-    t.mock.timers.enable({ apis: ["setInterval"] });
+    // The rendered duration reads Date.now(); a real clock can cross a second boundary between
+    // the two renders under load. A mocked epoch keeps the 250ms tick inside one second.
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 0 });
     for (const animations of [true, false]) {
         const f = sourceFixture([view("clock", { startedAt: 0 })]);
         let renders = 0;
