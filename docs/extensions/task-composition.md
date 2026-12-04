@@ -80,11 +80,13 @@ Agent 行的 `↑/↓` 和详情的 `Last req` 显示该 Agent 自身最近一�
 
 | 工具 | 常用参数及行为 |
 | --- | --- |
-| `bash` | `command`执行有限命令；`background_after_seconds: -1`等待完成或手动解除等待，`0`立即后台，正数为交互模式等待后转后台秒数，不是终止期限；`description`必须提供字符串，可为空 |
+| `bash` | `command`执行有限命令；`background_after_seconds: -1`等待完成、手动解除等待或到达等待上限，`0`立即后台，正数为交互模式等待后转后台秒数，不是终止期限；`description`必须提供字符串，可为空 |
 | `process_manage` | 查看或停止 Bash／Monitor 任务 |
 | `monitor` | 持续观察命令或 WebSocket，详见 [Monitor](monitor.md) |
 
-`background_after_seconds`必须显式提供：`-1`等待完成或手动解除等待，`0`立即后台，正数设置交互等待阈值（允许小数，最大`2147483.647`）。非交互模式只接受`-1`或`0`。转后台只结束等待，不终止命令。
+`background_after_seconds`必须显式提供：`-1`等待完成、手动解除等待或到达等待上限，`0`立即后台，正数设置交互等待阈值（允许小数，最大`2147483.647`）。非交互模式只接受`-1`或`0`。转后台只结束等待，不终止命令。
+
+交互模式下的等待上限由`waitCapSeconds`统一控制（默认600秒，见[面板与快捷键](#面板与快捷键)）：`-1`和超过上限的阈值都会在到点后转后台；`process_manage`、`agent_manage`和workflow的`wait`同样受此上限约束。
 
 主对话bash工具块优先显示非空description，展开保留完整命令。实时`handling`计时从工具处理开始到返回，包含准备/校验，不等同进程运行时长；安静调用也更新，返回后冻结。Workflow折叠仅整体摘要，展开查看阶段、子任务统计和日志。
 
@@ -173,7 +175,8 @@ workflow 用脚本编排多步工作，可以调用 Agent，也可以不启动 A
   "shortcutTaskPanel": ["shift+down"],
   "downOpener": true,
   "animations": true,
-  "backgroundReminderInterval": 8
+  "backgroundReminderInterval": 8,
+  "waitCapSeconds": 600
 }
 ```
 
@@ -182,6 +185,8 @@ workflow 用脚本编排多步工作，可以调用 Agent，也可以不启动 A
 `backgroundReminderInterval` 是[后台任务提醒](#后台任务提醒)的模型请求间隔，接受非负整数；`0` 关闭周期提醒，压缩后的提醒仍保留。无效值会记录警告并使用默认值 `8`。
 
 `animations: false` 关闭概览和 Task Panel 的活动指示动画，仍保留静态图标和状态文字；默认 `true`，无效值会警告并回退默认。
+
+`waitCapSeconds` 是等待上限：`bash` 前台等待、`process_manage` / `agent_manage` / workflow 的 `wait`，以及询问子 Agent 后的等待，最多占用这么长时间（默认 600 秒）。到点后只是把等待交还给模型，命令或 Agent 继续运行并照常发送完成通知，不会被停止；返回结果会说明仍在后台运行，可以先用 `process_manage` / `agent_manage` 查看或稍后再取结果。`0` 关闭上限；非交互运行（`-p` 或无 TTY）不设上限，前台等到结束。无效值会记录警告并使用默认值 `600`。
 
 空输入框 Down 不可用时仍可用 `/tasks` 或 `Shift+Down`；第三方编辑器不一定支持这个增强。
 
