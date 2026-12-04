@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 82
-- **Last Active**: 2026-12-03
+- **Total Sessions**: 83
+- **Last Active**: 2026-12-04
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~834 | Active |
+| `journal-2.md` | ~856 | Active |
 | `journal-1.md` | ~1975 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 83 | 2026-12-04 | bash 与 wait 的前台等待上限 | `f5b17ba` | `main` |
 | 82 | 2026-12-03 | Clear Thinking 手动清理与被动签名提示完成 | `970ce4a`, `4d97853`, `757daed` | `main` |
 | 81 | 2026-12-03 | Response Trace 规则化采集与 cache-panel 适配 | `36ecb46`, `21075d3`, `b4583c6` | `main` |
 | 80 | 2026-12-03 | 逐请求缓存用量面板完成 | `3c371a5`, `0f8dd9a`, `780513b`, `97b9c27`, `223fb31`, `c197939` | `main` |

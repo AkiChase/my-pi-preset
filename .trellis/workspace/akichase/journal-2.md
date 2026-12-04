@@ -832,3 +832,25 @@ Subagent sessions now live under <root>.subagents/ without parentSession (hidden
 ### Next Steps
 
 - Provider Error Normalize 保持 planning，待后续授权实施；本任务无剩余交付项。
+
+
+## Session 83: bash 与 wait 的前台等待上限
+<!-- trellis-session: v=2 fp=c85d6c90151ad57c -->
+
+**Date**: 2026-12-04
+**Task**: bash 与 wait 的前台等待上限
+**Branch**: `main`
+
+### Summary
+
+TaskCoordinator 统一为所有 wait 增加可配置上限（task-ui.json waitCapSeconds，默认 600，0 关闭；非交互不设上限），到点只释放等待、不终止执行；bash -1 与超上限阈值自动转后台，process/agent/workflow/reply wait 文案区分上限释放。模型可见参数零新增，描述每工具净增 ≤71 字符。顺带修复历史失败：clear-thinking 宿主门槛扩展到已验证的 Pi 1.8.0；panel clock 测试 mock Date 消除跨秒抖动。全量 pnpm check 2167/2167 通过。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `f5b17ba` | chore(trellis): record wait-cap verification and history fixes |
+
+### Status
+
+[OK] **Completed**
