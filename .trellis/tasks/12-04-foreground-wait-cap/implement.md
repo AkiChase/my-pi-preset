@@ -74,3 +74,12 @@
     - `extensions/clear-thinking/__tests__/sdk-{compatibility,runtime,tui}.test.ts` 4 个：stash 本任务改动后的基线同样失败 4 个，属既有问题，与本任务无关。
     - `task-ui/__tests__/panel.test.ts` "clock refresh performs zero detail IO…"：聚焦运行改动前后均 PASS，判定为并发 8 下的计时抖动。
 - 未运行：真实 provider / 物理终端交互验证（NOT_RUN）。
+
+## 追加范围：修复历史失败（用户在收尾前明确要求）
+
+- clear-thinking 4 个 SDK host 测试：根因是 `extensions/clear-thinking/index.ts` 的验证宿主门槛只允许 Pi 1.7.0，已安装 SDK 升级到 1.8.0 后 `/clear-thinking` 在写入前拒绝（真实 1.8.0 用户同样会被拒绝）。证据：链接 1.7.0 时 5/5 通过，1.8.0 时失败；探针输出 "Permanent cleanup is verified only on Pi 1.7.0; this host is 1.8.0"。
+  - 修复：改为显式验证列表 `SUPPORTED_HOST_VERSIONS = ["1.7.0", "1.8.0"]`，未列出版本仍拒绝；`command.test.ts` 增加 `1.9.0` 拒绝用例。
+  - 验证：clear-thinking 全部测试在 1.8.0、1.7.0 下各 48/48 通过；idle 兼容证据两版一致（`reportedIdle:true, pendingQueues:false, earlyConfirmation:true`），即规范中已接受的 preflight 缺口在 1.8.0 未变化。验证后已重新链接 1.8.0。
+  - spec `development/sdk-compatibility.md` 与 `docs/extensions/clear-thinking.md` 同步版本表述及"新增版本须先跑 SDK host 套件"规则。
+- `task-ui/__tests__/panel.test.ts` clock 测试抖动：只 mock 了 `setInterval`，渲染时长读真实 `Date.now()`，两次渲染跨秒即不等。改为同时 mock `Date`（`now: 0`）。聚焦重复 30/30 通过。原始失败断言文本未保留（日志已清理），根因为代码推断。
+- 最终全量：`PI_SDK_DIR=<1.8.0> PI_CODING_AGENT_DIR=<tmp> pnpm run check` → typecheck PASS，测试 2167/2167 PASS，exit 0；`git diff --check` 通过。
