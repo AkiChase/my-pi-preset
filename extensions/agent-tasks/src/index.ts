@@ -1,5 +1,7 @@
 import { executionConfigRows } from "../../beautify/execution-config.ts";
 import { clean, clip, wrap } from "../../beautify/layout.ts";
+import { textPreview } from "../../beautify/card-primitives.ts";
+import { createNotificationCard } from "../../beautify/notification-card.ts";
 import { component } from "../../beautify/tools/shared.ts";
 import { copyAgentExecutionConfig, agentExecutionSummary } from "../../runtime-tasks/execution-config.ts";
 import { registerBuiltinSkills } from "./builtin-skills.ts";
@@ -31,7 +33,7 @@ import { releasedWaitText } from "../../task-ui/types.ts";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { defineTool, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext, getAgentDir, getSettingsListTheme, type Theme as HostTheme, type ToolRenderers } from "@earendil-works/pi-coding-agent";
-import { Container, Key, matchesKey, type SettingItem, SettingsList, Spacer, Text } from "@earendil-works/pi-tui";
+import { Container, Key, matchesKey, type SettingItem, SettingsList, Spacer, stripTerminalSequences, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { renderAgentName } from "./agent-color.ts";
@@ -392,6 +394,7 @@ function buildNotificationDetails(record: AgentRecord, resultMaxLen: number, act
     id: record.id,
     toolCallId: record.toolCallId,
     description: record.description,
+    type: record.type,
     status: record.status,
     toolUses: record.toolUses,
     turnCount: record.turnCount ?? activity?.turnCount ?? 0,
@@ -522,67 +525,73 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
 
 
   // ---- Register custom notification renderer ----
+  function cleanNotificationText(value: string): string {
+    return stripTerminalSequences(value).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, "");
+  }
+
+  function renderSubagentNotification(d: NotificationDetails, options: { expanded: boolean; outputPad: number }, theme: HostTheme) {
+    const isError = d.status === "error" || d.status === "stopped" || d.status === "aborted";
+    const statusText = isError ? d.status
+      : d.status === "steered" ? "completed (steered)"
+      : d.status === "completed" ? "completed"
+      : d.status;
+    const statusTone = isError ? "error" : d.status === "steered" ? "warning" : d.status === "completed" ? "success" : "muted";
+    const stats: string[] = [];
+    if (d.type) stats.push(cleanNotificationText(d.type));
+    if (d.turnCount > 0) stats.push(formatTurns(d.turnCount, d.maxTurns));
+    if (d.toolUses > 0) stats.push(`${d.toolUses} tool use${d.toolUses === 1 ? "" : "s"}`);
+    if (d.totalTokens > 0) stats.push(formatTokens(d.totalTokens));
+    if (showCost) {
+      const costText = formatCost(d.totalCost ?? 0);
+      if (costText) stats.push(costText);
+    }
+    const result = cleanNotificationText(d.resultPreview);
+    const outputFile = d.outputFile ? cleanNotificationText(d.outputFile) : undefined;
+    const body = component(width => {
+      const rows = stats.length
+        ? wrap(stats.join(" · "), width).map(row => theme.fg("muted", row))
+        : [];
+      const preview = textPreview(result, width, { expanded: options.expanded });
+      rows.push(...preview.rows.map(row => theme.fg(isError ? "error" : "muted", row)));
+      if (preview.hidden) {
+        rows.push(...wrap(`… (${preview.omittedRows} more lines, expand)`, width).map(row => theme.fg("muted", row)));
+      }
+      if (outputFile) rows.push(...wrap(`transcript: ${outputFile}`, width).map(row => theme.fg("muted", row)));
+      return rows;
+    });
+    return createNotificationCard({
+      identity: "subagent",
+      summary: cleanNotificationText(d.description),
+      marker: { label: statusText, tone: statusTone },
+      statistics: d.durationMs > 0 ? [{ label: formatMs(d.durationMs), tone: "muted" }] : [],
+      body,
+    }, options, theme);
+  }
+
   pi.registerMessageRenderer<NotificationDetails>(
     "subagent-notification",
-    (message, { expanded }, theme) => {
+    (message, options, theme) => {
       const d = message.details;
       if (!d) return undefined;
-
-      function renderOne(d: NotificationDetails): string {
-        const isError = d.status === "error" || d.status === "stopped" || d.status === "aborted";
-        const icon = isError ? theme.fg("error", "✗") : theme.fg("success", "✓");
-        const statusText = isError ? d.status
-          : d.status === "steered" ? "completed (steered)"
-          : "completed";
-
-        // Line 1: icon + agent description + status
-        let line = `${icon} ${theme.bold(d.description)} ${theme.fg("dim", statusText)}`;
-
-        // Line 2: stats
-        const parts: string[] = [];
-        if (d.turnCount > 0) parts.push(formatTurns(d.turnCount, d.maxTurns));
-        if (d.toolUses > 0) parts.push(`${d.toolUses} tool use${d.toolUses === 1 ? "" : "s"}`);
-        if (d.totalTokens > 0) parts.push(formatTokens(d.totalTokens));
-        if (showCost) {
-          const costText = formatCost(d.totalCost ?? 0);
-          if (costText) parts.push(costText);
-        }
-        if (d.durationMs > 0) parts.push(formatMs(d.durationMs));
-        if (parts.length) {
-          line += "\n  " + parts.map(p => theme.fg("dim", p)).join(" " + theme.fg("dim", "·") + " ");
-        }
-
-        // Line 3: result preview (collapsed) or full (expanded)
-        if (expanded) {
-          const lines = d.resultPreview.split("\n").slice(0, 30);
-          for (const l of lines) line += "\n" + theme.fg("dim", `  ${l}`);
-        } else {
-          const preview = d.resultPreview.split("\n")[0]?.slice(0, 80) ?? "";
-          line += "\n  " + theme.fg("dim", `⎿  ${preview}`);
-        }
-
-        // Line 4: output file link (if present)
-        if (d.outputFile) {
-          line += "\n  " + theme.fg("muted", `transcript: ${d.outputFile}`);
-        }
-
-        return line;
-      }
-
       const all = [d, ...(d.others ?? [])];
-      const rendered = all.map(renderOne);
       // A group of agents lands as one notification, and the number a user wants
       // from it is what the batch cost — not four figures to add up by hand.
       // Derived from the per-agent details rather than carried alongside them:
       // one source, so the total can never disagree with the rows above it.
-      if (showCost && all.length > 1) {
+      if (all.length === 1) return renderSubagentNotification(d, options, theme);
+      const group = new Container();
+      if (showCost) {
         const total = formatCost(all.reduce((sum, a) => sum + (a.totalCost ?? 0), 0));
         if (total) {
           const tokens = all.reduce((sum, a) => sum + a.totalTokens, 0);
-          rendered.unshift(theme.fg("dim", `${all.length} agents · ${formatTokens(tokens)} · ${total}`));
+          group.addChild(component(width => {
+            const pad = width > options.outputPad ? Math.max(0, options.outputPad) : 0;
+            return wrap(`${all.length} agents · ${formatTokens(tokens)} · ${total}`, width - pad).map(row => " ".repeat(pad) + theme.fg("muted", row));
+          }));
         }
       }
-      return new Text(rendered.join("\n"), 0, 0);
+      for (const agent of all) group.addChild(renderSubagentNotification(agent, options, theme));
+      return group;
     }
   );
 

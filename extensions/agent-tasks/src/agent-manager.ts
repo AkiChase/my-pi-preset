@@ -1573,7 +1573,7 @@ export class AgentManager {
       const record: AgentRecord = {
         id: entry.agentId,
         type: entry.type,
-        description: `Recovered ${entry.type} subagent`,
+        description: entry.description ?? `Recovered ${entry.type} subagent`,
         status: entry.status,
         toolUses: 0,
         turnCount: 0,

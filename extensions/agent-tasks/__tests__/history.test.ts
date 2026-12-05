@@ -31,6 +31,16 @@ function fixture() {
         async dispose() { coordinator.dispose(); await manager.dispose(); rmSync(dir, { recursive: true, force: true }); } };
 }
 
+it("hydration restores persisted descriptions and falls back for legacy entries", async () => {
+    const f = fixture();
+    try {
+        const saved = f.seed(undefined, "Saved description"), legacy = f.seed();
+        const restored = f.manager.hydratePersistentAgents(f.locator, null);
+        assert.equal(restored.find(agent => agent.id === saved.id)?.description, "Saved description");
+        assert.equal(restored.find(agent => agent.id === legacy.id)?.description, "Recovered Explore subagent");
+    } finally { await f.dispose(); }
+});
+
 it("restart history reads all nesting, newest siblings first, without hydrating or mutating any files", async () => {
     const f = fixture();
     try {

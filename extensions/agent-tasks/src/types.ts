@@ -257,6 +257,7 @@ export interface NotificationDetails {
   id: string;
   toolCallId?: string;
   description: string;
+  type?: string;
   status: string;
   toolUses: number;
   turnCount: number;

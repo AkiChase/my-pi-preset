@@ -31,3 +31,10 @@
 - 实现：`trellis-implement`（step-5）。首次聚焦测试 exit 1（`formatTurns(1, 50)` 输出 `1/50 turn`），修正后复跑 typecheck exit 0、`registered-agent` + agent-tasks 测试 352/352 通过。
 - 审查：`trellis-check`（step-5）PASS，自修两处单复数（`index.ts:1967` `1 tool use`、`index.ts:2460` `Tool use: 1`）；typecheck exit 0，beautify + agent-tasks + task-ui 测试 596/596 通过。
 - 主会话复核纠正：实现时删掉了 `registered-agent.test.ts:110` 的"显式后台启动不显示进度"断言，已恢复为匹配新写法（`N turns` / `N/M turns`）；`agent-runner.ts:336` 注释去掉已过时的 widget 说法。复跑 `registered-agent` + `activity-format` 5/5 通过，typecheck exit 0。
+
+### Stage 2（已完成）
+
+- 实现：`trellis-implement`（step-5）未完成即被用户停止（运行 3973s）。原因：测试里 `while (!dialog) await Promise.resolve()` 微任务死循环，使前台 `node --test` 卡住 62 分钟；当前运行的已安装 preset（`~/.pi/agent/git/.../my-pi-preset` @ `e85c353`）不含 `4b6d2bf` 等待上限，所以前台 bash 等待没有在 600s 时释放。
+- 主会话接手：移除通过对话框切换 `showCost` 的做法，改为每个 fixture 写入 `agent-tasks.json`；补全状态色调测试循环里缺失的断言；修正 `443k` → `443.0k`；修正 outputPad 断言（应检查框内标题行）并补充汇总行 outputPad 断言；合并重复的 `pi-tui` import；多 Agent 汇总行按 `outputPad` 缩进。
+- 验证：typecheck exit 0；`notification-card` + `history` 首次 12/13（outputPad 断言错误），修正后 13/13；全量 `pnpm test` 首次 exit 1（隔离 agent 目录后 `link-pi-sdk` 找不到 SDK，属环境问题），设置 `PI_SDK_DIR` 后重跑 exit 0，2177/2177 通过。
+- 审查：`trellis-check`（step-5）PASS，无修改；typecheck exit 0，agent-tasks + beautify + task-ui 测试 602/602 通过，`git diff --check` exit 0。
