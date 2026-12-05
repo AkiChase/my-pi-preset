@@ -911,7 +911,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     //
     // The turn limit is resolved rather than read off `options`, which a mention
     // spawn deliberately omits so the agent's own config can decide: a tracker
-    // built with `undefined` renders `↻3` where the subagent_run tool renders `↻3≤20`.
+    // built with `undefined` renders `1 turn` where the subagent_run tool renders `1/20 turns`.
     // Like the tool's own, it is a prediction — editing the agent file mid-run
     // leaves the displayed ceiling stale.
     const { state, callbacks } = createActivityTracker(resolveEffectiveMaxTurns(dispatch.type, options?.maxTurns));
@@ -1964,7 +1964,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       }
 
       const durationMs = (record.completedAt ?? Date.now()) - record.startedAt;
-      const statsParts = [`${record.toolUses} tool uses`];
+      const statsParts = [`${record.toolUses} tool use${record.toolUses === 1 ? "" : "s"}`];
       if (tokenText) statsParts.push(tokenText);
       if (showCost) {
         const costText = formatCost(getLifetimeCost(record.lifetimeUsage));
@@ -2136,7 +2136,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
           description: `Workflow ${task.workflowName ?? task.id}`,
           status: task.status === "completed" ? "completed" : task.status === "killed" ? "stopped" : "error",
           toolUses: task.totalToolCalls,
-          // A workflow has agents, not turns; rendering "↻0" would be noise.
+          // A workflow has agents, not turns; rendering "0 turns" would be noise.
           turnCount: 0,
           totalTokens: task.totalTokens,
           durationMs: elapsedMs(task, Date.now()),
@@ -2457,7 +2457,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       const duration = formatDuration(record.startedAt, record.completedAt);
       const tokens = formatLifetimeTokens(record);
       const contextPercent = getSessionContextPercent(record.session);
-      const statsParts = [`Tool uses: ${record.toolUses}`];
+      const statsParts = [`Tool use${record.toolUses === 1 ? "" : "s"}: ${record.toolUses}`];
       if (tokens) statsParts.push(tokens);
       if (showCost) {
         const costText = formatCost(getLifetimeCost(record.lifetimeUsage));

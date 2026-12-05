@@ -1,5 +1,6 @@
 /** Non-overview formatting/activity contracts shared by tools, notifications and inspectors. */
 import { getConfig } from "./agent-types.ts";
+import { formatDuration as formatElapsedDuration } from "./workflow/progress.ts";
 import type { AgentInvocation, SubagentType } from "./types.ts";
 import type { SessionLike } from "./usage.ts";
 export type Theme = { fg(color: string, text: string): string; bold(text: string): string };
@@ -22,9 +23,9 @@ export function fgPreservingNestedStyles(theme: Theme, color: string, text: stri
   return theme.fg(color, text.replace(/\u001b\[(?:0|39)m/g, reset => `${reset}${styleStart}`));
 }
 export function formatTokens(count: number): string {
-  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M token`;
-  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}k token`;
-  return `${count} token`;
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1)}M tokens`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1)}k tokens`;
+  return `${count} ${count === 1 ? "token" : "tokens"}`;
 }
 export function formatCost(cost: number): string {
   if (!(cost > 0)) return "";
@@ -39,8 +40,11 @@ export function formatSessionTokens(tokens: number, percent: number | null, them
   if (compactions > 0) annotations.push(theme.fg("dim", `⇊${compactions}`));
   return formatTokens(tokens) + (annotations.length ? ` (${annotations.join(" · ")})` : "");
 }
-export function formatTurns(turnCount: number, maxTurns?: number | null): string { return maxTurns != null ? `↻${turnCount}≤${maxTurns}` : `↻${turnCount}`; }
-export function formatMs(ms: number): string { return `${(ms / 1000).toFixed(1)}s`; }
+export function formatTurns(turnCount: number, maxTurns?: number | null): string {
+  const unit = maxTurns == null && turnCount === 1 ? "turn" : "turns";
+  return `${turnCount}${maxTurns != null ? `/${maxTurns}` : ""} ${unit}`;
+}
+export function formatMs(ms: number): string { return formatElapsedDuration(ms); }
 export function formatDuration(startedAt: number, completedAt?: number): string { return completedAt ? formatMs(completedAt - startedAt) : `${formatMs(Date.now() - startedAt)} (running)`; }
 export function getDisplayName(type: SubagentType): string { return getConfig(type).displayName; }
 export function getPromptModeLabel(type: SubagentType): string | undefined { return getConfig(type).promptMode === "append" ? "twin" : undefined; }

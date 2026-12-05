@@ -107,7 +107,7 @@ test("actual registered Agent launch/manage renders config, lifecycle outcomes a
     const launchComponent = display("subagent_run", launchArgs, launched as Awaited<ReturnType<typeof execute>>);
     const launchCard = plain(launchComponent.render(160).join("\n"));
     assert.match(launchCard, /Completed/);
-    assert.doesNotMatch(launchCard, /manually backgrounded|↻/, "an explicit background launch keeps its original card");
+    assert.doesNotMatch(launchCard, /manually backgrounded|\b\d+(?:\/\d+)? turns?\b/, "an explicit background launch keeps its original card");
     assert.equal((launchCard.match(/subagent_run/g) ?? []).length, 1, "public factory must not leave a second legacy title");
     launchComponent.setExpanded(true);
     assert.match(plain(launchComponent.render(160).join("\n")), /pending session confirmation/);
@@ -192,7 +192,7 @@ test("actual registered Agent launch/manage renders config, lifecycle outcomes a
     detachedComponent.setExpanded(false);
     const detachedCard = plain(detachedComponent.render(160).join("\n"));
     assert.match(detachedCard, /Completed/, "the call marker still reports the returned tool call");
-    assert.match(detachedCard, /↻1/, "progress observed at detach stays visible");
+    assert.match(detachedCard, /1 turn/, "progress observed at detach stays visible");
     assert.match(detachedCard, /Target: manually backgrounded by user \(ID: /);
     detachedComponent.setExpanded(true);
     assert.match(plain(detachedComponent.render(160).join("\n")), /mode: requested foreground, effective background \(manual-detach\)/);
