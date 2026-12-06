@@ -96,6 +96,25 @@
               "to": "modelVersion"
             }
           ]
+        },
+        {
+          "name": "google-sdk-response-headers",
+          "when": {
+            "source": "provider_event",
+            "api": "^google-(generative-ai|vertex)$"
+          },
+          "operations": [
+            {
+              "mode": "last",
+              "from": "sdkHttpResponse.headers.x-trace-id",
+              "to": "x-trace-id"
+            },
+            {
+              "mode": "last",
+              "from": "sdkHttpResponse.headers.x-mp-label",
+              "to": "x-mp-label"
+            }
+          ]
         }
       ]
     }
