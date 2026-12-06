@@ -34,17 +34,26 @@ const mixed = [
 
 void it("fills the plot with wide bars, axes, partial cells, failure, and legend", () => {
 	assert.deepEqual(renderStackedChart(mixed, { width: 60, height: 8 }), [
-		"730 ┤                        ░░░░░░░░░░                     ",
-		"    ┤            ▇▇▇▇▇▇▇▇▇▇  ░░░░░░░░░░                     ",
-		"    ┤▆▆▆▆▆▆▆▆▆▆  ░░░░░░░░░░  ░░░░░░░░░░                     ",
-		"    ┤▒▒▒▒▒▒▒▒▒▒  ▒▒▒▒▒▒▒▒▒▒  ░░░░░░░░░░                     ",
-		"365 ┤██████████  ██████████  ░░░░░░░░░░                     ",
-		"    ┤██████████  ██████████  ░░░░░░░░░░                     ",
-		"    ┤██████████  ██████████  ░░░░░░░░░░                     ",
+		"730 ┤                        ██████████                     ",
+		"    ┤            ▇▇▇▇▇▇▇▇▇▇  ██████████                     ",
+		"    ┤▆▆▆▆▆▆▆▆▆▆  ██████████  ██████████                     ",
+		"    ┤██████████  ██████████  ██████████                     ",
+		"365 ┤██████████  ██████████  ██████████                     ",
+		"    ┤██████████  ██████████  ██████████                     ",
+		"    ┤██████████  ██████████  ██████████                     ",
 		"    ┤██████████  ██████████  ██████████  ··········         ",
 		"    └1",
-		"█ cacheRead 900  ▒ cacheWrite 90  ░ input 900  · 失败",
+		"█ cacheRead 900  █ cacheWrite 90  █ input 900  · 失败",
 	]);
+	const painted = renderStackedChart(mixed, {
+		width: 60,
+		height: 8,
+		paint: (color, text) => color === "read" || color === "write" || color === "input" ? `${color[0]}:${text}` : text,
+	});
+	assert.match(painted[0]!, /i:█/);
+	assert.match(painted[2]!, /i:▆.*i:█/);
+	assert.match(painted[3]!, /w:█.*w:█.*i:█/);
+	assert.match(painted[4]!, /r:█.*r:█.*i:█/);
 	assert.match(renderStackedChart(mixed, { width: 80, height: 8 }).at(-1)!, /· 失败$/);
 });
 
@@ -69,7 +78,7 @@ void it("shows only the most recent records when all columns cannot fit", () => 
 void it("always includes all legend totals, including zero totals", () => {
 	assert.equal(
 		renderStackedChart([record(1, "first", 0, 0, 10)], { width: 60, height: 2 }).at(-1),
-		"█ cacheRead 0  ▒ cacheWrite 0  ░ input 10",
+		"█ cacheRead 0  █ cacheWrite 0  █ input 10",
 	);
 });
 
@@ -131,7 +140,7 @@ void it("bounds every visible line to the requested terminal width", () => {
 void it("keeps shorter columns below the tallest instead of filling every column", () => {
 	const rows = renderStackedChart([record(1, "first", 0, 1_000, 0), record(2, "ok", 4_000, 0, 0)], { width: 30, height: 4 });
 	assert.match(rows[0]!, /┤ +██████████ *$/);
-	assert.match(rows[3]!, /┤▒▒▒▒▒▒▒▒▒▒ +██████████ *$/);
+	assert.match(rows[3]!, /┤██████████ +██████████ *$/);
 });
 
 void it("historical windows preserve full-session legend totals and selected tick", () => {

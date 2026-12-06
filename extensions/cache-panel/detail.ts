@@ -164,8 +164,8 @@ export function buildDetailBody(record: RequestRecord, context: CacheDetailConte
     const barWidth = Math.max(1, Math.min(BAR_MAX, width - LABEL - 1));
     const parts = [
       { value: usage.cacheRead, glyph: "█", color: "read" as const },
-      { value: usage.cacheWrite, glyph: "▒", color: "write" as const },
-      { value: usage.input, glyph: "░", color: "input" as const },
+      { value: usage.cacheWrite, glyph: "█", color: "write" as const },
+      { value: usage.input, glyph: "█", color: "input" as const },
     ];
     const total = record.prompt;
     if (total > 0) {

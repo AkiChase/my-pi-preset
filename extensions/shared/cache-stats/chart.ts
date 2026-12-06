@@ -19,8 +19,8 @@ export interface ChartOptions {
 type SegmentColor = "read" | "write" | "input";
 const SEGMENTS: readonly { color: SegmentColor; glyph: string; key: "cacheRead" | "cacheWrite" | "input" }[] = [
 	{ color: "read", glyph: "█", key: "cacheRead" },
-	{ color: "write", glyph: "▒", key: "cacheWrite" },
-	{ color: "input", glyph: "░", key: "input" },
+	{ color: "write", glyph: "█", key: "cacheWrite" },
+	{ color: "input", glyph: "█", key: "input" },
 ];
 const EIGHTHS = "▁▂▃▄▅▆▇";
 /** Legend swatches reuse the plot glyphs, so both rows share one full-cell height. */
