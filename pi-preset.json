@@ -91,7 +91,7 @@
           },
           "operations": [
             {
-              "mode": "first",
+              "mode": "last",
               "from": "modelVersion",
               "to": "modelVersion"
             }
