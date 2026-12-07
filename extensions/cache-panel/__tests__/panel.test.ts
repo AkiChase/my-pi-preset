@@ -153,6 +153,11 @@ it("selects list rows on single click and opens detail on double click without s
   const firstRowY = stripTerminalSequences(h.text()).split("\n").findIndex(line => /^\s*\d+\s+\d{2}:\d{2}:\d{2}/.test(line));
   assert.ok(firstRowY > 0);
   const topBefore = h.panel.getState().listScrollTop;
+  // Left press on a valid row is claimed so the host delivers consecutive click events;
+  // press on header or scrollbar stays unhandled.
+  assert.deepEqual(h.panel.handleMouse({ type: "press", button: "left", x: 5, y: firstRowY } as TuiMouseEvent), { handled: true });
+  assert.equal(h.panel.handleMouse({ type: "press", button: "left", x: 5, y: 0 } as TuiMouseEvent), undefined);
+  assert.equal(h.panel.handleMouse({ type: "press", button: "left", x: 77, y: firstRowY } as TuiMouseEvent), undefined);
   // Clicking the header or scrollbar does not change selection or open detail.
   assert.equal(h.panel.handleMouse(click(5, 0)), undefined);
   assert.equal(h.panel.handleMouse(click(77, firstRowY)), undefined);

@@ -69,5 +69,10 @@
 3. **全量检查与 Diff 检查**：
    - `pnpm check`：exit 0，2181/2181 PASS，0 FAIL。
    - `git diff --check`：exit 0。
-4. **验证局限**：本次为离线组件与单测验证，未在真实交互式终端（tmux）做人工视觉验收。
+4. **真实终端 tmux 验证与修复闭环**（`pi 1.8.0`、`tmux 3.6a`、隔离 `HOME`/`PI_CODING_AGENT_DIR`/独立 `tmux -L`、`36×28`、35 条请求 fixture，模拟 SGR 鼠标输入）：
+   - **首次 tmux 验证**：FAIL — 图表防抖、单击、头部/滚动条忽略、详情 `←`/`→` 切换与退出均 PASS，但连续两次 SGR 左键点击列表行未打开详情页。
+   - **根因**：`CachePanel.handleMouse` 未消费 `type === "press"` 时，`TuiAltScreen.handleSelectionMouseEvent` 将第 2 次 press 识别为选词（`selectionAnchor = range.start`），导致 release 时 `selectionAnchor.col === point.col` 为 false 而丢弃第 2 次 `click` 事件。
+   - **修复**：在 `CachePanel.handleMouse` 对落在列表有效行内容区的左键 `press` 返回 `{ handled: true }`，交由宿主 `getComponentClickCount` 正常派发连续 `click`；同步补充单测断言。
+   - **复测 tmux 验证**：PASS — 单击 `#5` 仅选中不跳动滚动条；在 `#8` 文本区与行尾空白填充区各执行 2 次快速 SGR 左键点击均立即打开 `#8` 详情；头部/滚动条点击忽略、详情 `←`/`→` 切换、`Esc` 返回及 `/quit` 正常退出（OS 级进程退出确认），隔离 tmux 服务与临时目录已清理。
+   - **验证局限**：鼠标输入为 `tmux send-keys -H` 模拟的 SGR 序列，非物理鼠标硬件验证。
 

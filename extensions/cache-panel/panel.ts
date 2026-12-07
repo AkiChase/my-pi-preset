@@ -105,13 +105,22 @@ export class CachePanel implements Component, Focusable {
       catch (cause) { this.refuse(cause); }
       return { handled: true };
     }
-    if (event.type !== "click" || event.button !== "left" || this.page !== "list") return undefined;
+    if (event.button !== "left" || this.page !== "list" || (event.type !== "press" && event.type !== "click")) return undefined;
     try {
       const box = this.layout.scrollBox(this.ensureInputFrame(), this.listScroll);
       const contentClip = { ...box.clip, width: this.listScroll.getContentWidth(box.clip.width) };
-      if (!contains(contentClip, event.x, event.y)) { this.lastClick = undefined; return undefined; }
+      if (!contains(contentClip, event.x, event.y)) {
+        if (event.type === "click") this.lastClick = undefined;
+        return undefined;
+      }
       const rowIndex = this.listScroll.scrollTop + (event.y - box.clip.y);
-      if (rowIndex < 0 || rowIndex >= this.snapshot.records.length) { this.lastClick = undefined; return { handled: true }; }
+      if (rowIndex < 0 || rowIndex >= this.snapshot.records.length) {
+        if (event.type === "click") this.lastClick = undefined;
+        return event.type === "click" ? { handled: true } : undefined;
+      }
+      // Claim left press on a valid row so TuiAltScreen delivers consecutive clicks
+      // via its component click counter instead of hijacking double-click as word selection.
+      if (event.type === "press") return { handled: true };
       const at = this.now();
       const doubleClick = (event.clickCount ?? 1) >= 2 || (this.lastClick?.index === rowIndex && at - this.lastClick.at <= DOUBLE_CLICK_MS);
       this.selected = rowIndex;
