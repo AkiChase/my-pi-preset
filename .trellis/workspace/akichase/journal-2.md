@@ -854,3 +854,37 @@ TaskCoordinator 统一为所有 wait 增加可配置上限（task-ui.json waitCa
 ### Status
 
 [OK] **Completed**
+
+
+## Session 84: Cache Panel interaction: click/double-click, detail navigation, chart window stabilization
+<!-- trellis-session: v=2 fp=25e83efe44ef4335 -->
+
+**Date**: 2026-12-07
+**Task**: Cache Panel interaction: click/double-click, detail navigation, chart window stabilization
+**Branch**: `main`
+
+### Summary
+
+Improved /cache panel interactions with list mouse click/double-click, detail left/right switching, and stabilized chart window; caught and fixed a real-host TuiAltScreen double-click press-handling bug via isolated tmux verification.
+
+### Main Changes
+
+- List page left-click selects visible rows without jumping scrollTop; double-click opens detail (claiming left press on valid rows so TuiAltScreen delivers consecutive clicks).
+- Detail page left/right arrows switch previous/next requests and reset detailScroll to top.
+- Stabilized top stacked chart window via chartWindowCapacity/resolveChartWindow so the window shifts only when selection crosses its bounds.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `065ed04` | feat(cache-panel): add row click/double-click, detail navigation, and stable chart window |
+| `6958fb4` | fix(cache-panel): claim left press on list rows so host delivers double-clicks |
+
+### Testing
+
+- [OK] Focused cache-panel/cache-stats tests (53/53 PASS), pnpm typecheck, and full pnpm check (2181/2181 PASS) under isolated PI_CODING_AGENT_DIR.
+- [OK] Isolated tmux TUI verification on pi 1.8.0 (36x28, simulated SGR mouse input): initial run caught double-click press-hijack bug; rerun after fix passed all cases and cleaned up temp dirs.
+
+### Status
+
+[OK] **Completed**
