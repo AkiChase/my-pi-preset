@@ -6,6 +6,7 @@ import { assistantEntry, bounded, customEntry, keys, make, snapshotOf } from "./
 
 const many = () => Array.from({ length: 40 }, (_, i) => assistantEntry(`a${i}`, { input: 10, cacheRead: 1000 + i * 100, cacheWrite: i % 2 ? 100 : 0, output: 10 }));
 const wheel = (x: number, y: number, wheelDelta: number) => ({ type: "wheel", x, y, wheelDelta }) as unknown as TuiMouseEvent;
+const click = (x: number, y: number, extra: Partial<TuiMouseEvent> = {}) => ({ type: "click", button: "left", x, y, ...extra }) as unknown as TuiMouseEvent;
 
 it("defaults to last, selects/pages with clamped bounds, and keeps selection through detail round-trip", () => {
   const h = make(snapshotOf(many()));
@@ -112,11 +113,111 @@ it("keeps chart/table headers fixed while selection scrolls, including the initi
   h.panel.handleInput(keys.home);
   const first = stripTerminalSequences(h.text());
   assert.match(first, /▸\s+1/);
-  assert.match(first, /#1–#1 \/ 共 40 次/);
-  assert.match(first, /▲/);
+  // All 40 bars fit at width 78, so Home moves ▲ to #1 without collapsing the chart to #1–#1.
+  assert.doesNotMatch(first, /#1–#1 \/ 共 40 次/);
+  assert.match(first, /└▲\s+5\s+10/);
   h.panel.handleInput(keys.end);
   assert.match(stripTerminalSequences(h.text()), /▸\s*40/);
   assert.match(stripTerminalSequences(h.text()).split("\n")[0]!, /\/cache/);
+});
+
+it("stabilizes the chart window while selection moves inside it and slides only at the edges", () => {
+  const records = Array.from({ length: 30 }, (_, i) => assistantEntry(`a${i}`, { input: 10, cacheRead: 1000 + i * 50, cacheWrite: 0, output: 10 }));
+  const h = make(snapshotOf(records), 30, 30);
+  const banner = () => stripTerminalSequences(h.text(30)).split("\n")[1]!.trim();
+  // Initial window shows the latest records.
+  const latest = banner();
+  assert.match(latest, /^最近 (\d+) \/ 共 30 次$/);
+  const capacity = Number(latest.match(/^最近 (\d+)/)![1]);
+  assert.ok(capacity > 1 && capacity < 30);
+  // Stepping up inside the current window keeps the exact same window.
+  h.panel.handleInput(keys.up);
+  assert.equal(banner(), latest);
+  // Moving all the way to the left edge of the window still keeps it fixed.
+  for (let i = 0; i < capacity - 2; i++) h.panel.handleInput(keys.up);
+  assert.equal(banner(), latest);
+  // One more step crosses the left edge and shifts the window by 1.
+  h.panel.handleInput(keys.up);
+  assert.equal(banner(), `#${30 - capacity}–#29 / 共 30 次`);
+  // Moving right inside the shifted window keeps it fixed again.
+  h.panel.handleInput(keys.down);
+  assert.equal(banner(), `#${30 - capacity}–#29 / 共 30 次`);
+  // Jumping to Home shows a full leading window (#1–#capacity), not #1–#1.
+  h.panel.handleInput(keys.home);
+  assert.equal(banner(), `#1–#${capacity} / 共 30 次`);
+});
+
+it("selects list rows on single click and opens detail on double click without stealing scrollbar/header clicks", () => {
+  let clock = 1000;
+  const h = make(snapshotOf(many()), 30, 78, () => clock);
+  const firstRowY = stripTerminalSequences(h.text()).split("\n").findIndex(line => /^\s*\d+\s+\d{2}:\d{2}:\d{2}/.test(line));
+  assert.ok(firstRowY > 0);
+  const topBefore = h.panel.getState().listScrollTop;
+  // Clicking the header or scrollbar does not change selection or open detail.
+  assert.equal(h.panel.handleMouse(click(5, 0)), undefined);
+  assert.equal(h.panel.handleMouse(click(77, firstRowY)), undefined);
+  assert.equal(h.panel.getState().selected, 39);
+  // Single click selects the clicked row without jumping the viewport.
+  assert.deepEqual(h.panel.handleMouse(click(5, firstRowY + 2)), { handled: true });
+  assert.equal(h.panel.getState().selected, topBefore + 2);
+  assert.equal(h.panel.getState().listScrollTop, topBefore);
+  assert.equal(h.panel.getState().page, "list");
+  // Clicking a different row quickly does not trigger double-click.
+  clock += 100;
+  assert.deepEqual(h.panel.handleMouse(click(5, firstRowY + 1)), { handled: true });
+  assert.equal(h.panel.getState().selected, topBefore + 1);
+  assert.equal(h.panel.getState().page, "list");
+  // Clicking the same row after the double-click threshold stays on list.
+  clock += 500;
+  assert.deepEqual(h.panel.handleMouse(click(5, firstRowY + 1)), { handled: true });
+  assert.equal(h.panel.getState().page, "list");
+  // Clicking the same row again within the threshold opens detail.
+  clock += 200;
+  assert.deepEqual(h.panel.handleMouse(click(5, firstRowY + 1)), { handled: true });
+  assert.equal(h.panel.getState().page, "detail");
+  assert.equal(h.panel.getState().selected, topBefore + 1);
+  // Host-reported clickCount >= 2 also opens detail directly.
+  h.panel.handleInput(keys.escape);
+  clock += 1000;
+  assert.deepEqual(h.panel.handleMouse(click(5, firstRowY, { clickCount: 2 })), { handled: true });
+  assert.equal(h.panel.getState().page, "detail");
+  assert.equal(h.panel.getState().selected, topBefore);
+  // Clicking empty space below short list does not crash or open detail.
+  const short = make(snapshotOf(many().slice(0, 2)), 30, 78, () => clock);
+  const shortRowY = stripTerminalSequences(short.text()).split("\n").findIndex(line => /^\s*1\s+/.test(line));
+  assert.deepEqual(short.panel.handleMouse(click(5, shortRowY + 5)), { handled: true });
+  assert.equal(short.panel.getState().selected, 1);
+  assert.equal(short.panel.getState().page, "list");
+});
+
+it("switches previous/next request with left/right arrows on the detail page", () => {
+  const h = make(snapshotOf(many()));
+  h.text();
+  h.panel.handleInput(keys.enter);
+  assert.equal(h.panel.getState().page, "detail");
+  assert.equal(h.panel.getState().selected, 39);
+  // Right at the last record is a no-op.
+  h.panel.handleInput(keys.right);
+  assert.equal(h.panel.getState().selected, 39);
+  // Scroll down, then step left: selection decrements, detail updates, scroll resets to 0.
+  h.panel.handleInput(keys.down);
+  assert.equal(h.panel.getState().detailScrollTop, 1);
+  h.panel.handleInput(keys.left);
+  assert.equal(h.panel.getState().selected, 38);
+  assert.equal(h.panel.getState().detailScrollTop, 0);
+  assert.match(stripTerminalSequences(h.text()), /#39/);
+  // Step right returns to last record.
+  h.panel.handleInput(keys.right);
+  assert.equal(h.panel.getState().selected, 39);
+  assert.match(stripTerminalSequences(h.text()), /#40/);
+  // Stepping left all the way to 0 clamps at 0 and keeps list selection visible on Escape.
+  for (let i = 0; i < 45; i++) h.panel.handleInput(keys.left);
+  assert.equal(h.panel.getState().selected, 0);
+  assert.match(stripTerminalSequences(h.text()), /#1/);
+  h.panel.handleInput(keys.escape);
+  assert.equal(h.panel.getState().page, "list");
+  assert.equal(h.panel.getState().selected, 0);
+  assert.match(stripTerminalSequences(h.text()), /▸\s+1/);
 });
 
 it("refresh failure clears busy state so a later refresh can retry", () => {

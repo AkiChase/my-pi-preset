@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
-import { renderStackedChart, type ChartColor } from "../chart.ts";
+import { chartWindowCapacity, renderStackedChart, resolveChartWindow, type ChartColor } from "../chart.ts";
 import type { RequestRecord } from "../records.ts";
 
 function record(
@@ -156,4 +156,22 @@ void it("narrow charts retain the most recent window and selected painting", () 
   const rows = renderStackedChart(records, { width: 2, height: 4, selectedIndex: 3, paint: (color, text) => color === "selected" ? `\x1b[31m${text}\x1b[0m` : text });
   assert.equal(rows[0], "·\x1b[31m█\x1b[0m");
   assert.equal(renderStackedChart(records, { width: 2, height: 4, lastVisibleIndex: 2 })[0], "█·");
+});
+
+void it("stabilizes sliding chart windows until selection crosses window bounds", () => {
+  const many = Array.from({ length: 20 }, (_, position) => record(position + 1, "ok", 4_000, 0, 0));
+  assert.equal(chartWindowCapacity([], 40), 0);
+  assert.equal(chartWindowCapacity(many, 12), 12);
+  assert.equal(chartWindowCapacity(many, 20), 14);
+  assert.equal(resolveChartWindow(0, 14, 0), 0);
+  // Default window ends at total; moving inside [6, 20) keeps end fixed at 20.
+  assert.equal(resolveChartWindow(20, 14, 19), 20);
+  assert.equal(resolveChartWindow(20, 14, 10, 20), 20);
+  assert.equal(resolveChartWindow(20, 14, 6, 20), 20);
+  // Crossing left edge slides just enough to include target while preserving capacity.
+  assert.equal(resolveChartWindow(20, 14, 5, 20), 19);
+  assert.equal(resolveChartWindow(20, 14, 0, 19), 14);
+  // Moving inside [0, 14) keeps end fixed at 14; crossing right edge slides by 1.
+  assert.equal(resolveChartWindow(20, 14, 13, 14), 14);
+  assert.equal(resolveChartWindow(20, 14, 14, 14), 15);
 });

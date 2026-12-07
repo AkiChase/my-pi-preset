@@ -2,10 +2,10 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import * as hostTui from "@earendil-works/pi-tui";
 import { isKeyRelease, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { Component, Focusable, TUI, TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
-import { consumeWheel } from "../shared/scroll-panel/wheel.ts";
+import { consumeWheel, contains } from "../shared/scroll-panel/wheel.ts";
 import { layoutError } from "../shared/scroll-panel/native-layout.ts";
 import type { NativeFrame, NativeLayout, NativeLayoutError } from "../shared/scroll-panel/native-layout.ts";
-import { renderStackedChart } from "../shared/cache-stats/chart.ts";
+import { chartWindowCapacity, renderStackedChart, resolveChartWindow } from "../shared/cache-stats/chart.ts";
 import type { ChartColor } from "../shared/cache-stats/chart.ts";
 import type { RequestRecord } from "../shared/cache-stats/records.ts";
 import { formatGap, formatHitRate, formatTokens } from "../shared/cache-stats/format.ts";
@@ -23,7 +23,9 @@ export interface CachePanelOptions {
   layout: NativeLayout;
   onAction: (action: PanelAction) => void;
   unavailable?: (error: NativeLayoutError) => void;
+  now?: () => number;
 }
+const DOUBLE_CLICK_MS = 400;
 /** Green read, red write, violet uncached input: one semantic palette for chart, bar, and legend. */
 const SEGMENT_TOKENS: Record<"read" | "write" | "input", Parameters<Theme["fg"]>[0]> = { read: "success", write: "error", input: "syntaxType" };
 const COLORS: Record<ChartColor, Parameters<Theme["fg"]>[0]> = { ...SEGMENT_TOKENS, failed: "dim", axis: "borderMuted", selected: "accent" };
@@ -44,6 +46,8 @@ export class CachePanel implements Component, Focusable {
   private version = 0;
   private ensureSelected = false;
   private listSize?: string;
+  private chartWindowEnd?: number;
+  private lastClick?: { index: number; at: number };
   private listScroll: ScrollView;
   private detailScroll: ScrollView;
   private cachedList?: { key: string; lines: string[] };
@@ -53,9 +57,11 @@ export class CachePanel implements Component, Focusable {
   private readonly layout: NativeLayout;
   private readonly onAction: (action: PanelAction) => void;
   private readonly unavailable: (error: NativeLayoutError) => void;
+  private readonly now: () => number;
   constructor(options: CachePanelOptions) {
     this.snapshot = options.snapshot; this.themeSource = options.theme; this.tui = options.tui;
     this.layout = options.layout; this.onAction = options.onAction; this.unavailable = options.unavailable ?? (() => {});
+    this.now = options.now ?? Date.now;
     this.selected = Math.max(0, options.snapshot.records.length - 1);
     this.ensureSelected = true;
     this.listScroll = this.scrollView(width => this.listBody(width));
@@ -71,11 +77,12 @@ export class CachePanel implements Component, Focusable {
     if (this.ended) return;
     this.snapshot = snapshot;
     this.selected = Math.max(0, Math.min(this.selected, snapshot.records.length - 1));
+    this.lastClick = undefined;
     this.busy = false; this.changed();
   }
   reloadFailed(): void { if (!this.ended) { this.busy = false; this.changed(); } }
-  close(): void { if (!this.ended) { this.ended = true; this.focus = false; this.onAction({ kind: "close" }); } }
-  dispose(): void { this.ended = true; this.focus = false; this.frame = undefined; }
+  close(): void { if (!this.ended) { this.ended = true; this.focus = false; this.lastClick = undefined; this.onAction({ kind: "close" }); } }
+  dispose(): void { this.ended = true; this.focus = false; this.lastClick = undefined; this.frame = undefined; }
   invalidate(): void { this.cachedList = undefined; this.cachedDetail = undefined; this.frame = undefined; }
   private changed(): void { this.version++; this.invalidate(); this.tui.requestRender(); }
   private scrollView(render: (width: number) => string[]): ScrollView {
@@ -92,10 +99,30 @@ export class CachePanel implements Component, Focusable {
     return this.frame!;
   }
   handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
-    if (this.ended || event.type !== "wheel") return undefined;
-    try { return consumeWheel(event, this.layout.scrollBox(this.ensureInputFrame(), this.activeScroll).clip, this.activeScroll); }
-    catch (cause) { this.refuse(cause); }
-    return { handled: true };
+    if (this.ended) return undefined;
+    if (event.type === "wheel") {
+      try { return consumeWheel(event, this.layout.scrollBox(this.ensureInputFrame(), this.activeScroll).clip, this.activeScroll); }
+      catch (cause) { this.refuse(cause); }
+      return { handled: true };
+    }
+    if (event.type !== "click" || event.button !== "left" || this.page !== "list") return undefined;
+    try {
+      const box = this.layout.scrollBox(this.ensureInputFrame(), this.listScroll);
+      const contentClip = { ...box.clip, width: this.listScroll.getContentWidth(box.clip.width) };
+      if (!contains(contentClip, event.x, event.y)) { this.lastClick = undefined; return undefined; }
+      const rowIndex = this.listScroll.scrollTop + (event.y - box.clip.y);
+      if (rowIndex < 0 || rowIndex >= this.snapshot.records.length) { this.lastClick = undefined; return { handled: true }; }
+      const at = this.now();
+      const doubleClick = (event.clickCount ?? 1) >= 2 || (this.lastClick?.index === rowIndex && at - this.lastClick.at <= DOUBLE_CLICK_MS);
+      this.selected = rowIndex;
+      this.cachedList = undefined;
+      if (doubleClick) this.openDetail();
+      else { this.lastClick = { index: rowIndex, at }; this.tui.requestRender(); }
+      return { handled: true };
+    } catch (cause) {
+      this.refuse(cause);
+      return { handled: true };
+    }
   }
   handleInput(data: string): void {
     if (this.ended || isKeyRelease(data)) return;
@@ -103,12 +130,14 @@ export class CachePanel implements Component, Focusable {
   }
   private applyInput(data: string): void {
     if (data === "q" || matchesKey(data, "escape")) {
-      if (this.page === "detail") { this.page = "list"; this.frame = undefined; this.changed(); }
+      if (this.page === "detail") { this.page = "list"; this.lastClick = undefined; this.frame = undefined; this.changed(); }
       else this.close();
       return;
     }
     if (data === "r") { if (!this.busy) { this.busy = true; this.onAction({ kind: "refresh" }); this.changed(); } return; }
     if (this.page === "detail") {
+      if (matchesKey(data, "left")) { this.stepDetail(-1); return; }
+      if (matchesKey(data, "right")) { this.stepDetail(1); return; }
       const scroll = this.detailScroll;
       if (matchesKey(data, "up") || data === "k") { this.ensureInputFrame(); scroll.scrollBy(-1); }
       else if (matchesKey(data, "down") || data === "j") { this.ensureInputFrame(); scroll.scrollBy(1); }
@@ -126,14 +155,33 @@ export class CachePanel implements Component, Focusable {
     else if (matchesKey(data, "pageDown")) { this.ensureInputFrame(); this.select(this.selected + Math.max(1, this.listScroll.viewportHeight - 1)); }
     else if (matchesKey(data, "home")) this.select(0);
     else if (matchesKey(data, "end")) this.select(last);
-    else if (matchesKey(data, "enter") && this.snapshot.records.length) { this.page = "detail"; this.detailScroll.scrollToStart(); this.frame = undefined; this.changed(); }
+    else if (matchesKey(data, "enter") && this.snapshot.records.length) { this.openDetail(); return; }
     else return;
     this.tui.requestRender();
   }
   private select(index: number): void {
     if (!this.snapshot.records.length) return;
     this.selected = Math.max(0, Math.min(index, this.snapshot.records.length - 1));
+    this.lastClick = undefined;
     this.ensureSelected = true; this.cachedList = undefined;
+  }
+  private openDetail(): void {
+    if (!this.snapshot.records.length) return;
+    this.lastClick = undefined;
+    this.page = "detail";
+    this.detailScroll.scrollToStart();
+    this.frame = undefined;
+    this.changed();
+  }
+  private stepDetail(delta: number): void {
+    if (!this.snapshot.records.length) return;
+    const next = Math.max(0, Math.min(this.selected + delta, this.snapshot.records.length - 1));
+    if (next === this.selected) return;
+    this.selected = next;
+    this.ensureSelected = true;
+    this.detailScroll.scrollToStart();
+    this.frame = undefined;
+    this.changed();
   }
   private refuse(cause: unknown): NativeLayoutError {
     const error = layoutError(cause, "Cache");
@@ -237,15 +285,18 @@ export class CachePanel implements Component, Focusable {
     const lines = [this.textPaint("accent", padCells(" /cache", room)) + "  " + this.textPaint("dim", right)];
     if (this.snapshot.records.length && limit >= 8) {
       const height = Math.min(12, Math.max(1, Math.min(Math.floor((this.tui.terminal.rows || 24) / 3), limit - 5)));
-      // Keep the selected request inside the chart window when browsing older rows.
-      lines.push(...renderStackedChart(this.snapshot.records, { width, height, lastVisibleIndex: record?.index, selectedIndex: record?.index, paint: (color, text) => this.paint(color, text) }));
+      const capacity = chartWindowCapacity(this.snapshot.records, width);
+      this.chartWindowEnd = resolveChartWindow(this.snapshot.records.length, capacity, this.selected, this.chartWindowEnd);
+      const lastVisible = this.snapshot.records[this.chartWindowEnd - 1];
+      // Keep the chart window stable while browsing inside it; slide only when selection leaves the window.
+      lines.push(...renderStackedChart(this.snapshot.records, { width, height, lastVisibleIndex: lastVisible?.index, selectedIndex: record?.index, paint: (color, text) => this.paint(color, text) }));
     }
     if (limit > lines.length) lines.push(this.textPaint("dim", "─".repeat(width)));
     if (this.snapshot.records.length && limit > lines.length) lines.push(this.tableRows(width)[0]!);
     return lines.slice(0, limit).map(line => truncateToWidth(line, width, ""));
   }
   private detailBody(width: number): string[] {
-    const key = `${this.version}:${width}`;
+    const key = `${this.version}:${width}:${this.selected}`;
     if (this.cachedDetail?.key === key) return this.cachedDetail.lines;
     const record = this.snapshot.records[this.selected];
     const context = this.snapshot.details[this.selected];
@@ -254,7 +305,7 @@ export class CachePanel implements Component, Focusable {
     this.cachedDetail = { key, lines }; return lines;
   }
   private hints(width: number): string {
-    if (this.page === "detail") return width < 70 ? "Esc 返回 · ↑/↓ 滚动 · r 重读" : "Esc 返回 · ↑/↓/PgUp/PgDn/Home/End 滚动 · r 重读";
+    if (this.page === "detail") return width < 70 ? "Esc 返回 · ←/→ 切换 · ↑/↓ 滚动 · r 重读" : "Esc 返回 · ←/→ 切换请求 · ↑/↓/PgUp/PgDn/Home/End 滚动 · r 重读";
     return width < 70 ? "Esc/q 关闭 · ↑/↓ 选择 · Enter 详情 · r 重读" : "Esc/q 关闭 · ↑/↓/j/k 选择 · PgUp/PgDn · Home/End · Enter 详情 · r 重读";
   }
   render(width: number): string[] {

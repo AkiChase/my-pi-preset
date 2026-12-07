@@ -88,6 +88,41 @@ function sparkline(records: readonly RequestRecord[], width: number, options: Ch
 	return [text];
 }
 
+/** Compute plot geometry shared by window sizing and chart rendering. */
+function plotGeometry(records: readonly RequestRecord[], width: number): { axisWidth: number; plotWidth: number; barWidth: number; capacity: number } {
+	const axisWidth = Math.max(...records.map((record) => formatTokens(record.prompt).length));
+	const plotWidth = Math.max(1, width - (axisWidth + 2));
+	// Bars stretch to use the plot: a 2-column minimum keeps segments legible,
+	// and wide terminals widen the bars instead of leaving the right side empty.
+	const barWidth = Math.min(10, Math.max(1, Math.floor(plotWidth / records.length) - 1));
+	const gapHint = barWidth >= 2 ? 1 : 0;
+	const capacity = Math.max(1, Math.floor((plotWidth + gapHint) / (barWidth + gapHint)));
+	return { axisWidth, plotWidth, barWidth, capacity };
+}
+
+/** Number of request columns that fit in the chart plot at `width`. */
+export function chartWindowCapacity(records: readonly RequestRecord[], width: number): number {
+	const columns = Math.max(0, Math.floor(width));
+	if (records.length === 0 || columns === 0) return 0;
+	if (columns < 20) return Math.max(1, columns);
+	return plotGeometry(records, columns).capacity;
+}
+
+/**
+ * Stabilize the 1-based exclusive end offset of a sliding chart window so the
+ * window stays put while `selected` moves inside it and shifts only when needed.
+ */
+export function resolveChartWindow(total: number, capacity: number, selected: number, previousEnd?: number): number {
+	if (total <= 0) return 0;
+	const size = Math.min(total, Math.max(1, Math.floor(capacity)));
+	const target = Math.max(0, Math.min(total - 1, Math.floor(selected)));
+	let end = previousEnd === undefined ? total : Math.max(size, Math.min(total, Math.floor(previousEnd)));
+	const start = end - size;
+	if (target < start) end = Math.min(total, target + size);
+	else if (target >= end) end = target + 1;
+	return end;
+}
+
 /** Render a terminal-width-bounded stacked chart without themes or I/O. */
 export function renderStackedChart(records: readonly RequestRecord[], options: ChartOptions): string[] {
 	const width = Math.max(0, Math.floor(options.width));
@@ -96,14 +131,7 @@ export function renderStackedChart(records: readonly RequestRecord[], options: C
 	if (records.length === 0) return [clip("暂无请求", width)];
 	if (width < 20) return sparkline(records, width, options);
 
-	const axisWidth = Math.max(...records.map((record) => formatTokens(record.prompt).length));
-	const plotStart = axisWidth + 2;
-	const plotWidth = Math.max(1, width - plotStart);
-	// Bars stretch to use the plot: a 2-column minimum keeps segments legible,
-	// and wide terminals widen the bars instead of leaving the right side empty.
-	const barWidth = Math.min(10, Math.max(1, Math.floor(plotWidth / records.length) - 1));
-	const gapHint = barWidth >= 2 ? 1 : 0;
-	const capacity = Math.max(1, Math.floor((plotWidth + gapHint) / (barWidth + gapHint)));
+	const { axisWidth, plotWidth, barWidth, capacity } = plotGeometry(records, width);
 	const windowEnd = options.lastVisibleIndex === undefined ? records.length : Math.max(1, records.findIndex(record => record.index === options.lastVisibleIndex) + 1);
 	const windowRecords = records.slice(0, windowEnd);
 	const visible = windowRecords.length > capacity ? windowRecords.slice(-capacity) : windowRecords;
