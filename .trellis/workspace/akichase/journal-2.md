@@ -888,3 +888,25 @@ Improved /cache panel interactions with list mouse click/double-click, detail le
 ### Status
 
 [OK] **Completed**
+
+
+## Session 85: Branch-safe task metadata
+<!-- trellis-session: v=2 fp=e0342736ae6f809d -->
+
+**Date**: 2026-12-08
+**Task**: Branch-safe task metadata
+**Branch**: `main`
+
+### Summary
+
+Derived task children solely from child parent links; refused parent archive with unarchived children; added assignee-suffixed task directories and developer-aware lookup; added opt-in default-branch/pattern protection that skips Trellis auto-commits while still writing files. Independent review completed with follow-up fixes; Trellis 484/484, Python 42, pnpm check 2188/2188 and final focused typecheck passed. Runtime deployment remains a separate user step.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0039333` | fix(trellis): keep legacy children untouched on rename |
+
+### Status
+
+[OK] **Completed**
