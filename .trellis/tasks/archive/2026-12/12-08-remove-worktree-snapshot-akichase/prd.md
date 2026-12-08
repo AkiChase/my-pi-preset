@@ -46,6 +46,10 @@
 - 非 smoke 的两个改写用例（dispatch 中 check 终态 status、worktree-cli 中旧字段兼容）临时加入 smoke 集合运行：26 通过，随后恢复原集合。
 - `pnpm check`（typecheck + 全量测试）：退出 0，2199 通过；`git diff --check` 干净。
 
+## 执行方式
+
+主会话直接实施，未派发子 Agent；`implement.jsonl` / `check.jsonl` 保持为空（`task.py start --allow-empty-context`），`task.py validate` 会报告该空清单诊断，不代表完整验证失败。
+
 ## 后续
 
 包内 runtime release 变为 `pi-trellis-runtime-v1-41d2d0a5…`。本仓库已部署的 `.trellis/scripts` 仍是旧 release，需在 Pi 中执行 `/trellis-init` → Update resources 刷新（与以往 `chore(trellis): refresh deployed runtime` 一致），不在本任务内手改。
