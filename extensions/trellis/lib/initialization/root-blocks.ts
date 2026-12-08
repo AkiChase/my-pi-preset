@@ -5,6 +5,7 @@ import type { ProvenanceReader } from "./provenance-reader.ts";
 export const ROOT_BLOCKS = [
 	{ path: "AGENTS.md", source: "agents-block.md", start: "<!-- TRELLIS:START -->", end: "<!-- TRELLIS:END -->" },
 	{ path: ".gitignore", source: "root.gitignore-block.txt", start: "# pi-trellis:ignore:start", end: "# pi-trellis:ignore:end" },
+	{ path: ".trellis/config.yaml", source: "config-reference-block.yaml", start: "# pi-trellis:config-reference:start", end: "# pi-trellis:config-reference:end" },
 ] as const;
 
 export type RootBlockState = "Current block" | "Block update" | "Missing block — will restore" | "Malformed block — preserved" | "Unreadable file — preserved";
@@ -21,6 +22,14 @@ export interface RootBlockReview {
 	reason?: string;
 }
 
+/** Config bytes are owned by the template loop until preserved as a user document. A missing
+ * config is restored by that loop (or left absent), never manufactured as a block-only file. */
+export function skipRootBlockForTemplate(path: string, template: { origin: string; sha256?: string | null } | undefined, actual: { sha256: string } | null | undefined): boolean {
+	if (path !== ".trellis/config.yaml") return false;
+	if (!actual) return true;
+	return template?.origin !== "preserved-project" && template?.sha256 === actual.sha256;
+}
+
 /**
  * Compare each root block with the current package template. The block is package-owned: any difference
  * (an older release or a local edit) is replaced by Update resources after a backup of the whole file.
@@ -29,8 +38,8 @@ export interface RootBlockReview {
  * menu status, Check and Apply template still work; Update resources treats it as a conflict. Callers with
  * cooperative cancellation must recheck it after this returns. Package template damage still throws.
  */
-export function reviewRootBlocks(readFile: (path: string) => (Fingerprint & { data: Buffer }) | undefined, reader?: ProvenanceReader): RootBlockReview[] {
-	return ROOT_BLOCKS.map(({ path, source, start, end }) => {
+export function reviewRootBlocks(readFile: (path: string) => (Fingerprint & { data: Buffer }) | undefined, reader?: ProvenanceReader, skip: ReadonlySet<string> = new Set()): RootBlockReview[] {
+	return ROOT_BLOCKS.filter(block => !skip.has(block.path)).map(({ path, source, start, end }) => {
 		let actual: ReturnType<typeof readFile>;
 		try { actual = readFile(path); }
 		catch (error) { return { path, state: "Unreadable file — preserved", before: null, reason: error instanceof Error ? error.message : String(error) }; }

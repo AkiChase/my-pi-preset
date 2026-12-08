@@ -7,7 +7,7 @@ import { applyResourcePlan, read, readStamped, resourcePlan, templatePlan, apply
 import { initializationRoot } from "../project-state.ts";
 import { inspect, plan, apply, checkedPath, packageResources, packageSkills, defaultTemplates, runtimeBaseline, verifyRuntime, validateOperationEnvelope, validateUsername, SKILL_ROOT, type Inspection, type InitPlan } from "./engine.ts";
 import { runDiagnostics } from "./diagnostic-runtime.ts";
-import { PRESERVED_ROOT_BLOCK_STATES, reviewRootBlocks } from "./root-blocks.ts";
+import { PRESERVED_ROOT_BLOCK_STATES, ROOT_BLOCKS, reviewRootBlocks, skipRootBlockForTemplate } from "./root-blocks.ts";
 import { collectDiagnostics, formatDiagnostics, buildDiagnosticReport, type DiagnosticScope } from "./diagnostics.ts";
 import { CHECK_REPORT_TYPE, registerDiagnosticReport } from "./diagnostic-report.ts";
 
@@ -141,7 +141,12 @@ function menuSnapshot(cwd: string): MenuSnapshot {
 			state.state = state.developer ? "ready" : "supported";
 			// Schema 2 predates deployed skills: runtime stays usable, Update adds them explicitly.
 			const issues = Object.keys(state.manifest!.skills ?? {}).length ? [] : [`Project skills not deployed; choose ${UPDATE}.`];
-			const blocks = reviewRootBlocks(path => readStamped(root, path)).filter(block => block.state !== "Current block");
+			const skip = new Set(ROOT_BLOCKS.map(block => block.path).filter(path => {
+				if (path !== ".trellis/config.yaml") return false;
+				try { return skipRootBlockForTemplate(path, state.manifest!.templates[path], readStamped(root, path)); }
+				catch { return false; }
+			}));
+			const blocks = reviewRootBlocks(path => readStamped(root, path), undefined, skip).filter(block => block.state !== "Current block");
 			const preserved = blocks.filter(block => PRESERVED_ROOT_BLOCK_STATES.includes(block.state)), stale = blocks.filter(block => !preserved.includes(block));
 			if (stale.length) issues.push(`Trellis block out of date: ${stale.map(block => block.path).join(", ")}; choose ${UPDATE}.`);
 			if (preserved.length) issues.push(`Trellis block malformed or unreadable: ${preserved.map(block => block.path).join(", ")}; fix it by hand, then choose ${UPDATE}.`);

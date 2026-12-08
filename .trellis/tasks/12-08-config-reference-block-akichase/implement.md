@@ -13,14 +13,14 @@
   - `python3 -B -m unittest discover -s extensions/trellis/__tests__/python -p 'test_*.py'`
 - [x] 提交：`refactor(trellis): drop config options unused by Pi`
 
-## 阶段二：配置参考区块
+## 阶段二：配置参考区块（完成）
 
-- [ ] 新增 `config-reference-block.yaml`，重写模板 `config.yaml`，登记 baseline
-- [ ] `root-blocks.ts` 接入；`resources.ts`、`diagnostics.ts`、`command.ts` 共享跳过判定
-- [ ] 测试（`root-block-update.test.mjs` 扩展）：老项目追加+备份+逐字保留；当前无写入；标记损坏冲突；新项目当前；包默认旧模板一次更新且下次 Current template；Adopt 后 config 不变；Python 解析带区块等价
-- [ ] 文档 `initialization.md`、规范 `development/index.md`
-- [ ] 验证：上述 node/python 套件 + `node --test extensions/shared/scroll-panel/__tests__/*.test.ts` + `git diff --check`
-- [ ] 提交：`feat(trellis): maintain config reference block in config.yaml`
+- [x] 新增 `config-reference-block.yaml`，重写模板 `config.yaml`，登记 baseline
+- [x] `root-blocks.ts` 接入；`resources.ts`、`diagnostics.ts`、`command.ts` 共享跳过判定
+- [x] 测试（`root-block-update.test.mjs` 扩展）：老项目追加+备份+逐字保留；当前无写入；标记损坏冲突；新项目当前；包默认旧模板一次更新且下次 Current template；Adopt 后 config 不变；Python 解析带区块等价
+- [x] 文档 `initialization.md`、规范 `development/index.md`
+- [x] 验证：上述 node/python 套件 + `node --test extensions/shared/scroll-panel/__tests__/*.test.ts` + `git diff --check`
+- [x] 提交：`feat(trellis): maintain config reference block in config.yaml`
 
 ## 阶段三：本仓库部署
 
@@ -41,3 +41,11 @@
   - `git diff --check` → exit 0
   - 主会话 `rg -n "context_injection|dispatch_mode|prompt_injection|SUBAGENT_CONFIG|subagent_platform|ts-context-limits" extensions/trellis/runtime extensions/trellis/lib` → exit 1（无匹配）
 
+### 阶段二
+
+- 实施：`trellis-implement`（agent_trellis_implement_2_c869f495）。偏离设计一处：`engine.ts` 的 `appendBlock`/`replaceBlock` 未知标记检测加入 `pi-trellis:config-reference:`，使误放到 `AGENTS.md`/`.gitignore` 的 config 标记成为冲突而非静默接受。中途 focused 测试与全量 node 各有失败（测试脚手架、模板/区块协调缺陷、旧正则匹配注释示例、诊断读取预算），修正后重跑通过。
+- 审查：`trellis-check`（agent_trellis_check_3_3bac0e29），PASS with fixes：修正区块中 `session.spec_scope`/`default_package` 未设置时的默认说明与 package `path` 回退说明并重算哈希；`skipRootBlockForTemplate` 接受 `undefined`（tsc 报错）；补充区块内容清单、默认值、模板字节等于 `appendBlock` 结果、误放标记冲突等测试。确认 `engine.ts` 改动必要；14 个模板基线哈希独立核对一致。
+- 最终验证（隔离 `PI_CODING_AGENT_DIR`）：
+  - `node --test extensions/trellis/__tests__/*.test.mjs extensions/shared/scroll-panel/__tests__/*.test.ts` → exit 0，503 通过
+  - `python3 -B -m unittest discover -s extensions/trellis/__tests__/python -p 'test_*.py'` → exit 0，47 通过
+  - `git diff --check` → exit 0；`node node_modules/typescript/bin/tsc -p tsconfig.json` → exit 0

@@ -28,7 +28,7 @@ test('fresh inspect and complete plan are read-only; apply publishes exact relea
  assert.ok(Object.values(manifest.templates).every(record=>record.origin==='package-default'));
  const task=JSON.parse(readFileSync(join(f.root,p.task,'task.json')));assert.equal(Object.keys(task).length,23);assert.equal(Object.hasOwn(task,'children'),false);assert.equal(task.status,'in_progress');assert.equal(task.creator,'李 小明');assert.equal(task.assignee,'李 小明');assert.equal(task.dev_type,'docs');assert.equal(task.priority,'P1');assert.deepEqual(task.relatedFiles,['.trellis/spec/']);
  assert.equal(existsSync(join(f.root,'.trellis/.runtime/sessions')),false);assert.ok(existsSync(join(f.root,'.pi/skills/trellis-start/SKILL.md')));assert.equal(existsSync(join(f.root,'.trellis/spec/frontend')),false);assert.equal(existsSync(join(f.root,'.trellis/spec/backend')),false);
- assert.match(readFileSync(join(f.root,'.trellis/config.yaml'),'utf8'),/session_auto_commit: false/);assert.doesNotMatch(readFileSync(join(f.root,'.trellis/config.yaml'),'utf8'),/^hooks:|packages:|channel:|codex:|context_injection:/m);
+ assert.match(readFileSync(join(f.root,'.trellis/config.yaml'),'utf8'),/session_auto_commit: false/);assert.doesNotMatch(readFileSync(join(f.root,'.trellis/config.yaml'),'utf8'),/^(?:hooks|packages|channel|codex|context_injection):/m);
  assert.ok(!Object.keys(f.snapshot()).some(p=>p.includes('__pycache__')||p.endsWith('.pyc')||p.includes('/current-task')));
  const ready=f.snapshot();assert.equal(plan(f.root,'李 小明'),undefined);assert.deepEqual(f.snapshot(),ready);assert.throws(()=>plan(f.root,'Other'),/conflict.*李 小明.*Other/);assert.deepEqual(f.snapshot(),ready);
 });

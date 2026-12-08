@@ -6,7 +6,7 @@ import { discoverProject } from "../project-state.ts";
 import { containsPath } from "../config.ts";
 import { binarySkillFile, checkedPath, digest, packageRoot, validateUsername, packageProvenance, normalizeManifest, validateOperationEnvelope, type PackageProvenance, type InstalledManifest } from "./engine.ts";
 import { reviewSkills } from "./skills.ts";
-import { PRESERVED_ROOT_BLOCK_STATES, ROOT_BLOCKS, reviewRootBlocks } from "./root-blocks.ts";
+import { PRESERVED_ROOT_BLOCK_STATES, ROOT_BLOCKS, reviewRootBlocks, skipRootBlockForTemplate } from "./root-blocks.ts";
 
 /** Deployment-check scope: the project directory only. No session/task identity. */
 export interface DiagnosticScope {
@@ -199,6 +199,7 @@ export function collectDiagnostics(scope: DiagnosticScope, options: { signal?: A
 			if (result.facts.managedMarker) add("marker", "project", "issue", "This directory is a managed task worktree checkout", [".trellis/.runtime/pi-trellis/binding.json"], "Check reports the deployment of the source project; runtime probes are skipped here.", "Run /trellis-init → Check project from the source project checkout.", "warning");
 		}, "Managed checkout marker could not be read safely.", "Run /trellis-init → Check project from the source project checkout.");
 		let raw: InstalledManifest | undefined;
+		const configurationFiles = new Map<string, { file?: ReturnType<typeof reader.file>; error?: unknown }>();
 		attempt("manifest", "resources", MANIFEST, () => {
 			const value = reader.json(root!, MANIFEST);
 			raw = value === undefined ? undefined : manifestEnvelope(value);
@@ -209,9 +210,11 @@ export function collectDiagnostics(scope: DiagnosticScope, options: { signal?: A
 		}, "Manifest is not execution authority; fixed inventory checks continue independently.", "Review the manifest and explicitly reconcile/update through the supported menu.");
 		for (const configRoot of [root!]) {
 			for (const path of [".trellis/config.yaml", ".pi/pi-trellis.json", ".pi/settings.json"]) attempt(`config:${configRoot}:${path}`, "configuration", join(configRoot, path), () => {
-				const file = reader.file(configRoot, path); if (!file) { add(`config:${configRoot}:${path}`, "configuration", "pass", `Optional configuration absent: ${path}`); return; }
-				if (path.endsWith(".json")) { let value: unknown; try { value = JSON.parse(file.text!); } catch { throw Error("Invalid configuration JSON"); } if (!object(value)) throw Error("Configuration JSON must be an object"); }
-				add(`config:${configRoot}:${path}`, "configuration", "pass", `${path.endsWith(".json") ? "JSON parsed" : "YAML text safely read (not parsed)"}: ${path}`, [], "Effective values/consumer fallback were not probed.");
+				try {
+					const file = reader.file(configRoot, path); configurationFiles.set(path, { file }); if (!file) { add(`config:${configRoot}:${path}`, "configuration", "pass", `Optional configuration absent: ${path}`); return; }
+					if (path.endsWith(".json")) { let value: unknown; try { value = JSON.parse(file.text!); } catch { throw Error("Invalid configuration JSON"); } if (!object(value)) throw Error("Configuration JSON must be an object"); }
+					add(`config:${configRoot}:${path}`, "configuration", "pass", `${path.endsWith(".json") ? "JSON parsed" : "YAML text safely read (not parsed)"}: ${path}`, [], "Effective values/consumer fallback were not probed.");
+				} catch (error) { configurationFiles.set(path, { error }); throw error; }
 			}, "This present configuration could not be safely consumed; effective settings are unverified.", "Inspect the indicated file without publishing or creating configuration locks.");
 		}
 		attempt("developer", "identity", join(root!, ".trellis/.developer"), () => {
@@ -266,15 +269,29 @@ export function collectDiagnostics(scope: DiagnosticScope, options: { signal?: A
 				if (!problems.length) { add("inventory:skill", "resources", "pass", "Project skills match the package (static)"); return; }
 				add("inventory:skill", "resources", "issue", `${problems.length} project skill item(s) need attention${conflicts ? `; ${conflicts} preserved conflict(s)` : ""}${problems.length > 12 ? `; ${problems.length - 12} path details omitted` : ""}`, problems.slice(0, 12).map(row => `${row.state}: ${row.path}`), "Skills load through Pi project discovery; runtime execution is unaffected.", conflicts ? "Resolve modified/unmanaged skill files (rename, move or restore), then choose /trellis-init → Update resources." : "Choose /trellis-init → Update resources, then /reload or start a new session.", "warning");
 			}, "Project skill state is unverified; runtime execution is unaffected.", "Inspect .pi/skills; Check never changes skill files.");
-			// Trellis blocks in AGENTS.md/.gitignore: same comparison as Update resources (current package template).
+			// Trellis blocks in AGENTS.md/.gitignore and preserved config: same comparison as Update resources.
 			attempt("inventory:root-block", "resources", ROOT_BLOCKS.map(block => block.path).join("; "), () => {
-				const review = reviewRootBlocks(path => reader.file(root!, path, DIAGNOSTIC_LIMITS.file), reader);
+				const blockFiles = new Map<string, ReturnType<typeof reader.file>>();
+				const readBlock = (path: string) => {
+					if (path === ".trellis/config.yaml" && configurationFiles.has(path)) {
+						const saved = configurationFiles.get(path)!;
+						if (saved.error) { if (saved.error instanceof Cancelled) throw saved.error; throw Error("Configuration read failed"); }
+						return saved.file;
+					}
+					if (!blockFiles.has(path)) blockFiles.set(path, reader.file(root!, path, DIAGNOSTIC_LIMITS.file));
+					return blockFiles.get(path);
+				};
+				const skip = new Set(ROOT_BLOCKS.map(block => block.path).filter(path => {
+					try { return skipRootBlockForTemplate(path, result.facts.manifest!.templates[path], readBlock(path)); }
+					catch (error) { if (error instanceof Cancelled) throw error; return false; }
+				}));
+				const review = reviewRootBlocks(readBlock, reader, skip);
 				// Read failures become preserved rows; a cancellation swallowed there is surfaced here.
 				reader.checkpoint();
 				const stale = review.filter(row => row.state !== "Current block"), malformed = stale.filter(row => PRESERVED_ROOT_BLOCK_STATES.includes(row.state));
 				if (!stale.length) { add("inventory:root-block", "resources", "pass", "Trellis blocks in root files match the package"); return; }
 				add("inventory:root-block", "resources", "issue", `${stale.length} Trellis root block(s) need attention${malformed.length ? `; ${malformed.length} malformed` : ""}`, stale.map(row => `${row.state}: ${row.path}${row.reason ? ` (${row.reason})` : ""}`), "Agents read the AGENTS.md block every session; an outdated block can carry outdated rules.", malformed.length ? "Fix the repeated or incomplete Trellis markers (or the unreadable file) by hand, then choose /trellis-init → Update resources." : "Choose /trellis-init → Update resources (the previous file is backed up).", malformed.length ? "error" : "warning");
-			}, "Trellis root block state is unverified.", "Inspect AGENTS.md and .gitignore; Check never changes them.");
+			}, "Trellis root block state is unverified.", "Inspect AGENTS.md, .gitignore and .trellis/config.yaml; Check never changes them.");
 			result.facts.runtimeStaticValid = runtimeValid && templateRoutesValid && result.facts.manifest?.runtimeReleaseId === pkg.release && !result.facts.operationInvalid && result.facts.operation !== "incomplete" && !result.facts.locked;
 		}
 		// Required editable entries have no package-integrity dependency.

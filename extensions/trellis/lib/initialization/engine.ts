@@ -389,7 +389,7 @@ export function appendBlock(original: Buffer | undefined, block: Buffer, start: 
 		return original!;
 	}
 	// Reject incomplete/unknown marker spellings as well as exact duplicate blocks.
-	if (/TRELLIS:|pi-trellis:ignore:/.test(text)) throw new Error("Unknown managed block marker");
+	if (/TRELLIS:|pi-trellis:(?:ignore|config-reference):/.test(text)) throw new Error("Unknown managed block marker");
 	return Buffer.concat([original ?? Buffer.alloc(0), Buffer.from(text && !text.endsWith("\n") ? "\n" : ""), block]);
 }
 export function replaceBlock(original: Buffer | undefined, block: Buffer, start: string, end: string): Buffer {
@@ -398,7 +398,7 @@ export function replaceBlock(original: Buffer | undefined, block: Buffer, start:
 	// Repeat detection searches from the next byte so self-overlapping marker spellings also conflict.
 	if (first === -1 || last < first || value.indexOf(start, first + 1) !== -1 || value.indexOf(end, last + 1) !== -1) throw new Error("Existing managed block is repeated, incomplete or malformed");
 	const prefix = value.subarray(0, first), suffix = value.subarray(last + Buffer.byteLength(end));
-	if ([prefix, suffix].some(part => /TRELLIS:|pi-trellis:ignore:/.test(part.toString("utf8")))) throw new Error("Unknown managed block marker outside owned block");
+	if ([prefix, suffix].some(part => /TRELLIS:|pi-trellis:(?:ignore|config-reference):/.test(part.toString("utf8")))) throw new Error("Unknown managed block marker outside owned block");
 	return Buffer.concat([prefix, Buffer.from(block.toString("utf8").trimEnd()), suffix]);
 }
 export function projectRevision(root: string): string | null {

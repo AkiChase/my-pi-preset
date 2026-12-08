@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { checkedPath, defaultTemplates, digest, packageResources, packageRoot, packageSkills, runtimeBaseline, normalizeManifest, validateOperationEnvelope, validateSkillRecords, verifyRuntime, type InstalledManifest } from "./engine.ts";
 import { reviewSkills } from "./skills.ts";
-import { PRESERVED_ROOT_BLOCK_STATES, reviewRootBlocks } from "./root-blocks.ts";
+import { PRESERVED_ROOT_BLOCK_STATES, ROOT_BLOCKS, reviewRootBlocks, skipRootBlockForTemplate } from "./root-blocks.ts";
 
 const MANIFEST = ".trellis/.pi-trellis.json";
 const OPERATION = ".trellis/.runtime/init-operation.json";
@@ -50,6 +50,7 @@ export function resourcePlan(rootInput: string, mode: "update" | "repair"): Reso
  const {manifest:old,raw}=oldManifest(root);const expected=packageResources(),defaults=defaultTemplates();
  const report:ResourceReport={root,installed:old.runtimeReleaseId,available:runtimeBaseline().releaseId,rows:[],conflicts:[]};
  const changes:Change[]=[],next:InstalledManifest=JSON.parse(JSON.stringify(old));
+ const templateHandled=new Set<string>();
  for(const [path,want] of Object.entries(expected)) {
   const prior=old.files[path],actual=stamp(root,path);
   if(actual && equal(actual,want)) { report.rows.push({path,state:"Current"});next.files[path]=want;continue; }
@@ -62,12 +63,13 @@ export function resourcePlan(rootInput: string, mode: "update" | "repair"): Reso
  for(const [path,want] of Object.entries(defaults)) {
   const prior=old.templates[path],actual=stamp(root,path);
   if(prior.origin==="preserved-project" || actual && !equal(actual,{sha256:prior.sha256!})) {report.rows.push({path,state:"User document — preserved"});if(prior.origin==="package-default")next.templates[path]={origin:"preserved-project",sha256:actual!.sha256,source:{kind:"project-snapshot",revision:null}};continue;}
-  if(actual && equal(actual,want)) {report.rows.push({path,state:"Current template"});next.templates[path]=want;continue;}
+  if(actual && equal(actual,want)) {report.rows.push({path,state:"Current template"});next.templates[path]=want;templateHandled.add(path);continue;}
   if(mode==="repair" && actual) {report.rows.push({path,state:"Template update available"});continue;}
   const data=readFileSync(checkedPath(packageRoot,want.source));
-  changes.push({path,data,before:actual});next.templates[path]=want;report.rows.push({path,state:actual?"Safe template update":"Missing template — will restore"});
+  changes.push({path,data,before:actual});next.templates[path]=want;templateHandled.add(path);report.rows.push({path,state:actual?"Safe template update":"Missing template — will restore"});
  }
  const skills=packageSkills(),review=reviewSkills(root,old.skills??{},skills,path=>stamp(root,path),{repair:mode==="repair"});
+ const skipBlocks=new Set(ROOT_BLOCKS.map(({path})=>path).filter(path=>path===".trellis/config.yaml"&&(templateHandled.has(path)||skipRootBlockForTemplate(path,next.templates[path],stamp(root,path)))));
  report.rows.push(...review.rows);report.conflicts.push(...review.conflicts);
  for(const c of review.changes){
   const data=readFileSync(checkedPath(packageRoot,c.record.source));
@@ -76,10 +78,11 @@ export function resourcePlan(rootInput: string, mode: "update" | "repair"): Reso
  }
  next.schemaVersion=4;next.skills=review.next;
  // Root blocks are package-owned and not recorded in the manifest: compare with the current template.
- for(const block of reviewRootBlocks(path=>readStamped(root,path))){
+ for(const block of reviewRootBlocks(path=>readStamped(root,path),undefined,skipBlocks)){
   if(PRESERVED_ROOT_BLOCK_STATES.includes(block.state)){report.rows.push({path:block.path,state:block.state});report.conflicts.push(block.path);continue;}
   if(block.state==="Current block"||!block.next){report.rows.push({path:block.path,state:block.state});continue;}
   if(mode==="repair"){report.rows.push({path:block.path,state:"Block update available"});continue;}
+  if(block.before && next.templates[block.path]?.origin==="preserved-project") next.templates[block.path]={origin:"preserved-project",sha256:digest(block.next),source:{kind:"project-snapshot",revision:null}};
   changes.push({path:block.path,data:block.next,before:block.before,backup:!!block.before});
   report.rows.push({path:block.path,state:block.state==="Block update"?"Block update — backup and replace":block.before?"Missing block — backup and restore":block.state});
  }

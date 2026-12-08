@@ -1,0 +1,18 @@
+# pi-trellis:config-reference:start
+# Supported options (reference only). Managed by Trellis and refreshed by
+# /trellis-init -> Update resources; set options above this block.
+#
+# session_commit_message: "chore: record journal"  # journal/archive auto-commit message
+# max_journal_lines: 2000      # rotate journal-N.md after this many lines
+# session_auto_commit: true    # false: write journal/archive files without git add/commit
+# protect_default_branch: false  # true: no Trellis auto-commit on the local origin/HEAD branch
+# protected_branches: []       # extra branch names or fnmatch patterns, e.g. release/*
+# hooks:                       # shell commands after task events; TASK_JSON_PATH is set
+#   after_create: []           # also after_start, after_deactivate, after_archive
+# packages:                    # monorepo packages; path defaults to the package name
+#   frontend:
+#     path: packages/frontend  # optional; type: submodule or git: true also supported
+# default_package: frontend  # example; unset: no default package
+# session:
+#   spec_scope:               # unset: scan all packages; active_task or a list of package names
+# pi-trellis:config-reference:end

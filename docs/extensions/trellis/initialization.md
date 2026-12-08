@@ -45,6 +45,8 @@
 
 `AGENTS.md` 和 `.gitignore` 里的 Trellis 区块（两个标记之间的内容）由 Trellis 管理。区块和当前版本不一致时，`Update resources` 会先把整个文件备份到 `.trellis/.runtime/resource-backups/`，再替换区块；区块以外的内容保持不变。如果标记重复或不完整，更新会停止，需要先手工修好标记。
 
+`.trellis/config.yaml` 末尾的配置参考区块也由 Trellis 管理，列出 Pi 中生效的配置项。执行 `Update resources` 时会先备份整个文件，再刷新这个区块；请把自己的配置写在区块外，区块内的内容会被更新覆盖。
+
 菜单里还有两个会覆盖文件的操作，使用前请确认：
 
 - `Apply template`：用默认版本替换 workflow 或 spec，替换前会备份到 `.trellis/.runtime/template-backups/`。

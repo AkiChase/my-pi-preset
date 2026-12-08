@@ -23,6 +23,7 @@ test('adopts legacy with exact runtime, preserved documents, no backups/deletion
  for(const [path,r] of Object.entries(m.files)){assert.equal(digest(readFileSync(join(f.root,path))),r.sha256);assert.equal(lstatSync(join(f.root,path)).mode&0o777,0o644);assert.equal(Object.hasOwn(r,"mode"),false);}
  assert.notEqual(readFileSync(join(f.root,'.pi/agents/trellis-check.md'),'utf8'),'old role document');
  assert.equal(m.templates['.trellis/workflow.md'].origin,'preserved-project');assert.equal(m.templates['.trellis/spec/index.md'].origin,'package-default');
+ assert.doesNotMatch(readFileSync(join(f.root,'.trellis/config.yaml'),'utf8'),/pi-trellis:config-reference/);
  // Preserved provenance records the actual bytes/mode and a diagnostic-only snapshot source.
  assert.deepEqual(m.templates['.trellis/config.yaml'],{origin:'preserved-project',sha256:digest('custom config'),source:{kind:'project-snapshot',revision:null}});
  assert.equal(lstatSync(join(f.root,'.trellis/config.yaml')).mode&0o777,0o600);

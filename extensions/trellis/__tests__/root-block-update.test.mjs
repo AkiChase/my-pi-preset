@@ -1,24 +1,69 @@
+import './host-env.mjs';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { verifyRuntime } from '../lib/initialization/engine.ts';
+import { verifyRuntime, defaultTemplates, digest, appendBlock } from '../lib/initialization/engine.ts';
 import { resourcePlan, applyResourcePlan, templatePlan } from '../lib/initialization/resources.ts';
 import { collectDiagnostics } from '../lib/initialization/diagnostics.ts';
+import { registerInitCommand } from '../lib/initialization/command.ts';
+import { reviewRootBlocks } from '../lib/initialization/root-blocks.ts';
 import { copyRuntimeFixture } from './runtime-fixture.mjs';
 
 const block = readFileSync(new URL('../resources/templates/agents-block.md', import.meta.url), 'utf8').trimEnd();
 const ignoreBlock = readFileSync(new URL('../resources/templates/root.gitignore-block.txt', import.meta.url), 'utf8').trimEnd();
+const configBlock = readFileSync(new URL('../resources/templates/config-reference-block.yaml', import.meta.url), 'utf8').trimEnd();
+const configTemplate = readFileSync(new URL('../resources/templates/config.yaml', import.meta.url), 'utf8');
+const MANIFEST = '.trellis/.pi-trellis.json';
+const put = (root, path, data) => writeFileSync(join(root, path), data);
+const manifestOf = root => JSON.parse(readFileSync(join(root, MANIFEST), 'utf8'));
+const saveManifest = (root, manifest) => put(root, MANIFEST, JSON.stringify(manifest, null, 2) + '\n');
 const oldBlock = '<!-- TRELLIS:START -->\n# Pi Trellis\n\nOld rules.\n<!-- TRELLIS:END -->';
 const fixture = t => copyRuntimeFixture(t, { user: 'Dev' });
 const rowOf = (plan, path) => plan.report.rows.find(row => row.path === path);
 const backupsOf = root => join(root, '.trellis/.runtime/resource-backups');
 
+test('config template is exactly the package defaults with the comment-only effective reference appended', () => {
+ const blockBytes = readFileSync(new URL('../resources/templates/config-reference-block.yaml', import.meta.url));
+ const defaults = configTemplate.slice(0, configTemplate.indexOf('# pi-trellis:config-reference:start'));
+ assert.equal(configTemplate, appendBlock(Buffer.from(defaults), blockBytes, '# pi-trellis:config-reference:start', '# pi-trellis:config-reference:end').toString());
+ assert.ok(configBlock.split('\n').every(line => line.startsWith('#')));
+ assert.deepEqual([...configBlock.matchAll(/^# ([a-z_]+):/gm)].map(match => match[1]), [
+  'session_commit_message', 'max_journal_lines', 'session_auto_commit', 'protect_default_branch',
+  'protected_branches', 'hooks', 'packages', 'default_package', 'session',
+ ]);
+ for (const event of ['after_create', 'after_start', 'after_deactivate', 'after_archive']) assert.ok(configBlock.includes(event));
+ assert.match(configBlock, /session_commit_message: "chore: record journal"/);
+ assert.match(configBlock, /max_journal_lines: 2000/);
+ assert.match(configBlock, /session_auto_commit: true/);
+ assert.match(configBlock, /protect_default_branch: false/);
+ assert.match(configBlock, /spec_scope:\s+# unset: scan all packages/);
+ assert.doesNotMatch(configBlock, /context_injection|codex|prompt_injection|channel/);
+});
+
+test('config-reference markers in another root file are preserved conflicts; ordinary prose is safe', t => {
+ for (const [path, ownBlock] of [['AGENTS.md', block], ['.gitignore', ignoreBlock]]) {
+  const root = fixture(t), file = join(root, path);
+  put(root, path, `${ownBlock}\n# See pi-trellis:config-reference for details.\n`);
+  assert.equal(rowOf(resourcePlan(root, 'update'), path).state, 'Current block');
+  put(root, path, `${ownBlock}\n# pi-trellis:config-reference:start\n`);
+  const plan = resourcePlan(root, 'update');
+  assert.equal(rowOf(plan, path).state, 'Malformed block — preserved');
+  assert.ok(plan.report.conflicts.includes(path));
+  assert.ok(!plan.changes.some(change => change.path === path));
+  assert.equal(readFileSync(file, 'utf8'), `${ownBlock}\n# pi-trellis:config-reference:start\n`);
+ }
+});
+
 test('initialized project blocks are current and produce no change', t => {
  const root = fixture(t), plan = resourcePlan(root, 'update');
  assert.equal(rowOf(plan, 'AGENTS.md').state, 'Current block');
  assert.equal(rowOf(plan, '.gitignore').state, 'Current block');
- assert.ok(!plan.changes.some(c => c.path === 'AGENTS.md' || c.path === '.gitignore'));
+ assert.equal(rowOf(plan, '.trellis/config.yaml').state, 'Current template');
+ assert.equal(reviewRootBlocks(path => path === '.trellis/config.yaml' ? { sha256: digest(readFileSync(join(root, path))), data: readFileSync(join(root, path)) } : undefined).find(row => row.path === '.trellis/config.yaml').state, 'Current block');
+ assert.ok(!plan.changes.some(c => c.path === 'AGENTS.md' || c.path === '.gitignore' || c.path === '.trellis/config.yaml'));
+ assert.equal(readFileSync(join(root, '.trellis/config.yaml'), 'utf8'), configTemplate);
+ assert.doesNotMatch(configTemplate, /context_injection/);
  assert.equal(applyResourcePlan(plan), undefined);
  assert.equal(existsSync(backupsOf(root)), false);
  assert.equal(collectDiagnostics({ cwd: root }).items.find(i => i.id === 'inventory:root-block').status, 'pass');
@@ -129,4 +174,86 @@ test('the preview signature covers the backup flag', t => {
  assert.throws(() => applyResourcePlan(plan), /changed since preview/);
  assert.equal(readFileSync(file, 'utf8'), `${oldBlock}\n`);
  assert.equal(existsSync(backupsOf(root)), false);
+});
+
+test('legacy modified config without block is appended after a byte-exact backup', t => {
+ const root = fixture(t), file = join(root, '.trellis/config.yaml');
+ const original = Buffer.from('# custom\r\nsession_auto_commit: true\r\n\r\n# keep this comment');
+ put(root, '.trellis/config.yaml', original);
+ const plan = resourcePlan(root, 'update');
+ assert.equal(rowOf(plan, '.trellis/config.yaml').state, 'User document — preserved');
+ const blockRow = plan.report.rows.filter(row => row.path === '.trellis/config.yaml').at(-1);
+ assert.equal(blockRow.state, 'Missing block — backup and restore');
+ assert.equal(plan.manifest.templates['.trellis/config.yaml'].origin, 'preserved-project');
+ assert.equal(plan.manifest.templates['.trellis/config.yaml'].sha256, digest(plan.changes.find(c => c.path === '.trellis/config.yaml').data));
+ const backup = applyResourcePlan(plan);
+ assert.deepEqual(readFileSync(join(root, backup, '.trellis/config.yaml')), original);
+ assert.equal(readFileSync(file, 'utf8'), `${original}\n${configBlock}\n`);
+ const after = manifestOf(root);
+ assert.equal(after.templates['.trellis/config.yaml'].sha256, digest(readFileSync(file)));
+ const next = resourcePlan(root, 'update');
+ assert.equal(next.report.rows.filter(row => row.path === '.trellis/config.yaml').at(-1).state, 'Current block');
+ assert.equal(applyResourcePlan(next), undefined);
+});
+
+for (const [name, text] of [
+ ['repeated', `${configBlock}\n${configBlock}\n`],
+ ['incomplete', '# pi-trellis:config-reference:start\n# no end\n'],
+ ['stray', '# pi-trellis:config-reference:end\n'],
+]) test(`${name} config markers are Update conflicts and Check errors`, t => {
+ const root = fixture(t), file = join(root, '.trellis/config.yaml');
+ put(root, '.trellis/config.yaml', text);
+ const plan = resourcePlan(root, 'update');
+ assert.ok(plan.report.conflicts.includes('.trellis/config.yaml'));
+ assert.ok(!plan.changes.some(c => c.path === '.trellis/config.yaml'));
+ assert.throws(() => applyResourcePlan(plan), /Modified managed files preserved/);
+ assert.equal(readFileSync(file, 'utf8'), text);
+ const item = collectDiagnostics({ cwd: root }).items.find(i => i.id === 'inventory:root-block');
+ assert.equal(item.severity, 'error');
+ assert.ok(item.evidence.some(line => line.includes('Malformed block — preserved: .trellis/config.yaml')));
+});
+
+test('package-default old config gets one safe template update and stays current without block changes', t => {
+ const root = fixture(t), file = join(root, '.trellis/config.yaml');
+ const old = '# old package defaults\nsession_auto_commit: true\n';
+ put(root, '.trellis/config.yaml', old);
+ const manifest = manifestOf(root);
+ manifest.templates['.trellis/config.yaml'] = { origin: 'package-default', sha256: digest(old), source: defaultTemplates()['.trellis/config.yaml'].source };
+ saveManifest(root, manifest);
+ const plan = resourcePlan(root, 'update');
+ assert.deepEqual(plan.changes.filter(c => c.path === '.trellis/config.yaml').map(c => [c.data.toString(), c.backup]), [[configTemplate, undefined]]);
+ assert.deepEqual(plan.report.rows.filter(row => row.path === '.trellis/config.yaml').map(row => row.state), ['Safe template update']);
+ applyResourcePlan(plan);
+ const next = resourcePlan(root, 'update');
+ assert.deepEqual(next.report.rows.filter(row => row.path === '.trellis/config.yaml').map(row => row.state), ['Current template']);
+ assert.ok(!next.changes.some(c => c.path === '.trellis/config.yaml'));
+ assert.equal(next.manifest.templates['.trellis/config.yaml'].origin, 'package-default');
+ assert.equal(readFileSync(file, 'utf8'), configTemplate);
+});
+
+test('missing config is never created by the block pass', t => {
+ for (const origin of ['package-default', 'preserved-project']) {
+  const root = fixture(t), file = join(root, '.trellis/config.yaml');
+  const manifest = manifestOf(root);
+  manifest.templates['.trellis/config.yaml'] = { ...manifest.templates['.trellis/config.yaml'], origin, sha256: origin === 'preserved-project' ? digest('gone') : manifest.templates['.trellis/config.yaml'].sha256, source: origin === 'preserved-project' ? { kind: 'project-snapshot', revision: null } : manifest.templates['.trellis/config.yaml'].source };
+  saveManifest(root, manifest); unlinkSync(file);
+  const plan = resourcePlan(root, 'repair');
+  if (origin === 'package-default') assert.equal(plan.changes.find(c => c.path === '.trellis/config.yaml')?.data.toString(), configTemplate);
+  else assert.ok(!plan.changes.some(c => c.path === '.trellis/config.yaml'));
+  const item = collectDiagnostics({ cwd: root }).items.find(i => i.id === 'inventory:root-block');
+  assert.ok(!item.evidence.some(line => line.includes('.trellis/config.yaml')));
+ }
+});
+
+test('menu status reviews config only when its bytes are a user document', async t => {
+ const root = fixture(t);
+ let title;
+ const pi = { registerMessageRenderer: () => {}, registerCommand: (_name, command) => { pi.command = command; }, sendMessage: () => {} };
+ registerInitCommand(pi, async () => {});
+ const ctx = { cwd: root, hasUI: true, ui: { select: async value => { title = value; return undefined; }, notify: () => {} } };
+ await pi.command.handler('', ctx);
+ assert.doesNotMatch(title, /Trellis block out of date/);
+ put(root, '.trellis/config.yaml', '# user config\n');
+ await pi.command.handler('', ctx);
+ assert.match(title, /Trellis block out of date: \.trellis\/config\.yaml/);
 });

@@ -13,6 +13,8 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runtime"))
 import task
 from common.workflow_phase import resolve_effective_platform
+from common import config
+from common.trellis_config import parse_simple_yaml
 
 
 class RemovedConfigCleanupTests(unittest.TestCase):
@@ -65,6 +67,48 @@ class RemovedConfigCleanupTests(unittest.TestCase):
             self.assertEqual(task.main(), 2)
         self.assertIn("every task", output.getvalue())
         self.assertNotIn("sub-agent-capable platforms", output.getvalue())
+
+    def test_config_reference_block_is_parse_and_getter_neutral(self):
+        block = (Path(__file__).resolve().parents[2] / "resources/templates/config-reference-block.yaml").read_text()
+        plain = '''session_commit_message: "custom journal"
+max_journal_lines: 42
+session_auto_commit: false
+protect_default_branch: true
+protected_branches:
+  - release/*
+hooks:
+  after_start:
+    - echo started
+packages:
+  frontend:
+    path: packages/frontend
+    type: submodule
+    git: true
+default_package: frontend
+session:
+  spec_scope:
+    - frontend
+'''
+        self.assertEqual(parse_simple_yaml(plain + "\n" + block), parse_simple_yaml(plain))
+        getters = (
+            config.get_session_commit_message, config.get_max_journal_lines,
+            config.get_session_auto_commit, config.get_protect_default_branch,
+            config.get_protected_branches, config.get_default_package,
+            config.get_packages, config.get_spec_scope,
+        )
+        for text in (plain, plain + "\n" + block):
+            snapshot = parse_simple_yaml(text)
+            values = [getter(self.root, snapshot=snapshot) for getter in getters]
+            if text == plain:
+                expected = values
+            else:
+                self.assertEqual(values, expected)
+        self.assertEqual(
+            [config.get_hooks(event, self.root, snapshot=parse_simple_yaml(plain)) for event in
+             ("after_create", "after_start", "after_deactivate", "after_archive")],
+            [config.get_hooks(event, self.root, snapshot=parse_simple_yaml(plain + "\n" + block)) for event in
+             ("after_create", "after_start", "after_deactivate", "after_archive")],
+        )
 
     def test_codex_platform_label_never_reads_config(self):
         class UnreadableConfig(dict):
