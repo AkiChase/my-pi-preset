@@ -172,12 +172,12 @@ test('early completed event before RPC reply cannot leave a stale running lease'
  await f.dispatch();assert.equal(readExecution(c.binding).state,'completed');
 });
 
-test('check snapshot becomes stale after manual change; terminal event releases directory but never marks acceptance',async t=>{
+test('terminal check event releases directory without snapshot or acceptance claims',async t=>{
  const f=await stateFixture(t,true,{liveMaterials:true}),c=f.prepared;
  await f.dispatch('trellis-check');f.bus.emit('subagents:completed',{id:'agent-1'});
- const current=await f.run({action:'status'});assert.match(current.note,/current snapshot/);
+ const record=readExecution(c.binding);assert.equal(record.state,'completed');assert.equal('finalSnapshot' in record,false);assert.equal('targetFingerprint' in record,false);
  writeFileSync(join(c.binding.worktreePath,'code.txt'),'manual change');
- const stale=await f.run({action:'status'});assert.match(stale.note,/stale/);
+ const status=await f.run({action:'status'});assert.match(status.note,/Execution: completed\.$/);assert.doesNotMatch(status.note,/snapshot|stale|current/);
 });
 
 test('shutdown retains unknown lease instead of claiming a running child stopped',async t=>{
@@ -398,15 +398,16 @@ test('target adapter missing rejects managed spawn without executing target CLI'
  await assert.rejects(f.dispatch(),/target\/user settings/);assert.equal(f.replies.length,0);assert.equal(readExecution(c.binding),undefined);
 });
 
-test('target checkout changes during final native query refuse managed spawn with no lease',async t=>{
+test('target checkout size and changes during rendering do not block managed spawn',async t=>{
  const f=await readyFixture(t),c=f.prepared;const {mockPython}=await import('./runtime-fixture.mjs');let queries=0;
+ const venv=join(c.binding.worktreePath,'.venv');mkdirSync(venv);for(let i=0;i<10050;i++)writeFileSync(join(venv,`f${i}`),'');
  mockPython(t,f.root,args=>{
   if(!args.includes('--role'))return;
   const stdout=execFileSync(process.env.TRELLIS_PYTHON||'python3',args,{cwd:f.root,encoding:'utf8'});
-  if(++queries===2)writeFileSync(join(c.binding.worktreePath,'code.txt'),'changed after captured snapshot');
+  if(++queries===2)writeFileSync(join(c.binding.worktreePath,'code.txt'),'changed during rendering');
   return {stdout};
  });
- await assert.rejects(f.dispatch(),/checkout changed during prompt rendering/);assert.equal(f.replies.length,0);assert.equal(readExecution(c.binding),undefined);
+ const result=await f.dispatch();assert.equal(result.details.mode,'managed');assert.equal(f.replies.length,1);assert.equal(readExecution(c.binding).state,'running');
 });
 
 test('research role status matrix dispatches planning without active task, start or hooks',async t=>{
@@ -472,7 +473,7 @@ const smoke=new Set([
  'dispatch requires ready, uses target cwd/off, returns real id and prevents same-dir overlap',
  'modified target runtime is rejected before execution/spawn, even if it attempts lock-time material changes',
  'unbound source dispatch uses shared cwd, current materials, no binding and per-task overlap',
- 'target checkout changes during final native query refuse managed spawn with no lease',
+ 'target checkout size and changes during rendering do not block managed spawn',
  'selected role isolation: broken check does not block implement/research, but invalid role source spawns zero',
  'source/managed source requirements changed after first role query refuse spawn with no lease',
 ]);

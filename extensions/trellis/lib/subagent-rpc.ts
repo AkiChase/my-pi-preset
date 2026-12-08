@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { acquireBindingLock, sameIdentity } from "./bindings.ts";
-import { activeExecution, processToken, readExecution, writeExecution, worktreeSnapshot, type ExecutionRecord } from "./executions.ts";
+import { activeExecution, processToken, readExecution, writeExecution, type ExecutionRecord } from "./executions.ts";
 import { queryWorktree, requireMaterials, type MaterialRole } from "./worktree-query.ts";
 import { canonicalPath, validateText } from "./config.ts";
 import { assembleDispatchPrompt, isTrellisRole, readTaskRecord, requireDispatchStatus, type TrellisRole } from "./task-context.ts";
@@ -92,11 +92,7 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 		}
 		try {
 			const disk = readExecution(current.binding);
-			if (disk?.requestId === current.record.requestId) {
-				let finalSnapshot: string | undefined;
-				try { finalSnapshot = worktreeSnapshot(current.binding); } catch { /* no snapshot means verification is not current */ }
-				writeExecution(current.binding, { ...current.record, state, error: data.error, finalSnapshot });
-			}
+			if (disk?.requestId === current.record.requestId) writeExecution(current.binding, { ...current.record, state, error: data.error });
 		} finally { owned.delete(data.id); }
 	}));
 	pi.on("session_shutdown", () => {
@@ -204,15 +200,14 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 				const facts = requireMaterials(latest);
 				if (!await adapterConfigured(executionBinding.worktreePath)) throw new Error("Persist the my-pi-preset package (its extensions/trellis.ts entry) in target/user settings so the managed child can load the context adapter; no child was started");
 				if (activeExecution(executionBinding)) throw new Error("Worktree already has running/unknown execution; do not dispatch concurrently");
-				const targetFingerprint = worktreeSnapshot(executionBinding);
 				const prompt = assembleDispatchPrompt({ prompt: `Review base: ${executionBinding.baseCommit}\n\n${args.prompt}`, contextId: executionBinding.contextId, role: args.agent, materials: facts, executionRoot: executionBinding.worktreePath });
 				const final = await queryWorktree(ctx.cwd, task, true, signal, true, selectedRole);
-				if (!final.binding || !sameIdentity(final.binding, executionBinding) || requireMaterials(final).sourceFingerprint !== facts.sourceFingerprint || worktreeSnapshot(executionBinding) !== targetFingerprint) throw new Error("Materials or execution checkout changed during prompt rendering; inspect and retry dispatch");
+				if (!final.binding || !sameIdentity(final.binding, executionBinding) || requireMaterials(final).sourceFingerprint !== facts.sourceFingerprint) throw new Error("Materials or binding changed during prompt rendering; inspect and retry dispatch");
 				requireDispatchStatus(args.agent, readTaskRecord(source.root, task).status);
 				signal?.throwIfAborted();
 				if (shuttingDown) throw new Error("Host session shut down before spawn");
 				const binding = executionBinding;
-				const record: ExecutionRecord = { bindingId: binding.bindingId, requestId: randomUUID(), role: args.agent, state: "starting", ownerPid: process.pid, ownerToken: processToken, createdAt: new Date().toISOString(), materialRevision: facts.revision, sourceFingerprint: facts.sourceFingerprint, targetFingerprint };
+				const record: ExecutionRecord = { bindingId: binding.bindingId, requestId: randomUUID(), role: args.agent, state: "starting", ownerPid: process.pid, ownerToken: processToken, createdAt: new Date().toISOString(), materialRevision: facts.revision, sourceFingerprint: facts.sourceFingerprint };
 				writeExecution(binding, record);
 				try {
 					// No call-time abort forwarded: cancellation of waiting cannot prove the detached child stopped.
@@ -222,7 +217,6 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 					if (shuttingDown) throw new Error("Host session shut down during spawn; execution may already exist");
 					const finished = early.get(record.agentId!); early.delete(record.agentId!);
 					record.state = finished?.state ?? "running"; record.error = finished?.error;
-					if (finished) { try { record.finalSnapshot = worktreeSnapshot(binding); } catch { /* unverified snapshot */ } }
 					writeExecution(binding, record);
 					if (!finished) owned.set(record.agentId!, { binding, record });
 					return { content: [{ type: "text", text: `Agent ID: ${record.agentId}\nWorktree: ${binding.worktreePath}\nBinding: ${binding.bindingId}\nUse agent_manage status/output/wait with agent_id=${record.agentId}; subagent_message uses agent_id/message for running agents. No automatic next phase or cleanup.` }], details: { agentId: record.agentId, bindingId: binding.bindingId, mode: "managed", cwd: binding.worktreePath } };

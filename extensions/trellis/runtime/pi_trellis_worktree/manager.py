@@ -1,5 +1,4 @@
 """Management transitions. Only confirmed operations acquire the source lock."""
-import hashlib
 import os
 from pathlib import Path
 import uuid
@@ -57,39 +56,6 @@ def query(cwd, task=None, ready=False, role=None):
     return result
 
 
-def snapshot(b):
-    digest = hashlib.sha256()
-    count = 0
-
-    def walk(directory, prefix=""):
-        nonlocal count
-        # Match JavaScript's UTF-16 sort used by the host snapshot, including
-        # supplementary Unicode names (Python's default codepoint order differs).
-        for path in sorted(directory.iterdir(), key=lambda p: p.name.encode("utf-16-be", "surrogatepass")):
-            rel = prefix + "/" + path.name if prefix else path.name
-            if rel in (".git", ".pi", "node_modules") or rel.startswith(".trellis/.runtime"):
-                continue
-            count += 1
-            if count > 10000:
-                raise ValueError("Snapshot file limit reached")
-            info = path.lstat()
-            if path.is_symlink():
-                continue
-            if path.is_dir():
-                walk(path, rel)
-            elif path.is_file():
-                digest.update(rel.encode())
-                digest.update(str(info.st_size).encode())
-                if info.st_size < 4 * 1024 * 1024:
-                    digest.update(path.read_bytes())
-                else:
-                    # Node's mtimeMs is a floating point millisecond timestamp.
-                    value = info.st_mtime_ns / 1_000_000
-                    digest.update((str(int(value)) if value.is_integer() else str(value)).encode())
-    walk(Path(b["worktreePath"]))
-    return digest.hexdigest()
-
-
 def publish(b):
     atomic_json(binding_file(b["sourceRoot"], b["taskDir"]), b)
     atomic_json(marker_file(b["worktreePath"]), b)
@@ -141,7 +107,6 @@ def manage(action, cwd, task, confirm=False, path=None, branch=None, base=None, 
         problems = binding_problems(b, source)
         status = git(b["worktreePath"], ["status", "--short"]) if not problems else None
         execution = read_execution(b)
-        verification = "not verified"
         materials = {}
         if not problems:
             for selected_role in ROLES:
@@ -149,14 +114,7 @@ def manage(action, cwd, task, confirm=False, path=None, branch=None, base=None, 
                     materials[selected_role] = prepare(b, selected_role)
                 except (ValueError, OSError, UnicodeError) as error:
                     materials[selected_role] = dict(state="invalid", role=selected_role, issues=issues_for(error))
-        if execution and execution.get("role") == "trellis-check" and execution["state"] == "completed":
-            try:
-                check = materials.get("check", {})
-                current = check.get("state") == "valid" and execution.get("sourceFingerprint") == check["sourceFingerprint"] and execution.get("finalSnapshot") == snapshot(b)
-                verification = "check ended on current snapshot and source check fingerprint (inspect its report; not automatic acceptance)" if current else "check snapshot/source requirements stale or unavailable"
-            except (ValueError, OSError):
-                verification = "check snapshot unavailable"
-        return dict(binding=b, problems=problems, gitStatus=status, execution=execution, materials=materials, issues=[item for value in materials.values() for item in value.get("issues", [])], note=f"Preparation: {b['preparationState']}. Execution: {execution['state'] if execution else 'none'}. {verification}.")
+        return dict(binding=b, problems=problems, gitStatus=status, execution=execution, materials=materials, issues=[item for value in materials.values() for item in value.get("issues", [])], note=f"Preparation: {b['preparationState']}. Execution: {execution['state'] if execution else 'none'}.")
     if action in ("prepare", "remove", "recover"):
         if not b:
             raise ValueError("Task has no worktree binding; create or adopt first")

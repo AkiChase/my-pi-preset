@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import nativeTest from 'node:test';
 import { canonicalPath } from '../lib/config.ts';
 import { acquireBindingLock, readBinding, atomicRecord, bindingFile } from '../lib/bindings.ts';
-import { readExecution, writeExecution, worktreeSnapshot } from '../lib/executions.ts';
+import { readExecution, writeExecution } from '../lib/executions.ts';
 import { installWorktreeCli } from './worktree-fixture.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -167,16 +167,12 @@ test('explicit --cwd cannot hide the actual process cwd from removal',t=>{
  assert.ok(existsSync(b.worktreePath));assert.equal(readBinding(f.root,f.task).bindingId,b.bindingId);
 });
 
-test('Python status compares host snapshot and current source check fingerprint, ignoring other role changes',async t=>{
+test('Python status tolerates legacy snapshot fields and reports no check freshness verdict',async t=>{
  const f=fixture(t),b=f.ok('create',['--confirm']).binding;
- for(const name of ['\uE000.md','🙂.md'])writeFileSync(join(b.worktreePath,name),'snapshot content');
  f.ok('prepare',['--confirm']);const prepared=await queryWorktree(f.root,f.task,true,'check');
- writeExecution(b,{bindingId:b.bindingId,requestId:'unicode',role:'trellis-check',state:'completed',ownerPid:process.pid,ownerToken:'token',createdAt:new Date().toISOString(),sourceFingerprint:prepared.materials.sourceFingerprint,finalSnapshot:worktreeSnapshot(b)});
- assert.match(f.ok('status').note,/check ended on current snapshot/);
- f.put(f.task+'/implement.jsonl','broken unrelated role');assert.match(f.ok('status').note,/check ended on current snapshot/);
- f.put(f.task+'/prd.md','source revised');assert.match(f.ok('status').note,/stale/);
- f.put(f.task+'/prd.md','需求');assert.match(f.ok('status').note,/check ended on current snapshot/);
- writeFileSync(join(b.worktreePath,'🙂.md'),'changed');assert.match(f.ok('status').note,/stale/);
+ writeExecution(b,{bindingId:b.bindingId,requestId:'legacy',role:'trellis-check',state:'completed',ownerPid:process.pid,ownerToken:'token',createdAt:new Date().toISOString(),sourceFingerprint:prepared.materials.sourceFingerprint,targetFingerprint:'0'.repeat(64),finalSnapshot:'f'.repeat(64)});
+ const note=f.ok('status').note;assert.match(note,/Execution: completed\.$/);assert.doesNotMatch(note,/snapshot|stale|current/);
+ writeFileSync(join(b.worktreePath,'changed.md'),'changed');assert.equal(f.ok('status').note,note);
 });
 
 test('host atomic record writes reject a final symlink instead of silently replacing user state',t=>{
