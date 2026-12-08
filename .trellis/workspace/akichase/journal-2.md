@@ -910,3 +910,34 @@ Derived task children solely from child parent links; refused parent archive wit
 ### Status
 
 [OK] **Completed**
+
+
+## Session 86: 删除 worktree 快照校验
+<!-- trellis-session: v=2 fp=4d50cdc47a7bd439 -->
+
+**Date**: 2026-12-09
+**Task**: 删除 worktree 快照校验
+**Branch**: `main`
+
+### Summary
+
+删除托管派发时的 worktree 快照比较与 finalSnapshot 状态校验，消除 10000 条目上限，并刷新部署 runtime
+
+### Main Changes
+
+- 移除 worktreeSnapshot/snapshot 遍历、targetFingerprint/finalSnapshot 字段与 status 的 check 新鲜度判断；改写对应测试为不因 worktree 体积或渲染期改动而阻塞派发的回归用例
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3a72598` | refactor(trellis): drop worktree snapshot checks |
+| `29ac3f0` | chore(trellis): refresh deployed runtime |
+
+### Testing
+
+- [OK] pnpm check（2199 通过）、Trellis node 测试 494 通过、Python 单测 47 通过；负向验证旧代码仍报 Snapshot file limit reached
+
+### Status
+
+[OK] **Completed**

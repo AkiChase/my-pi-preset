@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 85
-- **Last Active**: 2026-12-08
+- **Total Sessions**: 86
+- **Last Active**: 2026-12-09
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~912 | Active |
+| `journal-2.md` | ~943 | Active |
 | `journal-1.md` | ~1975 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 86 | 2026-12-09 | 删除 worktree 快照校验 | `3a72598`, `29ac3f0` | `main` |
 | 85 | 2026-12-08 | Branch-safe task metadata | `0039333` | `main` |
 | 84 | 2026-12-07 | Cache Panel interaction: click/double-click, detail navigation, chart window stabilization | `065ed04`, `6958fb4` | `main` |
 | 83 | 2026-12-04 | bash 与 wait 的前台等待上限 | `f5b17ba` | `main` |
