@@ -25,6 +25,14 @@ for(const kind of ['missing','broken','old','incomplete','bytes'])test(`strict $
 
 test('config shared subset reports fallback/duplicate/unsupported without revealing hooks or secrets; env identity retains local diagnostic',async t=>{const f=fixture(t);f.put('.trellis/config.yaml','unknown: benign\ncontext_injection:\n  max_file_bytes: -1\n  max_total_bytes: +1\n  max_total_bytes: 12\nhooks:\n  after_start: secret-command\n  after_archive:\n    - echo private-hook\nunsupported: [private-secret]\nsession_auto_commit: invalid-secret\n');const r=await f.run();assert.equal(item(r,'runtime-probe').status,'pass');assert.equal(item(r,'effective-config').status,'issue');const report=formatDiagnostics(r);assert.match(report,/duplicate key/);assert.match(report,/ignored; default used/);assert.doesNotMatch(report,/secret-command|private-hook|private-secret|invalid-secret/);assert.ok(!existsSync(join(f.root,'private-hook')));});
 
+test('leftover removed configuration keys are benign and produce no diagnostic issue',async t=>{const f=fixture(t);f.put('.trellis/config.yaml',`context_injection:
+  max_file_bytes: invalid
+codex:
+  dispatch_mode: invalid
+prompt_injection:
+  skip_keyword: custom
+`);const r=await f.run();assert.equal(item(r,'runtime-probe').status,'pass');assert.equal(item(r,'effective-config').status,'pass');assert.equal(item(r,'ts-context-limits'),undefined);assert.doesNotMatch(formatDiagnostics(r),/context_injection|dispatch_mode|prompt_injection|context limits/);});
+
 test('fixed bootstrap rejects missing reserved namespace; actual __init__ captured, no disk/pyc fallback',async t=>{const f=fixture(t),req=request(f);delete req.sources['common.task_records'];f.put('.trellis/scripts/common/task_records.py',"open('missing-fallback','w').write('bad')\n");const r=await invoke(f,req);assert.notEqual(r.state,'complete');assert.match(r.stderr.toString(),/Missing reserved captured module/);assert.ok(!existsSync(join(f.root,'missing-fallback')));assert.ok(req.sources.common.data);});
 
 test('tamper before capture rejects, after capture only hash-verified captured bytes execute',async t=>{const f=fixture(t),req=request(f);f.put('.trellis/scripts/common/paths.py',"open('capture-marker','w').write('bad')\n");assert.throws(()=>request(f),/missing or modified/);const v=diagnosticJSON(await invoke(f,req));assert.ok(v.payload.configuration);assert.ok(!existsSync(join(f.root,'capture-marker')));req.sources['common.paths'].data=Buffer.from("open('bad-table','w').write('bad')").toString('base64');const bad=await invoke(f,req);assert.notEqual(bad.state,'complete');assert.ok(!existsSync(join(f.root,'bad-table')));});

@@ -18,12 +18,7 @@ import diagnostics
 
 class DiagnosticsTests(unittest.TestCase):
     def test_snapshot_getters_match_actual_default_getters_without_reopen(self):
-        text = '''context_injection:
-  max_file_bytes: 0
-  max_artifact_bytes: '+1'
-  max_total_bytes: -1
-max_journal_lines: -9
-session_auto_commit: yes
+        text = '''max_journal_lines: -9
 packages:
   good:
     path: src
@@ -42,8 +37,7 @@ session:
             (root / '.trellis/config.yaml').write_text(text)
             snapshot = parse_simple_yaml(text)
             for getter in (config.get_max_journal_lines, config.get_session_auto_commit,
-                           config.get_context_injection_limits, config.get_packages,
-                           config.get_default_package, config.get_spec_scope):
+                           config.get_packages, config.get_default_package, config.get_spec_scope):
                 with contextlib.redirect_stderr(io.StringIO()):
                     ordinary = getter(root)
                     with patch.object(Path, 'read_text', side_effect=AssertionError('snapshot must not reopen')):
@@ -71,6 +65,7 @@ session:
         with patch.object(Path, 'open', side_effect=AssertionError('no file opens')), patch.object(Path, 'read_text', side_effect=AssertionError('no reopen')), patch('subprocess.run', side_effect=AssertionError('no subprocess')), patch('tempfile.TemporaryFile', side_effect=AssertionError('no tempfile')):
             value = diagnostics.collect(snapshots, None)
         self.assertNotIn('current', value)
+        self.assertNotIn('limits', value['configuration'])
         self.assertEqual(1, value['configuration']['hooks']['after_start'])
         self.assertNotIn('SECRET', json.dumps(value))
         self.assertGreater(value['workflow']['phaseBytes'], 0)

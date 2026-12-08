@@ -253,8 +253,8 @@ def cmd_start(args: argparse.Namespace) -> int:
     # Context-manifest gate (#573): a seeded-but-uncurated implement/check
     # manifest means every sub-agent dispatched for this task runs with zero
     # spec context, and nothing downstream surfaces that to the main session.
-    # An absent manifest is not gated — create seeds the files only on
-    # sub-agent-capable platforms, so absence means no sub-agent reads them.
+    # An absent manifest is not gated; task.py create seeds both files for
+    # every task, so absence means no curated entries were recorded.
     if not getattr(args, "allow_empty_context", False):
         empty_manifests = [
             name
@@ -621,11 +621,8 @@ def main() -> int:
             file=sys.stderr,
         )
         print(
-            "implement.jsonl / check.jsonl are now seeded on `task.py create` for",
-            file=sys.stderr,
-        )
-        print(
-            "sub-agent-capable platforms and curated by the AI during planning when needed.",
+            "implement.jsonl / check.jsonl are now seeded on `task.py create` for "
+            "every task and curated by the AI during planning when needed.",
             file=sys.stderr,
         )
         print("See .trellis/workflow.md planning artifact guidance or run:", file=sys.stderr)

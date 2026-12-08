@@ -28,7 +28,6 @@ import argparse
 import json
 from pathlib import Path
 
-from .config import get_context_injection_limits
 from .git import branch_exists_locally
 from .log import Colors, colored
 from .paths import DIR_ARCHIVE, DIR_TASKS, DIR_WORKFLOW, FILE_TASK_JSON, get_repo_root
@@ -131,10 +130,10 @@ def curated_entry_count(jsonl_file: Path) -> int | None:
     """Count curated entries in a jsonl context manifest.
 
     Returns None when the file does not exist — `task.py create` seeds the
-    manifests only on sub-agent-capable platforms, so an absent file means no
-    sub-agent will ever read it and callers should not gate on it. A curated
-    entry is a JSON object row carrying a truthy ``file`` (or legacy ``path``)
-    value: the same rows the sub-agent injection hook materializes.
+    manifests for every task, so an absent file means no context was recorded
+    and callers should not gate on it. A curated entry is a JSON object row
+    carrying a truthy ``file`` (or legacy ``path``) value, matching the rows
+    consumed by Trellis dispatch.
     """
     if not jsonl_file.is_file():
         return None
@@ -280,10 +279,9 @@ def _validate_jsonl(jsonl_file: Path, repo_root: Path, task_dir: Path | None = N
     a ``file`` field are skipped silently, matching what consumers do.
 
     Beyond hard errors (missing file/dir, invalid JSON), this also prints
-    non-blocking hygiene warnings (never counted in ``errors``, never change
-    the exit code): entries that look like code files rather than
-    spec/research docs, and entries whose file size exceeds the configured
-    sub-agent context injection cap (``context_injection.max_file_bytes``).
+    non-blocking code-file hygiene warnings (never counted in ``errors``,
+    never change the exit code): entries that look like code files rather than
+    spec/research docs.
     """
     file_name = jsonl_file.name
     errors = 0
@@ -298,8 +296,6 @@ def _validate_jsonl(jsonl_file: Path, repo_root: Path, task_dir: Path | None = N
             task_rel = task_dir.resolve().relative_to(repo_root.resolve()).as_posix()
         except ValueError:
             task_rel = ""
-
-    max_file_bytes = get_context_injection_limits(repo_root).get("max_file_bytes", 0)
 
     line_num = 0
     real_entries = 0
@@ -372,22 +368,6 @@ def _validate_jsonl(jsonl_file: Path, repo_root: Path, task_dir: Path | None = N
                 "agents read code themselves"
             )
             print(f"  {colored(warning_message, Colors.YELLOW)}")
-
-        if max_file_bytes:
-            # Advisory hygiene warning, so it must never be what fails
-            # `validate`. `stat()` can still raise after the `is_file()` check
-            # above — a permission change, or the file removed in between.
-            try:
-                size: int | None = full_path.stat().st_size
-            except OSError:
-                size = None
-            if size is not None and size > max_file_bytes:
-                warning_message = (
-                    f"{file_name}:{line_num}: Warning: {file_path} is {size} bytes, "
-                    f"exceeds context_injection.max_file_bytes ({max_file_bytes}); "
-                    "injection will truncate it"
-                )
-                print(f"  {colored(warning_message, Colors.YELLOW)}")
 
     if errors == 0 and real_entries == 0:
         # Seed-only / empty manifest: sub-agents dispatched for this task

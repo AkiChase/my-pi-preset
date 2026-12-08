@@ -2,10 +2,6 @@
 session_commit_message: "chore: record journal"
 max_journal_lines: 2000
 session_auto_commit: false
-context_injection:
-  max_file_bytes: 32768
-  max_artifact_bytes: 65536
-  max_total_bytes: 131072
 # Protected branches: task and journal files are still written there, but
 # Trellis scripts never auto-commit them, task start does not record them as
 # the task branch, and task create warns.
