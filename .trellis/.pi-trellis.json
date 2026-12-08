@@ -196,7 +196,7 @@
     },
     ".trellis/config.yaml": {
       "origin": "preserved-project",
-      "sha256": "d35fcda4c77830297f684c7e02172d0f86470f74ccece0c56f8f83ee37bb730b",
+      "sha256": "c2218d4c6dd369cdd3340268d8625bed11daa5d7ac2c3797d3c7bf3f723b3d26",
       "source": {
         "kind": "project-snapshot",
         "revision": null
