@@ -124,7 +124,7 @@ export function countChildTasks(root: string, name: string): number {
 	const visit = (relative: string) => {
 		try {
 			const task = resolveTaskPath(root, relative);
-			if (!containsPath(store, realpathSync(task)) || !statSync(task).isDirectory()) return;
+			if (basename(task) === name || !containsPath(store, realpathSync(task)) || !statSync(task).isDirectory()) return;
 			const value: unknown = JSON.parse(readTextFile(regularTaskFile(task, "task.json"), 1024 * 1024, "task.json"));
 			if (value && typeof value === "object" && !Array.isArray(value) && (value as Record<string, unknown>).parent === name) count++;
 		} catch { /* Not a readable task record. */ }

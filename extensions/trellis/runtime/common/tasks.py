@@ -48,14 +48,19 @@ def _candidate_task_dirs(tasks_dir: Path) -> Iterator[Path]:
                 yield from _child_dirs(month)
 
 
-def build_child_index(tasks_dir: Path, repo_root: Path | None = None) -> dict[str, tuple[str, ...]]:
+def build_child_index(
+    tasks_dir: Path,
+    repo_root: Path | None = None,
+    limit: int | None = MAX_CHILDREN,
+) -> dict[str, tuple[str, ...]]:
     """Map each parent dir name to its children, derived from child ``parent`` links.
 
     The child's ``parent`` field is the only relationship source; a parent's
     stored ``children`` field is ignored. Active and archived children are
     both included so progress does not regress when a child is archived.
     Unreadable records are skipped quietly here; ``load_task`` reports
-    active ones.
+    active ones. ``limit`` bounds each projected list; pass ``None`` when a
+    decision (archive refusal) must see every child.
     """
     root = repo_root or tasks_dir.parent.parent
     links: dict[str, set[str]] = {}
@@ -68,7 +73,7 @@ def build_child_index(tasks_dir: Path, repo_root: Path | None = None) -> dict[st
         parent = task_projection(data)["parent"]
         if parent and parent != task_dir.name:
             links.setdefault(parent, set()).add(task_dir.name)
-    return {parent: tuple(sorted(names)[:MAX_CHILDREN]) for parent, names in links.items()}
+    return {parent: tuple(sorted(names)[:limit]) for parent, names in links.items()}
 
 
 def load_task(

@@ -185,6 +185,8 @@ test('parent links are child-only: create/add/remove never rewrite the parent an
  assert.match(f.ok('task.py',['list']).stdout,/\[1\/3 done\]/);
  assert.notEqual(f.run('task.py',['remove-subtask',parent,'.trellis/tasks/listed-only']).status,0);
  f.ok('task.py',['remove-subtask',parent,other]);assert.equal(JSON.parse(readFileSync(join(f.root,other,'task.json'))).parent,null);assert.deepEqual(parentBytes(),before);
+ const legacy=f.task('legacy-parent',{children:['listed-child']}),listedChild=f.task('listed-child',{parent:'legacy-parent'}),legacyBefore=readFileSync(join(f.root,legacy,'task.json'));
+ f.ok('task.py',['rename',listedChild,'renamed-child']);assert.deepEqual(readFileSync(join(f.root,legacy,'task.json')),legacyBefore);
 });
 
 test('parent archive is refused while any child is unarchived, then succeeds once children are archived',t=>{

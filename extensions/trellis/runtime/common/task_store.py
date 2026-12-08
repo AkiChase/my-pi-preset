@@ -689,7 +689,7 @@ def cmd_create(args: argparse.Namespace) -> int:
 
 # task.json fields that carry the task's own slug. The directory name carries
 # it too, prefixed with the creation date; everything else that names the task
-# (parent / children / subtasks in *other* tasks, jsonl paths) stores the full
+# (parent / subtasks in *other* tasks, jsonl paths) stores the full
 # directory name instead.
 RENAME_IDENTITY_FIELDS: tuple[str, ...] = ("id", "name")
 
@@ -820,9 +820,9 @@ def _plan_backrefs(
 ) -> tuple[list[tuple[Path, dict, list[str]]], list[Path]]:
     """Plan back-reference rewrites in the other active tasks.
 
-    Returns ``(changes, unreadable)``. ``subtasks`` is the legacy spelling of
-    ``children`` and is still carried in older task.json files, so both lists
-    are rewritten.
+    Returns ``(changes, unreadable)``. A child's ``parent`` is the only
+    relationship record; a parent's stored ``children`` is ignored and never
+    rewritten. The legacy ``subtasks`` list is still rewritten.
     """
     changes: list[tuple[Path, dict, list[str]]] = []
     unreadable: list[Path] = []
@@ -845,7 +845,7 @@ def _plan_backrefs(
         if data.get("parent") == old_name:
             data["parent"] = new_name
             labels.append("parent")
-        for list_field in ("children", "subtasks"):
+        for list_field in ("subtasks",):
             values = data.get(list_field)
             if not isinstance(values, list):
                 continue
@@ -1307,7 +1307,7 @@ def cmd_archive(args: argparse.Namespace) -> int:
     # it through their own `parent`, and archive never rewrites another task.
     from .tasks import build_child_index
     active_children = [
-        name for name in build_child_index(tasks_dir, repo_root).get(dir_name, ())
+        name for name in build_child_index(tasks_dir, repo_root, limit=None).get(dir_name, ())
         if (tasks_dir / name / FILE_TASK_JSON).is_file()
     ]
     if active_children:

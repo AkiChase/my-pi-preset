@@ -65,6 +65,13 @@ git diff --check
 
 然后 `trellis-check` 独立审查，修复后复跑受影响检查。
 
+### 独立审查记录
+
+- `trellis-check`（agent_trellis_check_0_044789c1，review base `6167b85`）：无高/中问题；R1–R3、AC1–AC9 满足，baseline 重算一致。其日志：全 Trellis 484/484 exit 0（修复前后）、Python 42 OK、`pnpm typecheck` exit 0、`git diff --check` exit 0；未跑 `pnpm check`。审查读取说明：design.md 后半段未经直接分页读取。
+- 审查自修（低）：`countChildTasks` 计入 `parent` 指向自身的任务，与 Python 不一致；改为跳过自身并加断言（`reader.ts`、`task-browser-reader.test.mjs`）。
+- 主会话处理审查遗留两项低风险：`rename` 的 `_plan_backrefs` 不再改写其他任务的旧 `children`（仅保留 legacy `subtasks`），新增“改名子任务不改旧父任务字节”回归；父任务归档拒绝改用不截断的 `build_child_index(..., limit=None)`，避免超过 512 子任务时漏判。runtime baseline（task_store、tasks）同步。
+- 复跑：全 Trellis 484/484 exit 0、Python 42 OK、`pnpm typecheck` exit 0、`git diff --check` exit 0，无 `__pycache__`。修复提交 `fix(trellis): keep legacy children untouched on rename`。
+
 ## 风险点
 
 - `tasks.py` 派生需扫描 archive：保持有界读取与失败容忍（单个坏 task.json 只警告）。

@@ -247,6 +247,8 @@ test("stored children are ignored; children derive from child parent links only"
   assert.equal(countChildTasks(f.root, "listed-only"), 0);
   f.put(".trellis/tasks/broken/task.json", "{bad");
   assert.equal(countChildTasks(f.root, "parent"), 3);
+  f.record("self", { status: "planning", parent: "self" });
+  assert.equal(countChildTasks(f.root, "self"), 0);
 });
 
 test("pinning never invents a selection for a missing current task or an empty list", t => {
