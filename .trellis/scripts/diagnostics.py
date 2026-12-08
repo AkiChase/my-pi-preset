@@ -37,7 +37,6 @@ def collect(snapshots: dict, env_developer: str | None) -> dict:
             cfg = parse_simple_yaml(cfg_text or '', issues=parser_issues)
         except Exception:
             cfg, cfg_error = {}, 'YAML subset parse failed; defaults used'
-        limits = consumer.get_context_injection_limits(snapshot=cfg)
         journal = consumer.get_max_journal_lines(snapshot=cfg)
         auto_commit = consumer.get_session_auto_commit(snapshot=cfg)
         packages = consumer.get_packages(snapshot=cfg)
@@ -45,16 +44,6 @@ def collect(snapshots: dict, env_developer: str | None) -> dict:
         spec_scope = consumer.get_spec_scope(snapshot=cfg)
         hooks = {event: len(consumer.get_hooks(event, snapshot=cfg)) for event in ('after_create', 'after_start', 'after_deactivate', 'after_archive')}
     ignored = []
-    section = cfg.get('context_injection')
-    defaults = {'max_file_bytes': 32768, 'max_artifact_bytes': 65536, 'max_total_bytes': 131072}
-    if section is not None and not isinstance(section, dict):
-        ignored.append('context_injection: expected mapping; defaults used')
-    elif isinstance(section, dict):
-        for field in defaults:
-            if field not in section: continue
-            try: valid = int(section[field]) >= 0
-            except (ValueError, TypeError): valid = False
-            if not valid: ignored.append('context_injection.' + field + ': ignored; default used')
     raw_bool = cfg.get('session_auto_commit', True)
     if not isinstance(raw_bool, bool) and str(raw_bool).strip().lower() not in consumer.TRUE_CONFIG_VALUES + consumer.FALSE_CONFIG_VALUES:
         ignored.append('session_auto_commit: ignored; default used')
@@ -79,7 +68,7 @@ def collect(snapshots: dict, env_developer: str | None) -> dict:
     phase = filter_platform(phase_index_from_text(workflow_text or ''), 'pi')
     workspace_text, workspace_error = text('workspace')
     return {
-        'configuration': {'readError': cfg_error, 'parserIssues': parser_issues[:64], 'ignored': ignored[:64], 'limits': limits,
+        'configuration': {'readError': cfg_error, 'parserIssues': parser_issues[:64], 'ignored': ignored[:64],
                           'journalLines': journal, 'autoCommit': auto_commit, 'packageCount': len(packages or {}),
                           'specScopeKind': 'list' if isinstance(spec_scope, list) else 'string' if isinstance(spec_scope, str) else 'default', 'hooks': hooks},
         'identity': {'developer': developer, 'source': 'environment' if env_developer else 'local' if developer else 'unresolved',

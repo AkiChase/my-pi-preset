@@ -24,9 +24,9 @@
 
 ## 阶段三：本仓库部署
 
-- [ ] node 调用 `resourcePlan`/`applyResourcePlan` 部署；核对报告行与备份
-- [ ] 手工清理本仓库 `.trellis/config.yaml` 上游遗留说明
-- [ ] 验证：`python3 ./.trellis/scripts/task.py validate <task>`、Check project（`collectDiagnostics`）无区块/配置问题
+- [x] node 调用 `resourcePlan`/`applyResourcePlan` 部署；核对报告行与备份
+- [x] 手工清理本仓库 `.trellis/config.yaml` 上游遗留说明
+- [ ] （待安装 preset 更新并 /reload 后补做）验证：`python3 ./.trellis/scripts/task.py validate <task>`、Check project（`collectDiagnostics`）无区块/配置问题
 - [ ] 提交：`chore(trellis): refresh deployed runtime and config`
 
 ## 执行记录
@@ -49,3 +49,11 @@
   - `node --test extensions/trellis/__tests__/*.test.mjs extensions/shared/scroll-panel/__tests__/*.test.ts` → exit 0，503 通过
   - `python3 -B -m unittest discover -s extensions/trellis/__tests__/python -p 'test_*.py'` → exit 0，47 通过
   - `git diff --check` → exit 0；`node node_modules/typescript/bin/tsc -p tsconfig.json` → exit 0
+
+### 阶段三
+
+- 主会话手工删除本仓库 `.trellis/config.yaml` 中上游 `Codex (dispatch behavior)` 与 `Sub-agent context injection limits` 两节（之后 grep `codex|context_injection` 为 0）。
+- 首次部署：`resourcePlan(root,'update')` 预览 6 个运行时 Safe update + config "Missing block — backup and restore"，无冲突；`applyResourcePlan` 备份 `.trellis/.runtime/resource-backups/b48e6181-…`；第二次计划 0 变更，config 为 "Current block"。
+- 发现老 config 追加区块时与上方内容之间没有空行（`appendBlock` 只补换行符）。经用户同意单独修正：`root-blocks.ts` 对 config 追加时保证区块前恰好一个空行（保留 CRLF），新增测试；提交 `36bc6b6 fix(trellis): separate appended config block with a blank line`。验证（隔离 `PI_CODING_AGENT_DIR`）：focused `root-block-update.test.mjs` 19/19；`node --test extensions/trellis/__tests__/*.test.mjs extensions/shared/scroll-panel/__tests__/*.test.ts` exit 0，504 通过；Python 47 通过；`tsc -p tsconfig.json` exit 0；`git diff --check` exit 0。
+- 从首次备份恢复清理后的 config 并重新部署：仅 config 一项变更，备份 `68e54011-…`；第二次计划 0 变更、无冲突；manifest 中 config 为 `preserved-project`，快照 sha256 与磁盘一致；区块前有空行。
+- 限制（NOT_RUN）：当前 Pi 会话加载的安装版 preset（`~/.pi/agent/git/github.com/AkiChase/my-pi-preset`，a142293）不认新 `releaseId`，`task.py validate` 被拦截（"Unsupported project runtime release"）。需用户 push、更新安装版 preset 并 /reload 后补跑 `task.py validate` 与 Check project。

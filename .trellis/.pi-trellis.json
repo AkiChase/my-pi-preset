@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "runtimeReleaseId": "pi-trellis-runtime-v1-a4ca4679f17ea013edb2ea3de3c6a858617c1e2c41c578dcf919a1017021d9a9",
+  "runtimeReleaseId": "pi-trellis-runtime-v1-ad3d785715a8d3b2c7cca8621cddde0c3e6eb1a261b8bab41d41fcd573d104a8",
   "files": {
     ".trellis/scripts/add_session.py": {
       "sha256": "4f5c78d334084f3f5fd331c2f28a8359037ace4a94562c32f19dfd8033f5be3e",
@@ -18,7 +18,7 @@
       "source": "runtime/common/active_task.py"
     },
     ".trellis/scripts/common/config.py": {
-      "sha256": "884c8035700c2e552dee4d947eced0468deafda37d03c74643fe675822262f38",
+      "sha256": "060c484f9f486bfa0e1d82b39a070f5a0f59c6a3129b46ee12fe698a40245475",
       "kind": "runtime",
       "source": "runtime/common/config.py"
     },
@@ -68,12 +68,12 @@
       "source": "runtime/common/session_context.py"
     },
     ".trellis/scripts/common/task_context.py": {
-      "sha256": "d7d2c096cd8a909d5f0c6b7c2c5a76e9bcf3b3f26afa5834ab1c0befa737e9bc",
+      "sha256": "d23741cceef3d42e19ae2d3e1596f13c7245ba171fd18b6ba445443c46b09899",
       "kind": "runtime",
       "source": "runtime/common/task_context.py"
     },
     ".trellis/scripts/common/task_store.py": {
-      "sha256": "a1ed49fe4261a3d73bcfecff81b5644381cc736da1ad6738cc7175460fd57d3a",
+      "sha256": "017f4a569d4d390e92a6a04d58c6fadeb1dcf213fb924f9d83071e90930a808c",
       "kind": "runtime",
       "source": "runtime/common/task_store.py"
     },
@@ -98,7 +98,7 @@
       "source": "runtime/common/types.py"
     },
     ".trellis/scripts/common/workflow_phase.py": {
-      "sha256": "c658994be566a401eb9fe8f483fda447c9e2dd89e8bdff8f88009df2ad0bc54f",
+      "sha256": "95bb98ccd4a5c3f4d748ac787d8b4fdc39400fa35c9dc7f0428077c5dd09106a",
       "kind": "runtime",
       "source": "runtime/common/workflow_phase.py"
     },
@@ -118,7 +118,7 @@
       "source": "runtime/init_developer.py"
     },
     ".trellis/scripts/task.py": {
-      "sha256": "5750b798b3bd231ff5ddb1e562da8dc77cd95371b2b5aefa0c2b6bfea267bdec",
+      "sha256": "9246113afa939caa2a58efd6c5439ee20989f0822351bcdac8711cb4b13dd336",
       "kind": "runtime",
       "source": "runtime/task.py"
     },
@@ -183,7 +183,7 @@
       "source": "runtime/pi_trellis_worktree/diagnostics.py"
     },
     ".trellis/scripts/diagnostics.py": {
-      "sha256": "f32878e70450633ff2657228890b02701b89760845b884740f46f55b0d6139bd",
+      "sha256": "49e57b2ba3c43650e769e9134023793fabe46a20ee4a28fbc667dd0390a1aba1",
       "kind": "runtime",
       "source": "runtime/diagnostics.py"
     }
@@ -196,10 +196,10 @@
     },
     ".trellis/config.yaml": {
       "origin": "preserved-project",
-      "sha256": "a966e6d374e9e6ff283cf761ccd99631323ee1754856cef51ad154ca0afb9dfa",
+      "sha256": "d35fcda4c77830297f684c7e02172d0f86470f74ccece0c56f8f83ee37bb730b",
       "source": {
         "kind": "project-snapshot",
-        "revision": "7d49ec4f72946577fd8e9b015902ccda8def5699"
+        "revision": null
       }
     },
     ".trellis/.gitignore": {
