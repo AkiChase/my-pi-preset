@@ -268,7 +268,7 @@ def read_execution(b):
     if r is not None and (not isinstance(r, dict) or r.get("bindingId") != b["bindingId"] or not isinstance(r.get("requestId"), str) or r.get("state") not in ("starting", "running", "completed", "failed", "stopped", "unknown") or type(r.get("ownerPid")) is not int or abs(r["ownerPid"]) > 9007199254740991):
         raise ValueError("Invalid execution record")
     if r is not None:
-        for key in ('materialRevision', 'sourceFingerprint', 'targetFingerprint'):
+        for key in ('materialRevision', 'sourceFingerprint'):
             if key in r and (not isinstance(r[key], str) or not re.fullmatch(r'[A-Za-z0-9-]{1,80}' if key == 'materialRevision' else r'[a-f0-9]{64}', r[key])):
                 raise ValueError('Invalid execution material facts')
     return r
