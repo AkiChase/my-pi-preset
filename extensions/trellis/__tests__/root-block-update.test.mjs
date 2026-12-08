@@ -176,6 +176,16 @@ test('the preview signature covers the backup flag', t => {
  assert.equal(existsSync(backupsOf(root)), false);
 });
 
+test('appended config block is separated from existing content by exactly one blank line', t => {
+ for (const [tail, expected] of [['a: 1\n', 'a: 1\n\n'], ['a: 1\n\n', 'a: 1\n\n'], ['a: 1', 'a: 1\n\n']]) {
+  const root = fixture(t), file = join(root, '.trellis/config.yaml');
+  put(root, '.trellis/config.yaml', `# custom\n${tail}`);
+  applyResourcePlan(resourcePlan(root, 'update'));
+  assert.equal(readFileSync(file, 'utf8'), `# custom\n${expected}${configBlock}\n`);
+  assert.equal(resourcePlan(root, 'update').changes.length, 0);
+ }
+});
+
 test('legacy modified config without block is appended after a byte-exact backup', t => {
  const root = fixture(t), file = join(root, '.trellis/config.yaml');
  const original = Buffer.from('# custom\r\nsession_auto_commit: true\r\n\r\n# keep this comment');
@@ -188,7 +198,7 @@ test('legacy modified config without block is appended after a byte-exact backup
  assert.equal(plan.manifest.templates['.trellis/config.yaml'].sha256, digest(plan.changes.find(c => c.path === '.trellis/config.yaml').data));
  const backup = applyResourcePlan(plan);
  assert.deepEqual(readFileSync(join(root, backup, '.trellis/config.yaml')), original);
- assert.equal(readFileSync(file, 'utf8'), `${original}\n${configBlock}\n`);
+ assert.equal(readFileSync(file, 'utf8'), `${original}\r\n\r\n${configBlock}\n`);
  const after = manifestOf(root);
  assert.equal(after.templates['.trellis/config.yaml'].sha256, digest(readFileSync(file)));
  const next = resourcePlan(root, 'update');
