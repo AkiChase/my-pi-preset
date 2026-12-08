@@ -80,6 +80,7 @@ from common.tasks import load_task
 from common.types import TaskInfo
 from common.config import (
     get_packages,
+    current_protected_branch,
     get_session_auto_commit,
     get_session_commit_message,
     get_max_journal_lines,
@@ -1094,6 +1095,15 @@ def _auto_commit_workspace(repo_root: Path) -> str:
     if not get_session_auto_commit(repo_root):
         print(
             "[OK] session_auto_commit: false — skipping git stage/commit.",
+            file=sys.stderr,
+        )
+        return COMMIT_SKIPPED
+
+    protected = current_protected_branch(repo_root)
+    if protected:
+        print(
+            f"[OK] protected branch '{protected}' — skipping git stage/commit; "
+            "journal/index written.",
             file=sys.stderr,
         )
         return COMMIT_SKIPPED

@@ -58,6 +58,12 @@ def collect(snapshots: dict, env_developer: str | None) -> dict:
     raw_bool = cfg.get('session_auto_commit', True)
     if not isinstance(raw_bool, bool) and str(raw_bool).strip().lower() not in consumer.TRUE_CONFIG_VALUES + consumer.FALSE_CONFIG_VALUES:
         ignored.append('session_auto_commit: ignored; default used')
+    raw_protect = cfg.get('protect_default_branch', False)
+    if not isinstance(raw_protect, bool) and str(raw_protect).strip().lower() not in consumer.TRUE_CONFIG_VALUES + consumer.FALSE_CONFIG_VALUES:
+        ignored.append('protect_default_branch: ignored; default used')
+    raw_protected = cfg.get('protected_branches')
+    if raw_protected not in (None, '', []) and (not isinstance(raw_protected, list) or not all(isinstance(item, str) and item.strip() for item in raw_protected)):
+        ignored.append('protected_branches: expected list of branch names or patterns; ignored')
     hook_cfg = cfg.get('hooks')
     if hook_cfg is not None and not isinstance(hook_cfg, dict): ignored.append('hooks: expected mapping; ignored')
     elif isinstance(hook_cfg, dict):

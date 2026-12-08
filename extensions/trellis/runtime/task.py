@@ -121,8 +121,18 @@ def _record_start_state(
     # `start` (re-starting a task after a checkout is a normal thing to do).
     base_branch_conflict: str | None = None
     if not data.get("branch"):
+        from common.config import current_protected_branch
         branch = current_branch_name(repo_root)
-        if branch:
+        if branch and current_protected_branch(repo_root) == branch:
+            print(
+                colored(
+                    f"Warning: '{branch}' is a protected branch; task branch not recorded. "
+                    "Switch to a feature branch and run task.py set-branch.",
+                    Colors.YELLOW,
+                ),
+                file=sys.stderr,
+            )
+        elif branch:
             data["branch"] = branch
             applied.append(f"✓ Branch recorded: {branch}{label}")
             if branch == data.get("base_branch"):

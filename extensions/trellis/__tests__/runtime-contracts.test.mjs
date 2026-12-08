@@ -342,6 +342,25 @@ test('task directories carry an assignee suffix and slug lookups resolve the cur
  create('--slug','a-dup');create('--slug','b-dup');const both=f.run('task.py',['active','dup']);assert.notEqual(both.status,0);assert.match(both.stderr,/ambiguous/);
 });
 
+test('protected branches warn on create, skip branch recording and skip archive/journal commits only when configured',t=>{
+ const f=fixture(t);f.ok('init_developer.py',['Dev']);f.git('add','.');f.git('commit','-qm','baseline');const main=f.git('rev-parse','--abbrev-ref','HEAD');
+ const create=slug=>f.run('task.py',['create','Title','--description','d','--no-start','--slug',slug]);
+ const unconfigured=create('plain');assert.equal(unconfigured.status,0);assert.doesNotMatch(unconfigured.stderr,/protected/);
+ const plain=unconfigured.stdout.trim().split('\n').at(-1);assert.doesNotMatch(f.ok('task.py',['start',plain,'--allow-empty-context']).stderr,/protected/);assert.equal(JSON.parse(readFileSync(join(f.root,plain,'task.json'))).branch,main);
+ f.put('.trellis/config.yaml','protect_default_branch: true\n');
+ const head=f.git('rev-parse','HEAD');f.git('update-ref','refs/remotes/origin/'+main,head);f.git('symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/'+main);
+ const warned=create('guarded');assert.equal(warned.status,0);assert.match(warned.stderr,new RegExp(`current branch '${main}' is protected`));const guarded=warned.stdout.trim().split('\n').at(-1);
+ const started=f.ok('task.py',['start',guarded,'--allow-empty-context']);assert.match(started.stderr,/protected branch; task branch not recorded/);assert.equal(JSON.parse(readFileSync(join(f.root,guarded,'task.json'))).branch,null);
+ f.git('add','.');f.git('commit','-qm','tasks');const before=f.git('rev-parse','HEAD');
+ const archived=f.ok('task.py',['archive',guarded,'--skip-branch-validation']);assert.match(archived.stderr,/protected branch .* skipping git stage\/commit/);assert.equal(f.git('rev-parse','HEAD'),before);assert.ok(f.git('status','--porcelain').includes('archive/'));
+ f.pointer('own',plain);const journal=f.ok('add_session.py',['--title','Protected journal']);assert.match(journal.stderr,/protected branch .* skipping git stage\/commit/);assert.equal(f.git('rev-parse','HEAD'),before);
+ f.git('add','-A');f.git('commit','-qm','manual');f.git('checkout','-q','-b','feature/x');assert.doesNotMatch(create('feature').stderr,/protected/);
+ f.put('.trellis/config.yaml','protected_branches:\n  - feature/*\n');assert.match(create('glob').stderr,/'feature\/x' is protected/);
+ f.put('.trellis/config.yaml','protected_branches: feature/x\nprotect_default_branch: maybe\n');const invalid=create('invalid');assert.equal(invalid.status,0);assert.match(invalid.stderr,/ignoring `protected_branches`/);assert.match(invalid.stderr,/invalid protect_default_branch/);assert.doesNotMatch(invalid.stderr,/is protected/);
+ f.git('symbolic-ref','--delete','refs/remotes/origin/HEAD');f.git('checkout','-q',main);f.put('.trellis/config.yaml','protect_default_branch: true\n');const unknown=create('unknown');assert.match(unknown.stderr,/default branch is unknown locally/);assert.doesNotMatch(unknown.stderr,/is protected;/);
+ f.git('checkout','-q','--detach');f.put('.trellis/config.yaml','protected_branches:\n  - "*"\n');assert.doesNotMatch(create('detached').stderr,/is protected/);
+});
+
 test('actual create/start/current/deactivate lifecycle and malformed hooks remain observable without global trellis',t=>{
  const f=fixture(t);f.ok('init_developer.py',['Dev']);f.put('.pi/settings.json','{}');f.put('.trellis/config.yaml','hooks:\n  after_start:\n    - printf "%s\\n" "$TASK_JSON_PATH" >> hook-paths\n  after_deactivate: invalid scalar\n');
  const created=f.ok('task.py',['create','Lifecycle','--description','Actual CLI lifecycle','--slug','lifecycle','--no-start']);const path=created.stdout.trim().split('\n').at(-1);

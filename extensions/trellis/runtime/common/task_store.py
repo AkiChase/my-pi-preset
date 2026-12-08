@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import (
+    current_protected_branch,
     get_codex_dispatch_mode,
     get_packages,
     get_session_auto_commit,
@@ -581,6 +582,18 @@ def cmd_create(args: argparse.Namespace) -> int:
             return 1
 
         print(colored(f"Linked as child of: {parent_dir.name}", Colors.GREEN), file=sys.stderr)
+
+    protected = current_protected_branch(repo_root)
+    if protected:
+        print(
+            colored(
+                f"Warning: current branch '{protected}' is protected; Trellis will not "
+                "auto-commit task files here. Create a feature branch "
+                "(git switch -c <branch>) or use worktree create before working on this task.",
+                Colors.YELLOW,
+            ),
+            file=sys.stderr,
+        )
 
     # Auto-activate the new task so the per-turn breadcrumb fires planning
     # state. Best-effort: gracefully degrade if no session identity (CLI run
@@ -1416,6 +1429,15 @@ def _auto_commit_archive(
     if not get_session_auto_commit(repo_root):
         print(
             "[OK] session_auto_commit: false — skipping git stage/commit.",
+            file=sys.stderr,
+        )
+        return True
+
+    protected = current_protected_branch(repo_root)
+    if protected:
+        print(
+            f"[OK] protected branch '{protected}' — skipping git stage/commit; "
+            "archive files are written.",
             file=sys.stderr,
         )
         return True

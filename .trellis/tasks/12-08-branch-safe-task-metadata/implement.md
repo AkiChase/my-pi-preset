@@ -41,14 +41,18 @@
 
 ## 阶段 3：保护分支（R3）+ 文档/spec
 
-- [ ] config 读取（开关 + 列表，本地 origin/HEAD 不联网）与诊断；create/start/archive/add_session 接入；模板注释示例与 template baseline。
-- [ ] 回归 AC6/AC7（未配置不变、命中、glob、非法配置、detached HEAD）。
-- [ ] `docs/extensions/trellis/tasks.md`（中文）：目录名、父子关系、父任务归档前置条件、`protect_default_branch` / `protected_branches`；`.trellis/spec/development/index.md` Built-in Trellis 段补充契约（英文）。
-- [ ] 更新 baseline；提交 `feat(trellis): skip task commits on protected branches`。
+- [x] config 读取（开关 + 列表，本地 origin/HEAD 不联网）与诊断；create/start/archive/add_session 接入；模板注释示例与 template baseline。
+- [x] 回归 AC6/AC7（未配置不变、命中、glob、非法配置、detached HEAD）。
+- [x] `docs/extensions/trellis/tasks.md`（中文）：目录名、父子关系、父任务归档前置条件、`protect_default_branch` / `protected_branches`；`.trellis/spec/development/index.md` Built-in Trellis 段补充契约（英文）。
+- [x] 更新 baseline；提交 `feat(trellis): skip task commits on protected branches`。
 
-```sh
-node --test extensions/trellis/__tests__/{runtime-contracts,diagnostic-runtime,init-diagnostics,apply-template,resource-update}.test.mjs
-```
+### 阶段 3 记录
+
+- 实施：`config.get_protect_default_branch`（`coerce_config_bool`，默认 false）、`get_protected_branches`（列表校验，非法警告忽略）、`current_protected_branch`（未配置不调用 git；detached 不命中；开关开启但无本地 origin/HEAD 时打印 NOTE 不保护）；`git.local_default_branch` 只读 `symbolic-ref refs/remotes/origin/HEAD`。接入 create 警告、start 跳过记录 branch、`_auto_commit_archive` 与 `_auto_commit_workspace` 跳过提交并按成功返回；diagnostics 在 ignored 中报告非法值（不回显值）。模板 `config.yaml` 加注释示例，template baseline 同步。
+- 文档：`docs/extensions/trellis/tasks.md` 补充目录名、按名查找、父任务归档前置条件、子任务关系存储、多人分支开发与分支保护配置；spec `development/index.md` Built-in Trellis 段补充三项契约。
+- 测试：runtime-contracts 新增保护分支端到端用例（未配置不变、默认分支命中、archive/journal 不产生提交且文件写入、glob、非法配置、无 origin/HEAD、detached）；diagnostic-runtime 新增非法保护配置报告用例。
+- 过程问题：我在 runtime 目录用未加 `-B` 的 `python3 -c` 探测 YAML 解析，生成了 `runtime/common/__pycache__`，被 fixture 复制导致全 Trellis 首轮 482/484（bytecode 与资源闭包两项）；删除该自建目录后复跑 484/484 exit 0。
+- 最终：全 Trellis 484/484 exit 0、Python 42 OK、`pnpm check` exit 0（2188/2188，含 typecheck；forced-exit 全量）、`git diff --check` exit 0；Node v24、现有 SDK、仓库外 `PI_CODING_AGENT_DIR` 隔离。
 
 ## 集成验证
 
