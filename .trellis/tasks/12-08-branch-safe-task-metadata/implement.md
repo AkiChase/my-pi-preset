@@ -29,14 +29,15 @@
 
 ## 阶段 2：目录名 assignee 后缀（R2）
 
-- [ ] `cmd_create` 最终目录名与 `id/name`；规范化、去重后缀、空结果警告；`find_task_by_name` 增加 `-<name>-<developer>` 后缀匹配。
-- [ ] 回归 AC5；检查依赖 `MM-DD-slug` 固定格式的既有测试/fixture 并按新契约更新（不放宽无关断言）。
-- [ ] 更新 baseline；提交 `feat(trellis): suffix task directories with assignee`。
+- [x] `cmd_create` 最终目录名与 `id/name`；规范化、去重后缀、空结果警告；`find_task_by_name` 增加 `-<name>-<developer>` 后缀匹配。
+- [x] 回归 AC5；检查依赖 `MM-DD-slug` 固定格式的既有测试/fixture 并按新契约更新（不放宽无关断言）。
+- [x] 更新 baseline；提交 `feat(trellis): suffix task directories with assignee`。
 
-```sh
-node --test extensions/trellis/__tests__/{runtime-contracts,task-context,initialization}.test.mjs
-python3 -B -m unittest discover -s extensions/trellis/__tests__/python -p 'test_*.py'
-```
+### 阶段 2 记录
+
+- 实施：`_with_assignee_suffix`（`_slugify` 规范化，已带后缀不重复，空结果警告不追加），在日期前缀防重之后、父任务解析与同名检测之前应用，`id/name` 随之含后缀。`find_task_by_name`：完整名 → `-<name>` → `-<name>-<developer>`，每步多匹配即报歧义并停止。brainstorm skill 源说明前后缀均自动添加（skill baseline sha256 同步，未改部署副本）。
+- 测试：新增后缀/查找用例（`--assignee` 含空格、已带后缀、标题派生 slug、中文 assignee 警告、同名拒绝、`start login-fix` 命中、`active dup` 歧义）；lifecycle 用例目录名断言改为 `-lifecycle-dev`。首轮全 Trellis 480/481（该断言，预期契约变化）及自写用例两处断言错误（歧义样例不成立、无效标题写法）修正后复跑。
+- 最终：全 Trellis 482/482 exit 0，Python 42 OK，`git diff --check` exit 0；runtime baseline（task_store、task_utils）已更新。
 
 ## 阶段 3：保护分支（R3）+ 文档/spec
 

@@ -328,10 +328,24 @@ test('recorded native provenance keeps its historical source record and derived 
  }
 });
 
+test('task directories carry an assignee suffix and slug lookups resolve the current developer task',t=>{
+ const f=fixture(t);f.ok('init_developer.py',['Dev']);
+ const create=(...args)=>f.ok('task.py',['create','Title','--description','d','--no-start',...args]).stdout.trim().split('\n').at(-1);
+ const mine=create('--slug','login-fix');assert.match(mine,/^\.trellis\/tasks\/\d{2}-\d{2}-login-fix-dev$/);
+ const record=JSON.parse(readFileSync(join(f.root,mine,'task.json')));assert.equal(record.id,'login-fix-dev');assert.equal(record.name,'login-fix-dev');assert.equal(record.assignee,'Dev');
+ assert.match(create('--slug','login-fix','--assignee','Xiao Hong'),/-login-fix-xiao-hong$/);
+ assert.match(create('--slug','already-dev'),/\d{2}-already-dev$/);
+ assert.match(f.ok('task.py',['create','Derived Thing','--description','d','--no-start']).stdout.trim().split('\n').at(-1),/\d{2}-derived-thing-dev$/);
+ const unicode=f.run('task.py',['create','Title','--description','d','--no-start','--slug','unicode','--assignee','小红']);assert.equal(unicode.status,0,unicode.stderr);assert.match(unicode.stdout.trim().split('\n').at(-1),/\d{2}-unicode$/);assert.match(unicode.stderr,/without an assignee suffix/);
+ assert.notEqual(f.run('task.py',['create','Title','--description','d','--no-start','--slug','login-fix']).status,0);
+ f.ok('task.py',['start','login-fix','--allow-empty-context']);assert.equal(JSON.parse(f.ok('task.py',['current','--json']).stdout).current_task.dir,mine);
+ create('--slug','a-dup');create('--slug','b-dup');const both=f.run('task.py',['active','dup']);assert.notEqual(both.status,0);assert.match(both.stderr,/ambiguous/);
+});
+
 test('actual create/start/current/deactivate lifecycle and malformed hooks remain observable without global trellis',t=>{
  const f=fixture(t);f.ok('init_developer.py',['Dev']);f.put('.pi/settings.json','{}');f.put('.trellis/config.yaml','hooks:\n  after_start:\n    - printf "%s\\n" "$TASK_JSON_PATH" >> hook-paths\n  after_deactivate: invalid scalar\n');
  const created=f.ok('task.py',['create','Lifecycle','--description','Actual CLI lifecycle','--slug','lifecycle','--no-start']);const path=created.stdout.trim().split('\n').at(-1);
- assert.match(path,/^\.trellis\/tasks\/\d{2}-\d{2}-lifecycle$/);assert.ok(existsSync(join(f.root,path,'implement.jsonl')));assert.ok(!existsSync(join(f.root,'.trellis/.runtime/sessions/own.json')));
+ assert.match(path,/^\.trellis\/tasks\/\d{2}-\d{2}-lifecycle-dev$/);assert.ok(existsSync(join(f.root,path,'implement.jsonl')));assert.ok(!existsSync(join(f.root,'.trellis/.runtime/sessions/own.json')));
  assert.notEqual(f.run('task.py',['start',path]).status,0);f.put(path+'/implement.jsonl',JSON.stringify({file:path+'/prd.md'})+'\n');f.put(path+'/check.jsonl',JSON.stringify({file:path+'/prd.md'})+'\n');f.ok('task.py',['validate',path]);f.ok('task.py',['start',path]);
  assert.equal(JSON.parse(f.ok('task.py',['current','--json']).stdout).current_task.status,'in_progress');assert.equal(realpathSync(readFileSync(join(f.root,'hook-paths'),'utf8').trim()),realpathSync(join(f.root,path,'task.json')));
  const finish=f.ok('task.py',['deactivate']);assert.match(finish.stderr,/ignoring hook.*after_deactivate/);assert.ok(!existsSync(join(f.root,'.trellis/.runtime/sessions/own.json')));

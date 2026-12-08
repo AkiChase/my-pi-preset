@@ -113,6 +113,28 @@ def _slugify(title: str) -> str:
     return result
 
 
+def _with_assignee_suffix(slug: str, assignee: str) -> str:
+    """Append ``-<assignee>`` so parallel branches never create the same task dir.
+
+    The assignee is slugified like titles. An already-suffixed slug is kept;
+    an assignee with no ASCII letters/digits adds nothing (with a warning).
+    """
+    suffix = _slugify(assignee)
+    if not suffix:
+        print(
+            colored(
+                f"warning: assignee '{assignee}' has no ASCII letters or digits; "
+                "task directory is created without an assignee suffix.",
+                Colors.YELLOW,
+            ),
+            file=sys.stderr,
+        )
+        return slug
+    if slug == suffix or slug.endswith(f"-{suffix}"):
+        return slug
+    return f"{slug}-{suffix}"
+
+
 def ensure_tasks_dir(repo_root: Path) -> Path:
     """Ensure tasks directory exists."""
     tasks_dir = get_tasks_dir(repo_root)
@@ -382,7 +404,7 @@ def cmd_create(args: argparse.Namespace) -> int:
         )
         return 1
 
-    # Create task directory with MM-DD-slug format
+    # Create task directory with MM-DD-slug-assignee format
     tasks_dir = get_tasks_dir(repo_root)
     date_prefix = generate_task_date_prefix()
 
@@ -412,6 +434,8 @@ def cmd_create(args: argparse.Namespace) -> int:
                 )
                 print(f"Pass only the slug body, e.g. --slug {m.group(3)}", file=sys.stderr)
                 return 1
+
+    slug = _with_assignee_suffix(slug, assignee)
 
     # Resolve --parent before anything is created. An explicit --parent that
     # cannot be linked is a failed request, not a warning: creating the task

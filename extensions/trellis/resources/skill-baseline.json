@@ -24,7 +24,7 @@
       "adapted": true
     },
     "trellis-brainstorm/SKILL.md": {
-      "sha256": "23a77f33cd72d7199d3db2aeb782f6a1ee80dcfcc4ad5b423a153957b6157f3b",
+      "sha256": "6667081bc922239bdc620b1a1686fe467906b46e290e8d44394b8db6d3604b20",
       "sourcePath": ".agents/skills/trellis-brainstorm/SKILL.md",
       "sourceSha256": "17d9bf209730c14f584eb97f38198d0683ad3f8da982d9a6e6d4e84c853f9a94",
       "license": "AGPL-3.0-only",
