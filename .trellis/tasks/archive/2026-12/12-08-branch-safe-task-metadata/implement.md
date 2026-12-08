@@ -72,6 +72,13 @@ git diff --check
 - 主会话处理审查遗留两项低风险：`rename` 的 `_plan_backrefs` 不再改写其他任务的旧 `children`（仅保留 legacy `subtasks`），新增“改名子任务不改旧父任务字节”回归；父任务归档拒绝改用不截断的 `build_child_index(..., limit=None)`，避免超过 512 子任务时漏判。runtime baseline（task_store、tasks）同步。
 - 复跑：全 Trellis 484/484 exit 0、Python 42 OK、`pnpm typecheck` exit 0、`git diff --check` exit 0，无 `__pycache__`。修复提交 `fix(trellis): keep legacy children untouched on rename`。
 
+## 验收与收尾
+
+- 用户验收三项实现后明确回复“收尾吧”，授权归档、会话记录与 wrap-up 本地提交；不授权 push 或部署 `.trellis/scripts`。
+- 本任务在单分支 main 上完成，`branch == base_branch == main`，归档使用 `--skip-branch-validation`；这是单分支开发的非 PR 场景，不改变既有归档校验规则。
+- 产品代码、测试、spec、docs 与 runtime baseline 均已提交，审查前产品范围 `git status` 干净。仓库外本次拥有的临时目录已核验并清理。
+- 未部署项目 `.trellis/scripts`：用户需另行执行 `/trellis-init` → Update resources。
+
 ## 风险点
 
 - `tasks.py` 派生需扫描 archive：保持有界读取与失败容忍（单个坏 task.json 只警告）。
