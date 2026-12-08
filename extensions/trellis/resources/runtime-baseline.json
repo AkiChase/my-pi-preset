@@ -141,7 +141,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/safe_commit.py",
       "sourceSha256": "262ad740552279fe6ec6a2a9865b2965ce2448577cf973a4d702dfe2f5f91f04",
       "license": "AGPL-3.0-only",
-      "sha256": "edf0d18627fe561e5b475706c84cebd8270e2ab6914438205adeac987a89fea3",
+      "sha256": "117627f50d2abaa2f011a0724e78ca7b90abd4847c036d695cc56ed28f284dfd",
       "modified": true
     },
     "common/session_context.py": {
@@ -165,7 +165,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/task_store.py",
       "sourceSha256": "5712b0405e1fd0c2b7be5e5fbd420fa6eec2c49c8e4cf2b8fc69b7d2e4aeb016",
       "license": "AGPL-3.0-only",
-      "sha256": "eeb7e7286215f1121d67e8cc1841af283d91f8b8a690ac5d7af9ceb9199cd85a",
+      "sha256": "42feecda0ce6f61dc62a1499e49743bf28e5c57afbac8431afc0c7b461e95253",
       "modified": true
     },
     "common/task_utils.py": {
@@ -181,7 +181,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/tasks.py",
       "sourceSha256": "87aca6b73ec4524450cfff8e2ae561b1f2e53bd62a185f036a7a2d484d90c8a2",
       "license": "AGPL-3.0-only",
-      "sha256": "88159cb42455e07af03aa716d1596ad76ed6647b82075dc01c492ec44809f87b",
+      "sha256": "f87abb2be678ae17b2201578e0f3e3af9793bc49bc7d7c9c4617fe6042a65368",
       "modified": true
     },
     "common/trellis_config.py": {
@@ -237,7 +237,7 @@
       "sourcePath": "dist/templates/trellis/scripts/task.py",
       "sourceSha256": "b415e0a2dbc9e8cba1ada0c7997999aaaaea0eec96d3419db640830e88e84cfe",
       "license": "AGPL-3.0-only",
-      "sha256": "b644b96eaa395d0fe935853c82ca3e0da6f049a1f0a6fa32019ad51e7c252b24",
+      "sha256": "1390b556fdc55cec1d4bf8b10a45b2d8186a828e84be0315d43f01663d0f134d",
       "modified": true
     },
     "query-worktree.py": {
@@ -308,7 +308,7 @@
       "sourcePath": null,
       "sourceSha256": null,
       "license": "AGPL-3.0-only",
-      "sha256": "036a46fd0b558a67f4e25f38d9741fab8a90cd7879e8419893ac65eb8a58c880",
+      "sha256": "88818f5cbc7a487934dfd7a0da0bda862ea5150773b277125bd5edaabaa4bfac",
       "modified": true
     },
     "pi_trellis_worktree/diagnostics.py": {
@@ -328,6 +328,6 @@
       "modified": true
     }
   },
-  "releaseId": "pi-trellis-runtime-v1-3c07348366d9e42b0947d2e2b3730e8679171ed7057d01146266c8919bae2ad5",
+  "releaseId": "pi-trellis-runtime-v1-c632c57fd31779e3411fe955b72fc9ab895c0674384c600ef97ab64b690146cc",
   "projectSourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
 }

@@ -12,6 +12,8 @@ export interface BrowserTask {
 	title: string;
 	status: string;
 	record: Record<string, unknown>;
+	/** Visible child directory names derived from child `parent` links (active list only). */
+	children: string[];
 }
 export interface TaskRow { task: BrowserTask; prefix: string }
 export interface TaskSnapshot { tasks: BrowserTask[]; rows: TaskRow[]; months: string[]; diagnostics: string[]; complete: boolean }
@@ -115,6 +117,32 @@ function archivedLink(root: string, store: string, archive: string, ref: string)
 	return identities.size === 1;
 }
 
+/** Count active and archived tasks whose `parent` names `name`; unreadable records are skipped. */
+export function countChildTasks(root: string, name: string): number {
+	let count = 0;
+	const store = realpathSync(join(root, ".trellis", "tasks"));
+	const visit = (relative: string) => {
+		try {
+			const task = resolveTaskPath(root, relative);
+			if (!containsPath(store, realpathSync(task)) || !statSync(task).isDirectory()) return;
+			const value: unknown = JSON.parse(readTextFile(regularTaskFile(task, "task.json"), 1024 * 1024, "task.json"));
+			if (value && typeof value === "object" && !Array.isArray(value) && (value as Record<string, unknown>).parent === name) count++;
+		} catch { /* Not a readable task record. */ }
+	};
+	for (const entry of readdirSync(store).sort()) {
+		if (entry !== "archive") visit(join(".trellis", "tasks", entry));
+	}
+	let months: string[] = [];
+	try { months = readdirSync(join(store, "archive")).sort(); } catch { /* No archive. */ }
+	for (const month of months) {
+		if (!/^\d{4}-\d{2}$/.test(month)) continue;
+		let entries: string[] = [];
+		try { entries = readdirSync(join(store, "archive", month)).sort(); } catch { continue; }
+		for (const entry of entries) visit(join(".trellis", "tasks", "archive", month, entry));
+	}
+	return count;
+}
+
 /** Read a browsing snapshot without widening task-store containment. */
 export function readTasks(root: string, range: TaskBrowseRange = "active"): TaskSnapshot {
 	const snapshot: TaskSnapshot = { tasks: [], rows: [], months: [], diagnostics: [], complete: true };
@@ -138,7 +166,7 @@ export function readTasks(root: string, range: TaskBrowseRange = "active"): Task
 			if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid task.json");
 			const record = value as Record<string, unknown>;
 			validateRecord(record);
-			const item: BrowserTask = { identity, dir, record, title: String(record.title ?? record.name ?? record.id ?? basename(dir)), status: typeof record.status === "string" ? record.status : "unknown" };
+			const item: BrowserTask = { identity, dir, record, children: [], title: String(record.title ?? record.name ?? record.id ?? basename(dir)), status: typeof record.status === "string" ? record.status : "unknown" };
 			identities.set(identity, item); aliases?.set(basename(dir), item); aliases?.set(dir, item); snapshot.tasks.push(item);
 		} catch (error) { warn(`${dir}: ${diagnosticText(error)}`); }
 	};
@@ -187,8 +215,8 @@ export function readTasks(root: string, range: TaskBrowseRange = "active"): Task
 }
 
 function projectTree(tasks: BrowserTask[], aliases: Map<string, BrowserTask>, isArchived: (ref: string) => boolean, warn: (text: string) => void): TaskRow[] {
+	// A child's `parent` is the only relationship source; stored `children` is ignored.
 	const parents = new Map<BrowserTask, BrowserTask>();
-	const explicit = new Set<BrowserTask>();
 	const link = (task: BrowserTask, ref: unknown): BrowserTask | undefined => {
 		const target = typeof ref === "string" ? aliases.get(ref) : undefined;
 		if (!target) {
@@ -201,31 +229,9 @@ function projectTree(tasks: BrowserTask[], aliases: Map<string, BrowserTask>, is
 	};
 	for (const task of tasks) {
 		if (task.record.parent !== undefined && task.record.parent !== null && task.record.parent !== "") {
-			explicit.add(task);
 			const parent = link(task, task.record.parent);
 			if (parent) parents.set(task, parent);
 		}
-	}
-	const claims = new Map<BrowserTask, Set<BrowserTask>>();
-	for (const task of tasks) {
-		const children = task.record.children;
-		if (children === undefined) continue;
-		if (!Array.isArray(children)) { warn(`${task.dir}: Invalid children metadata`); continue; }
-		if (children.length > 2048) warn(`${task.dir}: Further child links omitted`);
-		for (const ref of children.slice(0, 2048)) {
-			const child = link(task, ref);
-			if (!child) continue;
-			if (explicit.has(child)) {
-				if (parents.get(child) !== task) warn(`${child.dir}: Conflicting parent/children links`);
-			} else {
-				const owners = claims.get(child) ?? new Set<BrowserTask>();
-				owners.add(task); claims.set(child, owners);
-			}
-		}
-	}
-	for (const [child, owners] of claims) {
-		if (owners.size === 1) parents.set(child, [...owners][0]);
-		else warn(`${child.dir}: Conflicting child ownership; shown at top level`);
 	}
 	// Break each cycle deterministically, without losing any task or recursion overflow.
 	const settled = new Set<BrowserTask>();
@@ -241,7 +247,7 @@ function projectTree(tasks: BrowserTask[], aliases: Map<string, BrowserTask>, is
 	const children = new Map<BrowserTask, BrowserTask[]>();
 	for (const task of tasks) {
 		const parent = parents.get(task);
-		if (parent) { const group = children.get(parent) ?? []; group.push(task); children.set(parent, group); }
+		if (parent) { const group = children.get(parent) ?? []; group.push(task); children.set(parent, group); parent.children.push(basename(task.dir)); }
 	}
 	const rows: TaskRow[] = [];
 	const stack = tasks.filter(task => !parents.has(task)).reverse().map(task => ({ task, prefix: "", ancestors: "" }));

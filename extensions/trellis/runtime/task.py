@@ -329,7 +329,11 @@ def cmd_current(args: argparse.Namespace) -> int:
             from dataclasses import replace
             active = replace(active, task_path=None, stale=True, error=error, state="invalid-task")
         else:
-            task_obj = {"dir": active.task_path, **task_projection(data)}
+            from common.paths import get_tasks_dir
+            from common.tasks import build_child_index
+            children = build_child_index(get_tasks_dir(repo_root), repo_root).get(
+                Path(active.task_path).name, ())
+            task_obj = {"dir": active.task_path, **task_projection(data, children)}
     if getattr(args, "json", False):
         payload = {"current_task": task_obj, "source": active.source,
                    "stale": active.stale, "state": active.state}

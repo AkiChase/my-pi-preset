@@ -165,10 +165,41 @@ test('journal commits exact archived task path, not active basename victim, pres
  f.ok('add_session.py',['--title','Exact journal scope']);const committed=f.git('diff-tree','--no-commit-id','--name-only','-r','HEAD');assert.match(committed,/archive\/2000-01\/same\/evidence/);assert.doesNotMatch(committed,/victim|staged/);assert.equal(f.git('show',':staged.txt'),staged);assert.match(f.git('status','--porcelain'),/staged.txt/);
 });
 
-test('archive commits only exact moved destination, source deletes and edited child task.json, not old archive/child artifacts',t=>{
- const f=fixture(t),path=f.task('parent',{children:['child']}),child=f.task('child',{parent:'parent'});f.task('archive/1999-01/old');f.git('add','.');f.git('commit','-qm','baseline');
- f.put('.trellis/tasks/archive/1999-01/old/dirty.md','unrelated old archive');f.put(child+'/dirty.md','unrelated child');f.put('staged.txt','preserve');f.git('add','staged.txt');
- f.ok('task.py',['archive',path,'--skip-branch-validation']);const committed=f.git('diff-tree','--no-commit-id','--name-only','-r','HEAD');assert.match(committed,/archive\/\d{4}-\d{2}\/parent/);assert.match(committed,/child\/task.json/);assert.doesNotMatch(committed,/1999|dirty|staged/);assert.match(f.git('status','--porcelain'),/staged.txt/);assert.equal(f.git('ls-files',path),'');
+test('archive commits only exact moved destination and source deletes, never child records or old archive artifacts',t=>{
+ const f=fixture(t),path=f.task('parent'),child=f.task('child',{parent:'parent'});f.task('archive/1999-01/old');f.git('add','.');f.git('commit','-qm','baseline');
+ f.ok('task.py',['archive',child,'--skip-branch-validation']);
+ f.put('.trellis/tasks/archive/1999-01/old/dirty.md','unrelated old archive');f.put('staged.txt','preserve');f.git('add','staged.txt');
+ f.ok('task.py',['archive',path,'--skip-branch-validation']);const committed=f.git('diff-tree','--no-commit-id','--name-only','-r','HEAD');assert.match(committed,/archive\/\d{4}-\d{2}\/parent/);assert.doesNotMatch(committed,/child|1999|dirty|staged/);assert.match(f.git('status','--porcelain'),/staged.txt/);assert.equal(f.git('ls-files',path),'');
+});
+
+test('parent links are child-only: create/add/remove never rewrite the parent and stored children are ignored',t=>{
+ const f=fixture(t);f.ok('init_developer.py',['Dev']);const parent=f.task('parent',{children:['listed-only']});f.task('listed-only');
+ const parentBytes=()=>readFileSync(join(f.root,parent,'task.json'));const before=parentBytes();
+ const created=f.ok('task.py',['create','Child A','--description','A','--slug','child-a','--parent',parent,'--no-start']).stdout.trim().split('\n').at(-1);
+ assert.equal(JSON.parse(readFileSync(join(f.root,created,'task.json'))).parent,'parent');assert.equal('children' in JSON.parse(readFileSync(join(f.root,created,'task.json'))),false);
+ const other=f.task('other');f.ok('task.py',['add-subtask',parent,other]);assert.deepEqual(parentBytes(),before);
+ f.task('archive/2000-01/done',{parent:'parent',status:'completed'});
+ const name=created.split('/').at(-1),listed=JSON.parse(f.ok('task.py',['list','--json']).stdout);
+ const row=(listed.tasks??listed).find(task=>(task.dir??task.name??'').endsWith('parent'));assert.deepEqual([...row.children].sort(),['done',name,'other'].sort());
+ f.pointer('own',parent);assert.deepEqual([...JSON.parse(f.ok('task.py',['current','--json']).stdout).current_task.children].sort(),['done',name,'other'].sort());
+ assert.match(f.ok('task.py',['list']).stdout,/\[1\/3 done\]/);
+ assert.notEqual(f.run('task.py',['remove-subtask',parent,'.trellis/tasks/listed-only']).status,0);
+ f.ok('task.py',['remove-subtask',parent,other]);assert.equal(JSON.parse(readFileSync(join(f.root,other,'task.json'))).parent,null);assert.deepEqual(parentBytes(),before);
+});
+
+test('parent archive is refused while any child is unarchived, then succeeds once children are archived',t=>{
+ const f=fixture(t),parent=f.task('parent'),child=f.task('child',{parent:'parent'});f.git('add','.');f.git('commit','-qm','baseline');
+ const snapshot=()=>[readFileSync(join(f.root,parent,'task.json')),readFileSync(join(f.root,child,'task.json'))];const before=snapshot();
+ const r=f.run('task.py',['archive',parent,'--skip-branch-validation']);assert.notEqual(r.status,0);assert.match(r.stderr,/unarchived child tasks/);assert.match(r.stderr,/- child/);
+ assert.deepEqual(snapshot(),before);assert.ok(existsSync(join(f.root,parent)));
+ f.ok('task.py',['archive',child,'--skip-branch-validation']);f.ok('task.py',['archive',parent,'--skip-branch-validation']);assert.equal(existsSync(join(f.root,parent)),false);
+});
+
+test('children created for one parent on two branches merge without conflicts',t=>{
+ const f=fixture(t);f.ok('init_developer.py',['Dev']);const parent=f.task('parent');f.git('add','.');f.git('commit','-qm','baseline');const base=f.git('rev-parse','--abbrev-ref','HEAD');
+ for(const branch of ['feat-a','feat-b']){f.git('checkout','-q','-b',branch,base);f.ok('task.py',['create',`Child ${branch}`,'--description','d','--slug',branch,'--parent',parent,'--no-start']);f.git('add','.trellis/tasks');f.git('commit','-qm',branch);}
+ f.git('checkout','-q',base);f.git('merge','-q','--no-edit','feat-a');f.git('merge','-q','--no-edit','feat-b');
+ assert.equal(f.git('status','--porcelain'),'');f.pointer('own',parent);assert.equal(JSON.parse(f.ok('task.py',['current','--json']).stdout).current_task.children.length,2);
 });
 
 test('developer single-segment Unicode/spaces, unsafe names no writes, existing identity and history preserved',t=>{

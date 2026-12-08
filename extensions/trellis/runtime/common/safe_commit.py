@@ -79,19 +79,13 @@ def safe_trellis_paths_to_add(repo_root: Path, task_path: str | None = None) -> 
                 paths.append(task.relative_to(repo_root.resolve()).as_posix())
     return paths
 
-def safe_archive_paths_to_add(repo_root: Path, archive_dest: Path,
-                              modified_children: list[str] | None = None) -> list[str]:
-    """Exact actual move destination and explicitly edited child records."""
-    from .task_records import read_task_record, resolve_task_ref
+def safe_archive_paths_to_add(repo_root: Path, archive_dest: Path) -> list[str]:
+    """Exact actual move destination; archive never edits other task records."""
+    from .task_records import resolve_task_ref
     paths = []
     dest = resolve_task_ref(str(archive_dest), repo_root)
     if dest and dest.is_dir() and dest.resolve().is_relative_to(repo_root.resolve()):
         paths.append(dest.relative_to(repo_root.resolve()).as_posix())
-    for ref in modified_children or []:
-        child = resolve_task_ref(ref, repo_root)
-        if child and read_task_record(child, repo_root)[0] is not None:
-            if child.resolve().is_relative_to(repo_root.resolve()):
-                paths.append((child / "task.json").relative_to(repo_root.resolve()).as_posix())
     return paths
 
 def _stderr_indicates_ignored(stderr: str) -> bool:

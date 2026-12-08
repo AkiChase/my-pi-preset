@@ -4,7 +4,7 @@ import * as hostTui from "@earendil-works/pi-tui";
 import { Markdown, Text, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { type NativeFrame, type NativeLayout, type NativeLayoutError, layoutError } from "../../../shared/scroll-panel/native-layout.ts";
 import { consumeWheel } from "../../../shared/scroll-panel/wheel.ts";
-import { displayValue, pinCurrentTree, readDocument, readTasks, safeText, taskLabel, type BrowserTask, type TaskBrowseRange, type TaskDocument, type TaskSnapshot } from "./reader.ts";
+import { pinCurrentTree, readDocument, readTasks, safeText, taskLabel, type BrowserTask, type TaskBrowseRange, type TaskDocument, type TaskSnapshot } from "./reader.ts";
 
 const { ScrollView, VStack } = hostTui;
 type ScrollView = hostTui.ScrollView;
@@ -265,7 +265,7 @@ export class TaskBrowser {
 				const value = task.record[field];
 				if (typeof value === "string" && value) fields.push(`${label}: ${safeText(value, true)}`);
 			}
-			if (Array.isArray(task.record.children)) fields.push(`Children: ${task.record.children.map(value => safeText(displayValue(value))).join(", ") || "None"}`);
+			if (task.children.length) fields.push(`Children: ${task.children.map(value => safeText(value)).join(", ")}`);
 			lines = lines.concat("", new Text(this.theme.fg("text", fields.join("\n") || "No additional metadata"), 0, 0).render(width));
 		} else {
 			lines = this.documentSummary(task, width);

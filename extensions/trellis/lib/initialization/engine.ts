@@ -425,7 +425,7 @@ function skeleton(root: string, user: string, stamp: string, operation: InitPlan
 }
 function reusedTask(root: string, task: string, user: string, id: string): void {
 	const record = readTaskRecord(root, task), prd = bytes(root, `${task}/prd.md`);
-	if (record.creator !== user || record.assignee !== user || record.id !== id || record.name !== id || !["planning", "in_progress", "completed"].includes(String(record.status)) || typeof record.title !== "string" || !record.title.trim() || typeof record.description !== "string" || !prd?.length || ["children", "subtasks", "relatedFiles"].some(key => !Array.isArray(record[key]) || !(record[key] as unknown[]).every(value => typeof value === "string"))) throw new Error(`Onboarding task collision or incomplete skeleton: ${task}`);
+	if (record.creator !== user || record.assignee !== user || record.id !== id || record.name !== id || !["planning", "in_progress", "completed"].includes(String(record.status)) || typeof record.title !== "string" || !record.title.trim() || typeof record.description !== "string" || !prd?.length || ["subtasks", "relatedFiles"].some(key => !Array.isArray(record[key]) || !(record[key] as unknown[]).every(value => typeof value === "string"))) throw new Error(`Onboarding task collision or incomplete skeleton: ${task}`);
 }
 /** Recorded hashes detect drift, not authority. Reconstruct all permitted output from package sources. */
 function validatePlan(plan: InitPlan, verifyExisting = true): void {

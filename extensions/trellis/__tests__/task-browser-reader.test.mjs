@@ -4,7 +4,7 @@ import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { pinCurrentTree, readTasks, readDocument, readCurrentTaskIdentity, safeText, taskLabel } from "../lib/task-browser/reader.ts";
+import { countChildTasks, pinCurrentTree, readTasks, readDocument, readCurrentTaskIdentity, safeText, taskLabel } from "../lib/task-browser/reader.ts";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "pi-trellis-browser-"));
@@ -18,7 +18,7 @@ function fixture(t) {
 test("reader lists all non-archived statuses, original titles and immediate directories only", t => {
   const f = fixture(t);
   f.record("z", { title: "中文任务", status: "completed", parent: "a" });
-  f.record("a", { title: "Parent", status: "in_progress", children: ["z"] });
+  f.record("a", { title: "Parent", status: "in_progress" });
   f.record("archive/2026-10/old");
   f.put(".trellis/tasks/readme.md", "not a directory");
   const value = f.read();
@@ -44,8 +44,10 @@ test("archived children and parents are recognized but never enter the visible t
 
 test("archive lookup is lazy, visible links take precedence, and canonical duplicates are not ambiguous", t => {
   const f = fixture(t);
-  f.record("parent", { status: "planning", children: ["child", "old"] });
-  f.record("child");
+  f.record("parent");
+  f.record("child", { status: "planning", parent: "parent" });
+  f.record("grand", { status: "planning", parent: "child" });
+  f.record("leaf", { status: "planning", parent: "old" });
   f.record("archive/2026-10/child");
   f.record("archive/2026-09/child");
   f.record("archive/2026-10/old");
@@ -54,7 +56,7 @@ test("archive lookup is lazy, visible links take precedence, and canonical dupli
   symlinkSync("../2026-10/old", join(f.root, ".trellis/tasks/archive/2026-09/old"));
   const value = f.read();
   assert.equal(value.complete, true, value.diagnostics.join("\n"));
-  assert.deepEqual(value.rows.map(row => row.prefix), ["", "└─ "]);
+  assert.deepEqual(value.rows.map(row => [row.task.dir.split("/").at(-1), row.prefix]), [["parent", ""], ["child", "└─ "], ["grand", "   └─ "], ["leaf", ""]]);
 });
 
 test("archived links honor an external task store and canonical symlinked archive", t => {
@@ -65,19 +67,21 @@ test("archived links honor an external task store and canonical symlinked archiv
   f.record("retired/2026-10/old");
   symlinkSync("retired", join(store, "archive"));
   symlinkSync("archive/2026-10/old", join(store, "old-alias"));
-  f.record("parent", { status: "planning", children: ["old", "old-alias", ".trellis/tasks/archive/2026-10/old"] });
+  f.record("by-name", { status: "planning", parent: "old" });
+  f.record("by-alias", { status: "planning", parent: "old-alias" });
+  f.record("by-path", { status: "planning", parent: ".trellis/tasks/archive/2026-10/old" });
   // The archive's canonical root is also an immediate directory: exclude it too.
   const value = f.read();
   assert.equal(value.complete, true, value.diagnostics.join("\n"));
-  assert.equal(value.rows.length, 1);
+  assert.deepEqual(value.rows.map(row => row.prefix), ["", "", ""]);
 });
 
 test("different archived identities with the same name remain ambiguous, exact archive paths do not", t => {
   const f = fixture(t);
-  f.record("parent", { status: "planning", children: ["old"] });
+  f.record("child", { status: "planning", parent: "old" });
   f.record("archive/2026-09/old"); f.record("archive/2026-10/old");
   assert.match(f.read().diagnostics.join("\n"), /Ambiguous archived hierarchy link/);
-  f.record("parent", { status: "planning", children: [".trellis/tasks/archive/2026-10/old"] });
+  f.record("child", { status: "planning", parent: ".trellis/tasks/archive/2026-10/old" });
   assert.equal(f.read().complete, true);
 });
 
@@ -85,7 +89,7 @@ for (const kind of ["missing", "invalid", "fifo", "record-escape", "task-escape"
   test(`archived hierarchy lookup retains diagnostics for ${kind}`, t => {
     const f = fixture(t);
     const ref = kind === "invalid-path" ? "../old" : "old";
-    f.record("parent", { status: "planning", children: [ref] });
+    f.record("child", { status: "planning", parent: ref });
     const dir = ".trellis/tasks/archive/2026-10/old";
     if (kind === "invalid") f.put(`${dir}/task.json`, "null");
     if (kind === "fifo") { mkdirSync(join(f.root, dir), { recursive: true }); execFileSync("mkfifo", [join(f.root, dir, "task.json")]); }
@@ -116,7 +120,7 @@ test("external top-level task store, canonical aliases and symlinked archive are
   t.after(() => rmSync(store, { recursive: true, force: true }));
   rmSync(join(f.root, ".trellis/tasks"), { recursive: true });
   symlinkSync(store, join(f.root, ".trellis/tasks"));
-  f.record("a", { status: "planning", children: ["child-alias"] }); f.record("b", { status: "review" });
+  f.record("a"); f.record("b", { status: "review", parent: "alias" });
   f.record("retired/old");
   symlinkSync("a", join(store, "alias"));
   symlinkSync("b", join(store, "child-alias"));
@@ -178,28 +182,29 @@ test("dangling archive produces incomplete data and diagnostics are capped", t =
   assert.match(f.read().diagnostics.at(-1), /omitted/);
 });
 
-test("cycles, missing links, conflicting owners and orphans retain every task exactly once", t => {
+test("cycles, missing links, self links and orphans retain every task exactly once", t => {
   const f = fixture(t);
-  f.record("a", { status: "planning", parent: "b", children: ["b", "free", "missing"] });
-  f.record("b", { status: "planning", parent: "a", children: ["a", "free", "orphan"] });
+  f.record("a", { status: "planning", parent: "b" });
+  f.record("b", { status: "planning", parent: "a" });
   f.record("free");
   f.record("orphan", { status: "planning", parent: "gone" });
-  f.record("self", { status: "planning", parent: "self", children: [42, { toString: null }] });
+  f.record("self", { status: "planning", parent: "self" });
   const value = f.read();
   assert.equal(value.rows.length, 5);
   assert.equal(new Set(value.rows.map(row => row.task.identity)).size, 5);
   assert.equal(value.rows.find(row => row.task.dir.endsWith("/orphan")).prefix, "");
   assert.equal(value.rows.find(row => row.task.dir.endsWith("/free")).prefix, "");
   assert.match(value.diagnostics.join("\n"), /cycle/);
-  assert.match(value.diagnostics.join("\n"), /Conflicting/);
+  assert.match(value.diagnostics.join("\n"), /Self-referencing/);
   assert.match(value.diagnostics.join("\n"), /Missing/);
 });
 
 test("nested tree ordering is deterministic and source records are never changed", t => {
   const f = fixture(t);
-  f.record("a", { status: "planning", children: ["c", "b", "c"] });
-  f.record("b", { status: "planning", children: ["d"] });
-  f.record("c"); f.record("d");
+  f.record("a");
+  f.record("b", { status: "planning", parent: "a" });
+  f.record("c", { status: "planning", parent: "a" });
+  f.record("d", { status: "planning", parent: "b" });
   const before = readFileSync(join(f.root, ".trellis/tasks/a/task.json"));
   const value = f.read();
   assert.deepEqual(value.rows.map(row => [row.task.dir.split("/").at(-1), row.prefix]), [["a", ""], ["c", "├─ "], ["b", "└─ "], ["d", "   └─ "]]);
@@ -209,8 +214,8 @@ test("nested tree ordering is deterministic and source records are never changed
 test("pinning moves a current subtask's whole tree to the front and keeps the cursor on that subtask", t => {
   const f = fixture(t);
   f.record("0-first", { status: "planning" });
-  f.record("a-parent", { status: "in_progress", children: ["c-one", "c-two"] });
-  f.record("c-one", { status: "planning", parent: "a-parent", children: ["e-deep"] });
+  f.record("a-parent", { status: "in_progress" });
+  f.record("c-one", { status: "planning", parent: "a-parent" });
   f.record("c-two", { status: "planning", parent: "a-parent" });
   f.record("e-deep", { status: "planning", parent: "c-one" });
   f.record("z-other", { status: "planning" });
@@ -226,9 +231,27 @@ test("pinning moves a current subtask's whole tree to the front and keeps the cu
   assert.deepEqual([topLevel.index, names(topLevel.rows)], [0, names(rows)]);
 });
 
+test("stored children are ignored; children derive from child parent links only", t => {
+  const f = fixture(t);
+  f.record("parent", { status: "planning", children: ["listed-only", "missing"] });
+  f.record("listed-only");
+  f.record("linked-b", { status: "planning", parent: "parent" });
+  f.record("linked-a", { status: "planning", parent: "parent" });
+  f.record("archive/2026-10/done", { status: "completed", parent: "parent" });
+  f.record("archive/2026-10/other", { status: "completed", parent: "elsewhere" });
+  const value = f.read();
+  assert.equal(value.complete, true, value.diagnostics.join("\n"));
+  assert.deepEqual(value.rows.map(row => [row.task.dir.split("/").at(-1), row.prefix]), [["parent", ""], ["linked-b", "├─ "], ["linked-a", "└─ "], ["listed-only", ""]]);
+  assert.deepEqual(value.tasks.find(task => task.dir.endsWith("/parent")).children, ["linked-b", "linked-a"]);
+  assert.equal(countChildTasks(f.root, "parent"), 3);
+  assert.equal(countChildTasks(f.root, "listed-only"), 0);
+  f.put(".trellis/tasks/broken/task.json", "{bad");
+  assert.equal(countChildTasks(f.root, "parent"), 3);
+});
+
 test("pinning never invents a selection for a missing current task or an empty list", t => {
   const f = fixture(t);
-  f.record("parent", { status: "planning", children: ["child"] });
+  f.record("parent");
   f.record("child", { status: "planning", parent: "parent" });
   const { rows } = f.read();
   assert.deepEqual(pinCurrentTree(rows, undefined), { rows, index: -1 });
@@ -239,8 +262,9 @@ test("pinning never invents a selection for a missing current task or an empty l
 
 test("dated directories descend at every tree level with deterministic same-day ties", t => {
   const f = fixture(t);
-  f.record("10-13-parent", { title: "父任务", status: "planning", children: ["10-14-a", "10-14-z", "10-12-child"] });
-  for (const name of ["10-14-a", "10-14-z", "10-12-child", "10-15-new", "10-11-old"]) f.record(name);
+  f.record("10-13-parent", { title: "父任务", status: "planning" });
+  for (const name of ["10-14-a", "10-14-z", "10-12-child"]) f.record(name, { title: name, status: "planning", parent: "10-13-parent" });
+  for (const name of ["10-15-new", "10-11-old"]) f.record(name);
   assert.deepEqual(f.read().rows.map(row => [row.task.dir.split("/").at(-1), row.prefix]), [
     ["10-15-new", ""], ["10-13-parent", ""], ["10-14-z", "├─ "], ["10-14-a", "├─ "], ["10-12-child", "└─ "], ["10-11-old", ""],
   ]);

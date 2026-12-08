@@ -91,7 +91,7 @@ test('root suffix alone cannot replace user prefix or duplicate an owned block, 
  }
 });
 test('onboarding reused records reject malformed canonical fields without changing user history',t=>{
- for(const change of [{name:'wrong'},{status:'invalid'},{children:'bad'},{title:null}]) {
+ for(const change of [{name:'wrong'},{status:'invalid'},{subtasks:'bad'},{title:null}]) {
   const f=joined(t);rmSync(join(f.root,'.trellis/.developer'));
   const path='.trellis/tasks/00-join-dev/task.json',record=JSON.parse(readFileSync(join(f.root,path)));f.put(path,JSON.stringify({...record,...change}));const before=f.snapshot();assert.throws(()=>plan(f.root,'Dev'));assert.deepEqual(f.snapshot(),before);
  }

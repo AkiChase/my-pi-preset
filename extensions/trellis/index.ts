@@ -34,7 +34,7 @@ import { canonicalPath, containsPath } from "./lib/config.ts";
 import { registerInitCommand } from "./lib/initialization/command.ts";
 import { runDiagnostics } from "./lib/initialization/diagnostic-runtime.ts";
 import { registerTaskBrowserCommand } from "./lib/task-browser/command.ts";
-import { readCurrentTaskIdentity } from "./lib/task-browser/reader.ts";
+import { countChildTasks, readCurrentTaskIdentity } from "./lib/task-browser/reader.ts";
 import { checkedPath } from "./lib/initialization/engine.ts";
 import { resourceRoot } from "./lib/paths.ts";
 import { findProjectRoot, requireProjectRuntime } from "./lib/project-state.ts";
@@ -353,12 +353,17 @@ function readActiveTaskFromDisk(root: string, key: string): ActiveTask | undefin
 			dir,
 			status,
 			title: typeof record?.title === "string" ? record.title : undefined,
-			children: Array.isArray(record?.children) ? record.children.length : 0,
+			children: countChildTasksSafely(root, basename(dir)),
 			artifacts: readArtifacts(root, dir),
 		};
 	} catch {
 		return undefined;
 	}
+}
+
+/** Children are derived from child `parent` links; footer counts are cosmetic and never fail the read. */
+function countChildTasksSafely(root: string, name: string): number {
+	try { return countChildTasks(root, name); } catch { return 0; }
 }
 
 function readArtifacts(root: string, dir: string): ActiveTask["artifacts"] {

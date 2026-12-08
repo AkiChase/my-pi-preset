@@ -1,0 +1,67 @@
+# 实施计划
+
+## 授权
+
+用户审阅最终规划（含“只按 parent、不兼容官方混用”与方案 A 默认关闭）后回复“开工吧”，批准按阶段连续实施、验证并作 scoped 本地提交；不授权 push、安装/依赖获取、部署项目 `.trellis/scripts`、archive/journal。
+
+启动记录：`task.py start --allow-empty-context`（implement.jsonl 有意为空，主会话直接实施；check.jsonl 已 curated 3 条 spec）。CLI 提示 `branch == base_branch == main`，本仓库单人在 main 开发，归档时另行处理。
+
+## 执行与审查
+
+主会话直接实施三个阶段（范围清楚、上下文已在主会话）；最终由 `trellis-check` 独立审查一次跨阶段一致性（派发前准备 `check.jsonl`）。各阶段先主会话自查与 focused 测试再提交。所有命令在仓库外临时 `PI_CODING_AGENT_DIR` 隔离下运行，使用现有 SDK。
+
+## 阶段 1：children 派生（R1）
+
+- [x] 读完 `task_store.py` create/add/remove-subtask/archive、`tasks.py`、`task_records.py`、`session_context.py`、`runtime/task.py` list/current、`index.ts` footer/概览、`lib/task-browser/{reader,component}.ts` 及现有测试。
+- [x] Python：parent 索引与派生 children；写路径不再改父任务；remove-subtask 只写子任务；读取忽略存储的 children，新 skeleton 不含 children（同步初始化 reusedTask 校验）；父任务有未归档子任务时 archive 拒绝，删除清除子任务 parent 的跨任务写入。
+- [x] TS：footer 有界派生计数；viewer 只按 parent 建树、删除 children 相关诊断，Metadata 用派生子任务。
+- [x] 回归：AC1–AC4（含 AC2b 父任务归档拒绝、真实 git 两分支合并无冲突）；存储 children 被忽略；进度计数含归档子任务。
+- [x] 更新 runtime baseline 当前 sha256/releaseId。
+- [x] 提交 `feat(trellis): derive task children from parent links`。
+
+### 阶段 1 记录
+
+- 实施：主会话直接修改。Python `tasks.build_child_index`（活跃 + `archive/YYYY-MM`）作为唯一派生来源；`task_projection` 不再读存储 `children`；create/add-subtask/remove-subtask 只写子任务（remove-subtask 对非当前父任务拒绝）；archive 对有未归档子任务的父任务在任何写入前拒绝，删除跨任务清空与 `modified_children` 提交范围；skeleton 不再含 `children`。TS viewer 只按 `parent` 建树（删除 Conflicting 诊断），Metadata 用派生子任务；footer 用 `countChildTasks`；初始化 `reusedTask` 不再要求 `children`。
+- 测试调整：viewer fixture 改为 parent 链接并新增“存储 children 被忽略/countChildTasks”用例；runtime-contracts 新增 parent-only、父任务归档拒绝、双分支 merge 无冲突用例，归档提交用例改为不含子任务；init-review 恶意字段改用 `subtasks:'bad'`；initialization 字段数 24→23 并断言无 `children`。
+- 首次 focused（runtime 字节已改、baseline 未更新）exit 1：init/model-context 大量失败系 releaseId 不一致级联，viewer 旧 children fixture 失败为预期契约变更；更新 baseline（`safe_commit/task_store/tasks/task/task_records` 当前 sha256 + releaseId，历史 source hash 不变）并改 fixture 后复跑。
+- 最终：`node --test extensions/trellis/__tests__/*.test.mjs` 首轮 480/481（initialization 字段计数），修正后 initialization 单文件 exit 0；Python discover 42 tests OK；`pnpm typecheck` exit 0。Node 自然退出，仓库外 `PI_CODING_AGENT_DIR` 隔离，现有 SDK。
+- 本仓库 `.trellis/.pi-trellis.json` 仍记录旧 releaseId（未部署，范围外）。
+
+## 阶段 2：目录名 assignee 后缀（R2）
+
+- [ ] `cmd_create` 最终目录名与 `id/name`；规范化、去重后缀、空结果警告；`find_task_by_name` 增加 `-<name>-<developer>` 后缀匹配。
+- [ ] 回归 AC5；检查依赖 `MM-DD-slug` 固定格式的既有测试/fixture 并按新契约更新（不放宽无关断言）。
+- [ ] 更新 baseline；提交 `feat(trellis): suffix task directories with assignee`。
+
+```sh
+node --test extensions/trellis/__tests__/{runtime-contracts,task-context,initialization}.test.mjs
+python3 -B -m unittest discover -s extensions/trellis/__tests__/python -p 'test_*.py'
+```
+
+## 阶段 3：保护分支（R3）+ 文档/spec
+
+- [ ] config 读取（开关 + 列表，本地 origin/HEAD 不联网）与诊断；create/start/archive/add_session 接入；模板注释示例与 template baseline。
+- [ ] 回归 AC6/AC7（未配置不变、命中、glob、非法配置、detached HEAD）。
+- [ ] `docs/extensions/trellis/tasks.md`（中文）：目录名、父子关系、父任务归档前置条件、`protect_default_branch` / `protected_branches`；`.trellis/spec/development/index.md` Built-in Trellis 段补充契约（英文）。
+- [ ] 更新 baseline；提交 `feat(trellis): skip task commits on protected branches`。
+
+```sh
+node --test extensions/trellis/__tests__/{runtime-contracts,diagnostic-runtime,init-diagnostics,apply-template,resource-update}.test.mjs
+```
+
+## 集成验证
+
+```sh
+node --test extensions/trellis/__tests__/*.test.mjs
+python3 -B -m unittest discover -s extensions/trellis/__tests__/python -p 'test_*.py'
+pnpm check
+git diff --check
+```
+
+然后 `trellis-check` 独立审查，修复后复跑受影响检查。
+
+## 风险点
+
+- `tasks.py` 派生需扫描 archive：保持有界读取与失败容忍（单个坏 task.json 只警告）。
+- 依赖固定目录名格式的测试 fixture 可能较多（阶段 2）。
+- baseline releaseId 每阶段变化，需与字节同提交。
