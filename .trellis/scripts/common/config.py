@@ -10,6 +10,7 @@ Reads settings from .trellis/config.yaml with sensible defaults.
 
 from __future__ import annotations
 
+import fnmatch
 import sys
 from pathlib import Path
 
@@ -138,6 +139,64 @@ def get_session_auto_commit(repo_root: Path | None = None, *, snapshot: dict | N
     return coerce_config_bool(
         raw, DEFAULT_SESSION_AUTO_COMMIT, "session_auto_commit"
     )
+
+
+def get_protect_default_branch(repo_root: Path | None = None, *, snapshot: dict | None = None) -> bool:
+    """Whether the repository default branch (local origin/HEAD) is protected.
+
+    Default ``False``. When enabled, Trellis scripts still write task and
+    journal files on that branch but never auto-commit them there.
+    """
+    config = _load_config(repo_root) if snapshot is None else snapshot
+    return coerce_config_bool(config.get("protect_default_branch", False), False, "protect_default_branch")
+
+
+def get_protected_branches(repo_root: Path | None = None, *, snapshot: dict | None = None) -> list[str]:
+    """Extra protected branch names or ``fnmatch`` patterns (``protected_branches``)."""
+    config = _load_config(repo_root) if snapshot is None else snapshot
+    raw = config.get("protected_branches")
+    if raw is None or raw == "" or raw == []:
+        return []
+    if not isinstance(raw, list) or not all(isinstance(item, str) and item.strip() for item in raw):
+        print(
+            "[WARN] ignoring `protected_branches` in config.yaml: expected a list "
+            "of branch names or glob patterns",
+            file=sys.stderr,
+        )
+        return []
+    return [item.strip() for item in raw]
+
+
+def current_protected_branch(repo_root: Path | None = None) -> str | None:
+    """The checked-out branch when it is protected, else ``None``.
+
+    No git command runs when neither option is configured. Detached HEAD and
+    non-git directories are never protected.
+    """
+    root = repo_root or get_repo_root()
+    config = _load_config(root)
+    patterns = get_protected_branches(snapshot=config)
+    protect_default = get_protect_default_branch(snapshot=config)
+    if not patterns and not protect_default:
+        return None
+    from .git import current_branch_name, local_default_branch
+    branch = current_branch_name(root)
+    if not branch:
+        return None
+    if protect_default:
+        default = local_default_branch(root)
+        if default is None:
+            print(
+                "[NOTE] protect_default_branch is enabled but the default branch is unknown "
+                "locally (no refs/remotes/origin/HEAD); it is not protected. "
+                "Run `git remote set-head origin --auto` to record it.",
+                file=sys.stderr,
+            )
+        elif branch == default:
+            return branch
+    if any(fnmatch.fnmatchcase(branch, pattern) for pattern in patterns):
+        return branch
+    return None
 
 
 def get_codex_dispatch_mode(repo_root: Path | None = None, *, snapshot: dict | None = None) -> str:

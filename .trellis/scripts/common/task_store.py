@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .config import (
+    current_protected_branch,
     get_codex_dispatch_mode,
     get_packages,
     get_session_auto_commit,
@@ -113,6 +114,28 @@ def _slugify(title: str) -> str:
     return result
 
 
+def _with_assignee_suffix(slug: str, assignee: str) -> str:
+    """Append ``-<assignee>`` so parallel branches never create the same task dir.
+
+    The assignee is slugified like titles. An already-suffixed slug is kept;
+    an assignee with no ASCII letters/digits adds nothing (with a warning).
+    """
+    suffix = _slugify(assignee)
+    if not suffix:
+        print(
+            colored(
+                f"warning: assignee '{assignee}' has no ASCII letters or digits; "
+                "task directory is created without an assignee suffix.",
+                Colors.YELLOW,
+            ),
+            file=sys.stderr,
+        )
+        return slug
+    if slug == suffix or slug.endswith(f"-{suffix}"):
+        return slug
+    return f"{slug}-{suffix}"
+
+
 def ensure_tasks_dir(repo_root: Path) -> Path:
     """Ensure tasks directory exists."""
     tasks_dir = get_tasks_dir(repo_root)
@@ -163,30 +186,6 @@ def _report_read_failure(path: Path, reason: str | None) -> None:
     problem, hint = describe_json_read_failure(path, reason)
     print(colored(f"Error: {problem}", Colors.RED), file=sys.stderr)
     print(hint, file=sys.stderr)
-
-
-def _ensure_children_list(data: dict) -> list:
-    """The task's `children` as a list, repaired in place if it is not one.
-
-    `.get(key, default)` returns the default only when the key is *absent*. A
-    task.json carrying `"children": null` — older format, or hand-edited —
-    yields None, and every caller below goes on to use the result as a list.
-    In `cmd_create` that raise lands *after* the new task.json is written,
-    leaving a task on disk its parent does not reference.
-
-    The repair is written into `data` rather than only returned, because the
-    unlink path removes a name it may not find and would otherwise persist the
-    malformed value untouched — no crash, but the next caller inherits it.
-
-    Anything that is not a list is discarded rather than coerced: a string
-    would iterate per character and a dict per key, each producing a plausible
-    child set that is not one.
-    """
-    children = data.get("children")
-    if not isinstance(children, list):
-        children = []
-        data["children"] = children
-    return children
 
 
 def _report_write_failure(path: Path) -> None:
@@ -318,7 +317,6 @@ def task_skeleton(slug: str, title: str, description: str, creator: str, assigne
         "commit": None,
         "pr_url": None,
         "subtasks": [],
-        "children": [],
         "parent": None,
         "relatedFiles": [],
         "notes": "",
@@ -407,7 +405,7 @@ def cmd_create(args: argparse.Namespace) -> int:
         )
         return 1
 
-    # Create task directory with MM-DD-slug format
+    # Create task directory with MM-DD-slug-assignee format
     tasks_dir = get_tasks_dir(repo_root)
     date_prefix = generate_task_date_prefix()
 
@@ -437,6 +435,8 @@ def cmd_create(args: argparse.Namespace) -> int:
                 )
                 print(f"Pass only the slug body, e.g. --slug {m.group(3)}", file=sys.stderr)
                 return 1
+
+    slug = _with_assignee_suffix(slug, assignee)
 
     # Resolve --parent before anything is created. An explicit --parent that
     # cannot be linked is a failed request, not a warning: creating the task
@@ -566,38 +566,34 @@ def cmd_create(args: argparse.Namespace) -> int:
                 jsonl_path.write_text("", encoding="utf-8")
         created_jsonl = True
 
-    # Establish the bidirectional link. Both sides were validated above, so a
-    # failure here is a write failure, not a bad argument.
+    # The child's `parent` is the only relationship record; the parent task
+    # is never rewritten, so children created on different branches do not
+    # conflict in the parent's task.json. The parent was validated above.
     if parent_dir is not None and parent_data is not None:
-        parent_json_path = parent_dir / FILE_TASK_JSON
-
-        # Add child to parent's children list
-        parent_children = _ensure_children_list(parent_data)
-        if dir_name not in parent_children:
-            parent_children.append(dir_name)
-            parent_data["children"] = parent_children
-            if not write_json(parent_json_path, parent_data):
-                _report_write_failure(parent_json_path)
-                print(
-                    f"The task exists at {_repo_relative_path(task_dir, repo_root)} but is NOT "
-                    f"linked to {parent_dir.name}. Re-link with: task.py add-subtask "
-                    f"{parent_dir.name} {dir_name}",
-                    file=sys.stderr,
-                )
-                return 1
-
-        # Set parent in child's task.json
         task_data["parent"] = parent_dir.name
         if not write_json(task_json_path, task_data):
             _report_write_failure(task_json_path)
             print(
-                f"Link is half-written: {parent_dir.name} now lists '{dir_name}' as a child, "
-                f"but the new task does not record its parent.",
+                f"The task exists at {_repo_relative_path(task_dir, repo_root)} but is NOT "
+                f"linked to {parent_dir.name}. Re-link with: task.py add-subtask "
+                f"{parent_dir.name} {dir_name}",
                 file=sys.stderr,
             )
             return 1
 
         print(colored(f"Linked as child of: {parent_dir.name}", Colors.GREEN), file=sys.stderr)
+
+    protected = current_protected_branch(repo_root)
+    if protected:
+        print(
+            colored(
+                f"Warning: current branch '{protected}' is protected; Trellis will not "
+                "auto-commit task files here. Create a feature branch "
+                "(git switch -c <branch>) or use worktree create before working on this task.",
+                Colors.YELLOW,
+            ),
+            file=sys.stderr,
+        )
 
     # Auto-activate the new task so the per-turn breadcrumb fires planning
     # state. Best-effort: gracefully degrade if no session identity (CLI run
@@ -693,7 +689,7 @@ def cmd_create(args: argparse.Namespace) -> int:
 
 # task.json fields that carry the task's own slug. The directory name carries
 # it too, prefixed with the creation date; everything else that names the task
-# (parent / children / subtasks in *other* tasks, jsonl paths) stores the full
+# (parent / subtasks in *other* tasks, jsonl paths) stores the full
 # directory name instead.
 RENAME_IDENTITY_FIELDS: tuple[str, ...] = ("id", "name")
 
@@ -824,9 +820,9 @@ def _plan_backrefs(
 ) -> tuple[list[tuple[Path, dict, list[str]]], list[Path]]:
     """Plan back-reference rewrites in the other active tasks.
 
-    Returns ``(changes, unreadable)``. ``subtasks`` is the legacy spelling of
-    ``children`` and is still carried in older task.json files, so both lists
-    are rewritten.
+    Returns ``(changes, unreadable)``. A child's ``parent`` is the only
+    relationship record; a parent's stored ``children`` is ignored and never
+    rewritten. The legacy ``subtasks`` list is still rewritten.
     """
     changes: list[tuple[Path, dict, list[str]]] = []
     unreadable: list[Path] = []
@@ -849,7 +845,7 @@ def _plan_backrefs(
         if data.get("parent") == old_name:
             data["parent"] = new_name
             labels.append("parent")
-        for list_field in ("children", "subtasks"):
+        for list_field in ("subtasks",):
             values = data.get(list_field)
             if not isinstance(values, list):
                 continue
@@ -1274,7 +1270,7 @@ def cmd_archive(args: argparse.Namespace) -> int:
 
     # Check the destination before anything below mutates task state. The
     # mover refuses a collision too, but by then this command has already
-    # marked the task completed, re-parented its children and cleared the
+    # marked the task completed and cleared the
     # sessions pointing at it — all of which would have to be undone by hand.
     try:
         archive_dest_check = archive_destination_for(task_dir)
@@ -1307,11 +1303,33 @@ def cmd_archive(args: argparse.Namespace) -> int:
     dir_name = task_dir.name
     task_json_path = task_dir / FILE_TASK_JSON
 
+    # A parent is archived only after all of its children: children reference
+    # it through their own `parent`, and archive never rewrites another task.
+    from .tasks import build_child_index
+    active_children = [
+        name for name in build_child_index(tasks_dir, repo_root, limit=None).get(dir_name, ())
+        if (tasks_dir / name / FILE_TASK_JSON).is_file()
+    ]
+    if active_children:
+        print(
+            colored(
+                f"Error: refusing to archive '{dir_name}': it still has unarchived child tasks:",
+                Colors.RED,
+            ),
+            file=sys.stderr,
+        )
+        for name in active_children:
+            print(f"  - {name}", file=sys.stderr)
+        print(
+            "Archive each child first, or unlink it with: "
+            f"task.py remove-subtask {dir_name} <child>",
+            file=sys.stderr,
+        )
+        print(f"Not archived: {_repo_relative_path(task_dir, repo_root)} is unchanged.", file=sys.stderr)
+        return 1
+
     # Update status before archiving
     today = datetime.now().strftime("%Y-%m-%d")
-    # Names of child task dirs whose task.json gets modified below; passed
-    # into safe_archive_paths_to_add so they're staged in this commit.
-    modified_children: list[str] = []
     if task_json_path.is_file():
         data, read_reason = read_json_checked(task_json_path)
         if data is None:
@@ -1321,7 +1339,7 @@ def cmd_archive(args: argparse.Namespace) -> int:
             problem, _ = describe_json_read_failure(task_json_path, read_reason)
             print(
                 colored(
-                    f"Warning: {problem}; archiving without updating status/children.",
+                    f"Warning: {problem}; archiving without updating status.",
                     Colors.YELLOW,
                 ),
                 file=sys.stderr,
@@ -1353,53 +1371,6 @@ def cmd_archive(args: argparse.Namespace) -> int:
                 )
                 return 1
 
-            # Handle subtask relationships on archive.
-            # Keep this task in its parent's children list so progress
-            # counters (children_progress) stay consistent — children
-            # missing from the active set are treated as completed.
-            from .task_records import children_field
-            task_children = children_field(data)
-
-            # If this is a parent, clear parent field in all children
-            if task_children:
-                for child_name in task_children:
-                    child_dir_path = find_task_by_name(child_name, tasks_dir)
-                    if child_dir_path:
-                        from .task_records import read_task_record
-                        if read_task_record(child_dir_path, repo_root)[0] is None:
-                            continue
-                        child_json = child_dir_path / FILE_TASK_JSON
-                        if child_json.is_file():
-                            child_data, child_reason = read_json_checked(child_json)
-                            if child_data is None:
-                                problem, _ = describe_json_read_failure(child_json, child_reason)
-                                print(
-                                    colored(
-                                        f"Warning: {problem}; child '{child_dir_path.name}' "
-                                        "keeps its parent reference.",
-                                        Colors.YELLOW,
-                                    ),
-                                    file=sys.stderr,
-                                )
-                                continue
-                            child_data["parent"] = None
-                            if not write_json(child_json, child_data):
-                                # Stop before the move: a child pointing at a
-                                # parent that has left .trellis/tasks/ is a
-                                # dangling reference nothing repairs later.
-                                # Retrying is safe — every step so far is
-                                # idempotent.
-                                _report_write_failure(child_json)
-                                print(
-                                    f"Not archived: {_repo_relative_path(task_dir, repo_root)} is "
-                                    f"marked completed but stays in place because child "
-                                    f"'{child_dir_path.name}' could not be unlinked. "
-                                    "Fix the child, then run archive again.",
-                                    file=sys.stderr,
-                                )
-                                return 1
-                            modified_children.append(child_dir_path.relative_to(repo_root).as_posix())
-
     # Clear any session that still points at this task before the path moves.
     from .active_task import clear_task_from_sessions
     clear_task_from_sessions(str(task_dir), repo_root)
@@ -1413,7 +1384,7 @@ def cmd_archive(args: argparse.Namespace) -> int:
 
         # Auto-commit unless --no-commit
         if not getattr(args, "no_commit", False):
-            if not _auto_commit_archive(dir_name, repo_root, archive_dest, modified_children):
+            if not _auto_commit_archive(dir_name, repo_root, archive_dest):
                 print(
                     colored(
                         "Archive moved on disk, but git auto-commit did not complete. "
@@ -1439,14 +1410,12 @@ def _auto_commit_archive(
     task_name: str,
     repo_root: Path,
     archive_dest: Path,
-    modified_children: list[str] | None = None,
 ) -> bool:
     """Stage Trellis-owned task paths and commit after archive.
 
-    Scoped narrowly to the archived task's source + destination paths
-    plus any child task dirs whose ``task.json`` was edited (parent →
-    children relationship update). Dirty changes in OTHER active task
-    dirs are NOT bundled into the archive commit.
+    Scoped narrowly to the archived task's source + destination paths.
+    Dirty changes in OTHER active task dirs are NOT bundled into the
+    archive commit.
 
     If ``.gitignore`` blocks the paths, we warn + skip — we do NOT
     retry with ``git add -f``. The warning explicitly forbids
@@ -1464,6 +1433,15 @@ def _auto_commit_archive(
         )
         return True
 
+    protected = current_protected_branch(repo_root)
+    if protected:
+        print(
+            f"[OK] protected branch '{protected}' — skipping git stage/commit; "
+            "archive files are written.",
+            file=sys.stderr,
+        )
+        return True
+
     source_rel = f"{DIR_WORKFLOW}/{DIR_TASKS}/{task_name}"
     rc, tracked_out, _ = run_git(
         ["ls-files", "--", source_rel],
@@ -1472,7 +1450,7 @@ def _auto_commit_archive(
     source_was_tracked = rc == 0 and bool(tracked_out.strip())
 
     paths = safe_archive_paths_to_add(
-        repo_root, archive_dest=archive_dest, modified_children=modified_children
+        repo_root, archive_dest=archive_dest
     )
     if not paths:
         print("[OK] No task changes to commit.", file=sys.stderr)
@@ -1629,30 +1607,16 @@ def cmd_add_subtask(args: argparse.Namespace) -> int:
         print(colored(f"Error: Child task already has a parent: {existing_parent}", Colors.RED), file=sys.stderr)
         return 1
 
-    # Add child to parent's children list
-    parent_children = _ensure_children_list(parent_data)
-    child_dir_name = child_dir.name
-    if child_dir_name not in parent_children:
-        parent_children.append(child_dir_name)
-        parent_data["children"] = parent_children
-
-    # Set parent in child's task.json
-    child_data["parent"] = parent_dir.name
-
-    # Write both. A link is two files; if the second write fails silently the
-    # two sides disagree with no error, so check each and name the side that
-    # did land so the user knows what to undo.
-    if not write_json(parent_json_path, parent_data):
-        print(colored(f"Error: Failed to write parent task.json: {parent_json_path}", Colors.RED), file=sys.stderr)
-        print("No link was written.", file=sys.stderr)
+    if child_dir.name == parent_dir.name:
+        print(colored("Error: A task cannot be its own parent", Colors.RED), file=sys.stderr)
         return 1
+
+    # The child's `parent` is the only relationship record; the parent task
+    # is read for validation but never rewritten.
+    child_data["parent"] = parent_dir.name
     if not write_json(child_json_path, child_data):
         print(colored(f"Error: Failed to write child task.json: {child_json_path}", Colors.RED), file=sys.stderr)
-        print(
-            f"Link is half-written: {parent_json_path} now lists "
-            f"'{child_dir.name}' as a child, but the child does not record the parent.",
-            file=sys.stderr,
-        )
+        print("No link was written.", file=sys.stderr)
         return 1
 
     print(colored(f"Linked: {child_dir.name} -> {parent_dir.name}", Colors.GREEN), file=sys.stderr)
@@ -1691,38 +1655,27 @@ def cmd_remove_subtask(args: argparse.Namespace) -> int:
         print(colored(f"Error: Child task.json not found: {args.child_dir}", Colors.RED), file=sys.stderr)
         return 1
 
-    parent_data, parent_reason = read_json_checked(parent_json_path)
-    if parent_data is None:
-        _report_read_failure(parent_json_path, parent_reason)
-        return 1
     child_data, child_reason = read_json_checked(child_json_path)
     if child_data is None:
         _report_read_failure(child_json_path, child_reason)
         return 1
 
-    # Remove child from parent's children list
-    parent_children = _ensure_children_list(parent_data)
-    child_dir_name = child_dir.name
-    if child_dir_name in parent_children:
-        parent_children.remove(child_dir_name)
-        parent_data["children"] = parent_children
-
-    # Clear parent in child's task.json
-    child_data["parent"] = None
-
-    # Write both — see cmd_add_subtask: an unchecked second write leaves the
-    # two sides disagreeing with no error.
-    if not write_json(parent_json_path, parent_data):
-        print(colored(f"Error: Failed to write parent task.json: {parent_json_path}", Colors.RED), file=sys.stderr)
-        print("Nothing was unlinked.", file=sys.stderr)
-        return 1
-    if not write_json(child_json_path, child_data):
-        print(colored(f"Error: Failed to write child task.json: {child_json_path}", Colors.RED), file=sys.stderr)
+    # Only the child's `parent` records the link; the parent is never rewritten.
+    if child_data.get("parent") != parent_dir.name:
         print(
-            f"Unlink is half-written: {parent_json_path} no longer lists "
-            f"'{child_dir.name}', but the child still records the parent.",
+            colored(
+                f"Error: {child_dir.name} is not a child of {parent_dir.name} "
+                f"(parent: {child_data.get('parent') or 'none'})",
+                Colors.RED,
+            ),
             file=sys.stderr,
         )
+        return 1
+
+    child_data["parent"] = None
+    if not write_json(child_json_path, child_data):
+        print(colored(f"Error: Failed to write child task.json: {child_json_path}", Colors.RED), file=sys.stderr)
+        print("Nothing was unlinked.", file=sys.stderr)
         return 1
 
     print(colored(f"Unlinked: {child_dir.name} from {parent_dir.name}", Colors.GREEN), file=sys.stderr)

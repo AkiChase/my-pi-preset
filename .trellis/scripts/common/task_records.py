@@ -92,20 +92,17 @@ def string_field(data: dict, key: str, default=None):
     return value if isinstance(value, str) and len(value) <= MAX_FIELD_CHARS else default
 
 
-def children_field(data: dict) -> list[str]:
-    value = data.get("children")
-    if not isinstance(value, list):
-        return []
-    return [c for c in value[:MAX_CHILDREN] if safe_segment(c)]
+def task_projection(data: dict, children: tuple[str, ...] | list[str] = ()) -> dict:
+    """Optional malformed fields do not break read-only context enumeration.
 
-
-def task_projection(data: dict) -> dict:
-    """Optional malformed fields do not break read-only context enumeration."""
+    ``children`` is derived by the caller from child ``parent`` links; any
+    stored ``children`` field is ignored.
+    """
     result = {key: string_field(data, key) for key in (
         "id", "name", "title", "status", "branch", "base_branch", "parent", "package",
         "assignee", "priority", "description", "createdAt")}
     for key in ("parent", "package"):
         if not safe_segment(result[key]):
             result[key] = None
-    result["children"] = children_field(data)
+    result["children"] = list(children)[:MAX_CHILDREN]
     return result

@@ -16,6 +16,7 @@ Provides:
 
 from __future__ import annotations
 
+import re
 import shutil
 import sys
 from datetime import datetime
@@ -90,18 +91,26 @@ def find_task_by_name(task_name: str, tasks_dir: Path) -> Path | None:
     if exact_match.is_dir():
         return exact_match
 
-    # Try suffix match (e.g., "my-task" matches "01-21-my-task")
-    matches = sorted(
-        d for d in tasks_dir.iterdir()
-        if d.is_dir() and d.name.endswith(f"-{task_name}")
-    )
-    if len(matches) == 1:
-        return matches[0]
-    if matches:
-        print(f"Error: ambiguous task name '{task_name}' matches:", file=sys.stderr)
-        for match in matches:
-            print(f"  - {match.name}", file=sys.stderr)
-        print("Pass the full task directory name.", file=sys.stderr)
+    # Try suffix matches: "my-task" matches "01-21-my-task", then the current
+    # developer's "01-21-my-task-<developer>" (task dirs carry an assignee suffix).
+    suffixes = [f"-{task_name}"]
+    from .paths import get_developer
+    developer = re.sub(r"-+", "-", re.sub(r"[^a-z0-9]", "-", (get_developer(tasks_dir.parent.parent) or "").lower())).strip("-")
+    if developer and not task_name.endswith(f"-{developer}"):
+        suffixes.append(f"-{task_name}-{developer}")
+    for suffix in suffixes:
+        matches = sorted(
+            d for d in tasks_dir.iterdir()
+            if d.is_dir() and d.name.endswith(suffix)
+        )
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            print(f"Error: ambiguous task name '{task_name}' matches:", file=sys.stderr)
+            for match in matches:
+                print(f"  - {match.name}", file=sys.stderr)
+            print("Pass the full task directory name.", file=sys.stderr)
+            return None
 
     return None
 

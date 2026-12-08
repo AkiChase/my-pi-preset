@@ -1,9 +1,9 @@
 {
   "schemaVersion": 4,
-  "runtimeReleaseId": "pi-trellis-runtime-v1-3c07348366d9e42b0947d2e2b3730e8679171ed7057d01146266c8919bae2ad5",
+  "runtimeReleaseId": "pi-trellis-runtime-v1-a4ca4679f17ea013edb2ea3de3c6a858617c1e2c41c578dcf919a1017021d9a9",
   "files": {
     ".trellis/scripts/add_session.py": {
-      "sha256": "432c29b3adcd3510f86b63803f6ecefc3901f3ee623ffda3e0b693ad83ca730c",
+      "sha256": "4f5c78d334084f3f5fd331c2f28a8359037ace4a94562c32f19dfd8033f5be3e",
       "kind": "runtime",
       "source": "runtime/add_session.py"
     },
@@ -18,7 +18,7 @@
       "source": "runtime/common/active_task.py"
     },
     ".trellis/scripts/common/config.py": {
-      "sha256": "3c5da451d9d6def308305c4f7b803408344847264234d7ee8e55418408e5ac6b",
+      "sha256": "884c8035700c2e552dee4d947eced0468deafda37d03c74643fe675822262f38",
       "kind": "runtime",
       "source": "runtime/common/config.py"
     },
@@ -28,7 +28,7 @@
       "source": "runtime/common/developer.py"
     },
     ".trellis/scripts/common/git.py": {
-      "sha256": "6d93ac9085c6811ed75c92c75929741f92b1774365df508bfbc54dae9ce4f5d8",
+      "sha256": "69d3d0c453e41c61bdc03577ffd1102ad2bec672c786ef86c2654b028e85034c",
       "kind": "runtime",
       "source": "runtime/common/git.py"
     },
@@ -58,7 +58,7 @@
       "source": "runtime/common/paths.py"
     },
     ".trellis/scripts/common/safe_commit.py": {
-      "sha256": "edf0d18627fe561e5b475706c84cebd8270e2ab6914438205adeac987a89fea3",
+      "sha256": "117627f50d2abaa2f011a0724e78ca7b90abd4847c036d695cc56ed28f284dfd",
       "kind": "runtime",
       "source": "runtime/common/safe_commit.py"
     },
@@ -73,17 +73,17 @@
       "source": "runtime/common/task_context.py"
     },
     ".trellis/scripts/common/task_store.py": {
-      "sha256": "eeb7e7286215f1121d67e8cc1841af283d91f8b8a690ac5d7af9ceb9199cd85a",
+      "sha256": "a1ed49fe4261a3d73bcfecff81b5644381cc736da1ad6738cc7175460fd57d3a",
       "kind": "runtime",
       "source": "runtime/common/task_store.py"
     },
     ".trellis/scripts/common/task_utils.py": {
-      "sha256": "89f9aa4709848d5ea69b31f1f079ca0743c8425fb98bab15edba3c376e81462b",
+      "sha256": "52d2e7de611ccf2711d198421b853b4f1c0a51dd01219ba0447990c252a72541",
       "kind": "runtime",
       "source": "runtime/common/task_utils.py"
     },
     ".trellis/scripts/common/tasks.py": {
-      "sha256": "88159cb42455e07af03aa716d1596ad76ed6647b82075dc01c492ec44809f87b",
+      "sha256": "c4f4488c993360adf1836fd4d206578d0bfeb0618d68be411fd1da4f32e463c2",
       "kind": "runtime",
       "source": "runtime/common/tasks.py"
     },
@@ -118,7 +118,7 @@
       "source": "runtime/init_developer.py"
     },
     ".trellis/scripts/task.py": {
-      "sha256": "b644b96eaa395d0fe935853c82ca3e0da6f049a1f0a6fa32019ad51e7c252b24",
+      "sha256": "5750b798b3bd231ff5ddb1e562da8dc77cd95371b2b5aefa0c2b6bfea267bdec",
       "kind": "runtime",
       "source": "runtime/task.py"
     },
@@ -158,7 +158,7 @@
       "source": "runtime/pi_trellis_worktree/manager.py"
     },
     ".trellis/scripts/common/task_records.py": {
-      "sha256": "036a46fd0b558a67f4e25f38d9741fab8a90cd7879e8419893ac65eb8a58c880",
+      "sha256": "88818f5cbc7a487934dfd7a0da0bda862ea5150773b277125bd5edaabaa4bfac",
       "kind": "runtime",
       "source": "runtime/common/task_records.py"
     },
@@ -183,7 +183,7 @@
       "source": "runtime/pi_trellis_worktree/diagnostics.py"
     },
     ".trellis/scripts/diagnostics.py": {
-      "sha256": "90d2dc86b52a50cd3f6868659ee7799aa20ead95af6f4253ec6cdd220ccbbf2f",
+      "sha256": "f32878e70450633ff2657228890b02701b89760845b884740f46f55b0d6139bd",
       "kind": "runtime",
       "source": "runtime/diagnostics.py"
     }
@@ -257,7 +257,7 @@
       "source": "skills/trellis-before-dev/SKILL.md"
     },
     ".pi/skills/trellis-brainstorm/SKILL.md": {
-      "sha256": "23a77f33cd72d7199d3db2aeb782f6a1ee80dcfcc4ad5b423a153957b6157f3b",
+      "sha256": "6667081bc922239bdc620b1a1686fe467906b46e290e8d44394b8db6d3604b20",
       "source": "skills/trellis-brainstorm/SKILL.md"
     },
     ".pi/skills/trellis-break-loop/SKILL.md": {
@@ -385,7 +385,7 @@
       "source": "skills/trellis-spec-bootstrap/SKILL.md"
     },
     ".pi/skills/trellis-start/SKILL.md": {
-      "sha256": "5672e38b65266c0b748e2a4e2f8c1101b69874a4b2bfe515bc10d74555afe12c",
+      "sha256": "0d9941d0a8d472139be55fcd0461a340c3b9ef1042768f1251a7c11220a3274a",
       "source": "skills/trellis-start/SKILL.md"
     },
     ".pi/skills/trellis-update-spec/SKILL.md": {

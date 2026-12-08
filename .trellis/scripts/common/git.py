@@ -140,6 +140,20 @@ def current_branch_name(repo_root: Path) -> str | None:
     return out.strip() or None
 
 
+def local_default_branch(repo_root: Path) -> str | None:
+    """The default branch from the local ``refs/remotes/origin/HEAD`` only.
+
+    Unlike ``resolve_default_branch`` this never falls back to
+    ``git remote show origin``, so it cannot touch the network.
+    """
+    rc, out, _ = run_git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], cwd=repo_root)
+    prefix = "refs/remotes/origin/"
+    ref = out.strip()
+    if rc != 0 or not ref.startswith(prefix):
+        return None
+    return ref[len(prefix):] or None
+
+
 def has_git_remote(repo_root: Path) -> bool:
     """Whether the repository has at least one configured remote."""
     rc, out, _ = run_git(["remote"], cwd=repo_root)
