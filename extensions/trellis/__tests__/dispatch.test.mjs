@@ -163,10 +163,10 @@ test('dispatch requires ready, uses target cwd/off, returns real id and prevents
  assert.equal(f.replies[0].options.cwd,c.binding.worktreePath);assert.equal(f.replies[0].options.isolation,'off');
  const authority=JSON.parse(f.replies[0].prompt.split('\n')[3].slice('Trellis authority: '.length));assert.deepEqual(Object.keys(authority),['sourceRoot','executionRoot','requirementsFingerprint']);assert.equal(parseDispatchFacts(f.replies[0].prompt).executionRoot,f.replies[0].options.cwd);assert.doesNotMatch(f.replies[0].prompt,/spec\.md|raw SHA-256|source label|bytes/);
  assert.match(f.replies[0].prompt,/Review base:/);assert.doesNotMatch(f.replies[0].prompt,/BASE target spec|trellis-hook-injected/);assert.match(f.replies[0].prompt,/Source authority contract/);
- await assert.rejects(f.dispatch('trellis-check'),/running\/unknown/);
- f.bus.emit('subagents:completed',{id:'agent-1'});
- assert.deepEqual(managedRecords(c.binding),[]);
+ assert.doesNotMatch(first.content[0].text,/Also running/);
  const second=await f.dispatch('trellis-check');assert.equal(second.details.agentId,'agent-2');
+ assert.match(second.content[0].text,/Also running for this task: trellis-implement \(agent-1\)\. Coordinate file scope/);assert.equal(managedRecords(c.binding).length,2);
+ f.bus.emit('subagents:completed',{id:'agent-1'});assert.deepEqual(managedRecords(c.binding).map(r=>r.agentId),['agent-2']);
  f.bus.emit('subagents:failed',{id:'agent-2',error:'cancelled'});assert.deepEqual(managedRecords(c.binding),[]);
 });
 
@@ -211,7 +211,6 @@ test('dispatch with default task works; stop requires null agent/prompt and wait
   stopped=undefined;await assert.rejects(f.call(input),/does not apply to stop|is empty/);assert.equal(stopped,undefined);assert.equal(managedRecords(c.binding)[0].state,'running');
  }
  const result=await f.call({action:'stop',task:'null'});assert.equal(stopped.agentId,'agent-1');assert.deepEqual(result.details.agentIds,['agent-1']);assert.equal(managedRecords(c.binding)[0].state,'running');
- await assert.rejects(f.dispatch(),/running\/unknown/);
  f.bus.emit('subagents:completed',{id:'agent-1'});assert.deepEqual(managedRecords(c.binding),[]);
  for(const input of [{agent:'trellis-implement',prompt:''},{agent:'trellis-implement',prompt:'   '},{action:'invalid'},{task:' ',agent:'trellis-implement',prompt:'work'},{agent:''}])await assert.rejects(f.call(input));
 });
@@ -239,7 +238,7 @@ test('spawn failure stays unknown while its host lives and is released with the 
  const f=await stateFixture(t),c=f.prepared;f.failSpawn('ambiguous spawn failed');
  await assert.rejects(f.dispatch(),/ambiguous spawn/);const [record]=managedRecords(c.binding);assert.equal(record.state,'unknown');assert.equal(record.ownerPid,process.pid);assert.equal(record.agentId,undefined);
  await assert.rejects(f.run({action:'recover'}),/still alive/);assert.equal(managedRecords(c.binding)[0].state,'unknown');
- await assert.rejects(f.dispatch(),/running\/unknown/);
+ f.failSpawn(undefined);const next=await f.dispatch();assert.match(next.content[0].text,/Also running for this task: trellis-implement \(agent id unknown\)/);
  f.handlers.get('session_shutdown')();assert.deepEqual(managedRecords(c.binding),[]);
 });
 
@@ -287,13 +286,14 @@ test('unbound source dispatch uses shared cwd, current materials, no binding and
  const authority=JSON.parse(f.replies[0].prompt.split('\n')[3].slice('Trellis authority: '.length));assert.deepEqual(Object.keys(authority),['sourceRoot','executionRoot','requirementsFingerprint']);assert.equal(parseDispatchFacts(f.replies[0].prompt).executionRoot,f.replies[0].options.cwd);assert.doesNotMatch(f.replies[0].prompt,/spec\.md|raw SHA-256|source label|bytes/);
  assert.doesNotMatch(f.replies[0].prompt,/UNCOMMITTED source material|trellis-hook-injected/);assert.match(f.replies[0].prompt,/Trellis authority:/);assert.match(f.replies[0].prompt,/Shared directory: Other agents/);
  assert.doesNotMatch(f.replies[0].prompt,/Review base:|Trellis material revision:/);assert.equal(readBinding(f.root,f.task),undefined);
- await assert.rejects(f.dispatch(),/running\/unknown/);await assert.rejects(f.run(),/source execution/);
+ const overlap=await f.dispatch();assert.match(overlap.content[0].text,/Also running for this task: trellis-implement \(agent-1\)/);await assert.rejects(f.run(),/source execution/);
+ f.bus.emit('subagents:completed',{id:'agent-2'});
  const other='.trellis/tasks/other';f.put(other+'/task.json','{"status":"in_progress"}');f.put(other+'/prd.md','Other');f.put(other+'/implement.jsonl','{"file":".trellis/spec/spec.md"}');
- const second=await f.call({task:other,agent:'trellis-implement',prompt:'other work'});assert.equal(second.details.agentId,'agent-2');
+ const second=await f.call({task:other,agent:'trellis-implement',prompt:'other work'});assert.equal(second.details.agentId,'agent-3');assert.doesNotMatch(second.content[0].text,/Also running/);
  assert.equal(sourceRecords(f)[0].state,'running');f.bus.emit('subagents:completed',{id:'agent-1'});assert.deepEqual(sourceRecords(f),[]);
- await f.dispatch('trellis-check');assert.equal(sourceRecords(f)[0].agentId,'agent-3');
+ await f.dispatch('trellis-check');assert.equal(sourceRecords(f)[0].agentId,'agent-4');
  f.bus.emit('subagents:completed',{id:'agent-1'});assert.equal(sourceRecords(f)[0].state,'running');
- f.bus.emit('subagents:completed',{id:'agent-3'});f.put(f.task+'/task.json','{"status":"planning"}');await assert.rejects(f.dispatch(),/in_progress/);assert.equal(f.replies.length,3);
+ f.bus.emit('subagents:completed',{id:'agent-4'});f.put(f.task+'/task.json','{"status":"planning"}');await assert.rejects(f.dispatch(),/in_progress/);assert.equal(f.replies.length,4);
  f.put(f.task+'/task.json','{"status":"in_progress"}');f.bus.on('subagents:rpc:ping',()=>f.put(f.task+'/task.json','{"status":"planning"}'));await assert.rejects(f.dispatch(),/in_progress/);assert.deepEqual(sourceRecords(f),[]);
 });
 test('source early terminal, stop and shutdown preserve lifecycle truth',async t=>{
@@ -309,7 +309,8 @@ test('source dispatch status and lock-time binding changes reject before spawn',
  await assert.rejects(f.dispatch(),/in_progress/);assert.deepEqual(sourceRecords(f),[]);
 });
 test('source ambiguous startup stays unknown until its host closes',async t=>{
- const f=await stateFixture(t,false);f.failSpawn('ambiguous source spawn');await assert.rejects(f.dispatch(),/ambiguous/);assert.equal(sourceRecords(f)[0].state,'unknown');await assert.rejects(f.dispatch(),/running\/unknown/);
+ const f=await stateFixture(t,false);f.failSpawn('ambiguous source spawn');await assert.rejects(f.dispatch(),/ambiguous/);assert.equal(sourceRecords(f)[0].state,'unknown');
+ f.failSpawn(undefined);assert.match((await f.dispatch()).content[0].text,/Also running for this task: trellis-implement \(agent id unknown\)/);
  f.handlers.get('session_shutdown')();assert.deepEqual(sourceRecords(f),[]);
 });
 test('source shutdown inside spawn releases the record without reviving a lease',async t=>{
@@ -317,7 +318,7 @@ test('source shutdown inside spawn releases the record without reviving a lease'
  assert.deepEqual(sourceRecords(f),[]);
 });
 
-test('records of exited or closed owners are stale and pruned; live foreign owners still block',async t=>{
+test('records of exited or closed owners are stale and pruned; live foreign owners are reported',async t=>{
  const f=await stateFixture(t,false);
  const base={...sourceIdentity(f),version:1,mode:'source',role:'trellis-implement',state:'running',createdAt:new Date().toISOString(),agentId:'foreign'};
  const put=record=>{mkdirSync(sourceExecutionDir(record),{recursive:true});writeFileSync(sourceExecutionFile(record),JSON.stringify(record));return record;};
@@ -326,10 +327,11 @@ test('records of exited or closed owners are stale and pruned; live foreign owne
  put({...base,requestId:'00000000-0000-4000-8000-000000000002',ownerPid:process.pid,ownerToken:'closed-host'});
  const first=await f.dispatch();assert.equal(first.details.agentId,'agent-1');assert.deepEqual(sourceRecords(f).map(r=>r.agentId),['agent-1']);
  f.bus.emit('subagents:completed',{id:'agent-1'});
- // Another live Pi process (the parent of this test) keeps its lease.
+ // Another live Pi process (the parent of this test) keeps its lease and is reported.
  put({...base,requestId:'00000000-0000-4000-8000-000000000003',ownerPid:process.ppid,ownerToken:'other-process'});
- await assert.rejects(f.dispatch(),/running\/unknown trellis-implement/);await assert.rejects(f.dispatch('trellis-research'),/running\/unknown/);
- assert.equal(sourceRecords(f).length,1);
+ const next=await f.dispatch();assert.match(next.content[0].text,/Also running for this task: trellis-implement \(foreign\)/);
+ f.bus.emit('subagents:completed',{id:next.details.agentId});assert.deepEqual(sourceRecords(f).map(r=>r.agentId),['foreign']);
+ await assert.rejects(f.run({confirm:false}),/source execution/);
 });
 test('source record reader interoperates with Python create preview and rejects malformed leases',async t=>{
  const f=await fixture(t);await f.dispatch();
@@ -355,22 +357,24 @@ test('invalid source execution blocks Python create and dispatch before mutation
  assert.equal((await f.run({confirm:false})).preview,true);
 });
 
-test('research agents share a task while implement/check stay exclusive',async t=>{
+test('any roles share a task, report each other and stop together',async t=>{
  for(const managed of [false,true]) await t.test(managed?'managed':'source',async child=>{
   const f=managed?await readyFixture(child):await fixture(child);const records=()=>managed?managedRecords(f.prepared.binding):sourceRecords(f);
-  const r1=await f.dispatch('trellis-research'),r2=await f.dispatch('trellis-research');
-  assert.deepEqual([r1.details.agentId,r2.details.agentId],['agent-1','agent-2']);assert.equal(records().length,2);
-  for(const role of ['trellis-implement','trellis-check'])await assert.rejects(f.dispatch(role),/running\/unknown trellis-research/);
+  const r1=await f.dispatch('trellis-research'),r2=await f.dispatch('trellis-research'),impl=await f.dispatch('trellis-implement'),check=await f.dispatch('trellis-check');
+  assert.deepEqual([r1,r2,impl,check].map(r=>r.details.agentId),['agent-1','agent-2','agent-3','agent-4']);assert.equal(records().length,4);
+  assert.doesNotMatch(r1.content[0].text,/Also running/);
+  assert.match(check.content[0].text,/Also running for this task: (?=.*trellis-research \(agent-1\))(?=.*trellis-research \(agent-2\))(?=.*trellis-implement \(agent-3\))/);
+  // Lifecycle writes still wait for every running execution.
+  if(managed){await assert.rejects(f.run({action:'prepare'}),/active|unknown/);await assert.rejects(f.run({action:'remove',integratedInto:'HEAD'}),/running|unknown/);}
+  else await assert.rejects(f.run({confirm:false}),/source execution/);
   // Terminal evidence removes only its own record, even while another operation holds the lock.
   const {acquireBindingLock}=await import('../lib/bindings.ts');const release=acquireBindingLock(f.root);
   try{f.bus.emit('subagents:completed',{id:'agent-1'});}finally{release();}
-  assert.deepEqual(records().map(r=>r.agentId),['agent-2']);
-  let stopped=[];f.bus.on('subagents:rpc:stop',({requestId,agentId})=>{stopped.push(agentId);f.bus.emit('subagents:rpc:stop:reply:'+requestId,{success:true});});
-  const r3=await f.dispatch('trellis-research');const stop=await f.call({action:'stop'});
-  assert.deepEqual(stopped.sort(),['agent-2',r3.details.agentId].sort());assert.deepEqual(stop.details.agentIds.sort(),stopped);assert.equal(records().length,2);
-  f.bus.emit('subagents:failed',{id:'agent-2'});f.bus.emit('subagents:completed',{id:r3.details.agentId});assert.deepEqual(records(),[]);
-  const impl=await f.dispatch('trellis-implement');await assert.rejects(f.dispatch('trellis-research'),/running\/unknown trellis-implement/);
-  f.bus.emit('subagents:completed',{id:impl.details.agentId});assert.deepEqual(records(),[]);
+  assert.deepEqual(records().map(r=>r.agentId).sort(),['agent-2','agent-3','agent-4']);
+  const stopped=[];f.bus.on('subagents:rpc:stop',({requestId,agentId})=>{stopped.push(agentId);f.bus.emit('subagents:rpc:stop:reply:'+requestId,{success:true});});
+  const stop=await f.call({action:'stop'});
+  assert.deepEqual(stopped.sort(),['agent-2','agent-3','agent-4']);assert.deepEqual(stop.details.agentIds.sort(),stopped);assert.equal(records().length,3);
+  for(const id of stopped)f.bus.emit('subagents:failed',{id});assert.deepEqual(records(),[]);
  });
 });
 test('Python source decoder matches UTF16 astral and escaped surrogate bounds',async t=>{
@@ -488,8 +492,8 @@ const smoke=new Set([
  'target checkout size and changes during rendering do not block managed spawn',
  'selected role isolation: broken check does not block implement/research, but invalid role source spawns zero',
  'source/managed source requirements changed after first role query refuse spawn with no lease',
- 'research agents share a task while implement/check stay exclusive',
- 'records of exited or closed owners are stale and pruned; live foreign owners still block',
+ 'any roles share a task, report each other and stop together',
+ 'records of exited or closed owners are stale and pruned; live foreign owners are reported',
  'invalid source execution blocks Python create and dispatch before mutation and preserves record',
  'spawn failure stays unknown while its host lives and is released with the host',
 ]);

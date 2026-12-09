@@ -31,3 +31,16 @@
 
 - 已删除本仓库 `.trellis/.runtime/pi-trellis/` 下全部旧格式记录（43 个 source 记录 + 1 个 managed 记录；其中 `10-14-subagent-parent-messaging` 为 owner 已死的 `unknown`，即本次修复的卡死场景）。
 - 本仓库部署的 `.trellis/scripts/` 尚未更新（需通过 Update resources，单独确认）；更新前，新版本扩展会因 runtime release 不一致拒绝 dispatch。
+
+## 阶段 2：任意角色并发 + 提醒（用户追加批准）
+
+- `execution-records.ts`：`admit()` 替换为 `concurrencyNotice()`；`subagent-rpc.ts` 去掉角色准入，派发结果追加同任务其他运行中执行；tool 描述同步。
+- 测试：并发用例改为 `any roles share a task, report each other and stop together`（两种模式；含生命周期操作仍被阻止、锁内终态只删自身、stop 全部）；原先断言拒绝并发的用例改为断言提示文本。
+- protocol、spec、PRD、design（2.4 节）同步。
+
+| 命令 | 结果 |
+| --- | --- |
+| `pnpm typecheck` | PASS |
+| `DISPATCH_ALL=1 node --test …/source-executions.test.mjs …/dispatch.test.mjs …/worktree-cli.test.mjs …/preparation.test.mjs`（临时开关，已移除） | PASS 53/53 |
+| `node --test extensions/trellis/__tests__/*.test.mjs`（自然退出） | PASS 503 |
+| `pnpm check` | PASS 2207/2207 |

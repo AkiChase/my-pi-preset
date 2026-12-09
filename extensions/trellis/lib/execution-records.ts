@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
-import type { TrellisRole } from "./task-context.ts";
 
 /** One record file per dispatch, named by its request UUID. */
 export const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -69,9 +68,8 @@ export function removeRecord(file: string): void {
 	try { unlinkSync(file); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
 }
 
-/** Research may share a directory with research; implement/check need it exclusively. */
-export function admit(role: TrellisRole, active: readonly { role: string }[]): void {
-	if (!active.length) return;
-	if (role === "trellis-research" && active.every((record) => record.role === "trellis-research")) return;
-	throw new Error(`Task has running/unknown ${[...new Set(active.map((record) => record.role))].join(", ")}; ${role} cannot run concurrently`);
+/** Concurrent dispatch is allowed; tell main which executions of the task are already running. */
+export function concurrencyNotice(active: readonly { role: string; agentId?: string }[]): string {
+	if (!active.length) return "";
+	return `\nAlso running for this task: ${active.map((record) => `${record.role} (${record.agentId ?? "agent id unknown"})`).join(", ")}. Coordinate file scope; agents share the directory.`;
 }

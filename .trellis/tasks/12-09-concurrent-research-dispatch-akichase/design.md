@@ -57,6 +57,14 @@
 
 旧的单文件记录（`source-executions/<hash>.json`、`execution-<bindingId>.json`）新代码完全不读、不写、不删。升级前由用户人工确保没有仍在运行的派发（已确认）；残留旧文件无害，可手动删除。版本隔离由 runtime release 校验保证：改动 runtime 后 `releaseId` 变化，项目执行 Update resources 前新版本无法 dispatch。
 
+## 2.4 追加变更：任意角色并发 + 提醒（2026-12-09 用户批准）
+
+第 1 节表格与 3.3 节 `admit()` 已被取代：
+
+- 同一任务允许任意角色并发派发，source 与 managed 一致。理由：共享目录中不同任务的 implement 本就可同时写同一目录，靠主 agent 分配文件范围；同任务内硬性独占没有技术必要。
+- `admit()` 替换为 `concurrencyNotice(active)`：派发前（锁内、写入本条记录前）读取该任务其他运行中记录，在结果文本追加 `Also running for this task: <role> (<agentId>|agent id unknown), …. Coordinate file scope; agents share the directory.`；没有则为空。
+- 运行中记录仍阻止 worktree `prepare` / `recover` / `remove` 与未绑定任务的 `create` / `adopt`；stop 仍停止全部。
+
 ## 2.3 实现差异说明（以实际代码为准）
 
 - 公共逻辑集中在新文件 `extensions/trellis/lib/execution-records.ts`：`admit()`、目录列举 `listRecords()`（UUID 文件名、64 条上限、ENOENT 视为不存在、解析失败即报错）、`removeRecord()`、owner 存活判断 `ownerAlive()` / `isActive()`、宿主令牌 `registerHost()`。

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { canonicalPath } from '../lib/config.ts';
 import { activeSourceExecutions, listSourceExecutions, pruneSourceExecutions, removeSourceExecution, sourceExecutionDir, sourceExecutionFile, writeSourceExecution } from '../lib/source-executions.ts';
-import { admit, MAX_RECORDS, ownerAlive, registerHost } from '../lib/execution-records.ts';
+import { concurrencyNotice, MAX_RECORDS, ownerAlive, registerHost } from '../lib/execution-records.ts';
 const ID='00000000-0000-4000-8000-000000000001', ID2='00000000-0000-4000-8000-000000000002';
 function fixture(t) {
  const root=canonicalPath(mkdtempSync(join(tmpdir(),'source-execution-')));t.after(()=>rmSync(root,{recursive:true,force:true}));
@@ -34,11 +34,9 @@ test('owner liveness: closed same-process hosts and exited processes are stale a
  host.release();assert.equal(ownerAlive(record),false);assert.deepEqual(activeSourceExecutions(record),[]);
  pruneSourceExecutions(record);assert.deepEqual(readdirSync(sourceExecutionDir(record)),[]);
 });
-test('admission lets research share a task and keeps implement/check exclusive',()=>{
- for(const role of ['trellis-research','trellis-implement','trellis-check'])admit(role,[]);
- admit('trellis-research',[{role:'trellis-research'},{role:'trellis-research'}]);
- for(const role of ['trellis-implement','trellis-check'])assert.throws(()=>admit(role,[{role:'trellis-research'}]),/running\/unknown trellis-research/);
- for(const held of ['trellis-implement','trellis-check'])assert.throws(()=>admit('trellis-research',[{role:'trellis-research'},{role:held}]),new RegExp(held));
+test('concurrency notice lists every other running execution and is empty when alone',()=>{
+ assert.equal(concurrencyNotice([]),'');
+ assert.equal(concurrencyNotice([{role:'trellis-research',agentId:'a-1'},{role:'trellis-implement'}]),'\nAlso running for this task: trellis-research (a-1), trellis-implement (agent id unknown). Coordinate file scope; agents share the directory.');
 });
 test('source invalid JSON, owner, identity, state, name, null, oversized and symlink records fail closed',t=>{
  const {root,record}=fixture(t);const file=sourceExecutionFile(record);mkdirSync(join(file,'..'),{recursive:true});

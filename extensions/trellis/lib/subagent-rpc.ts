@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { acquireBindingLock, sameIdentity, type WorktreeBinding } from "./bindings.ts";
 import { activeExecutions, executionDir, pruneExecutions, removeExecution, writeExecution, type ExecutionRecord } from "./executions.ts";
-import { admit, registerHost } from "./execution-records.ts";
+import { concurrencyNotice, registerHost } from "./execution-records.ts";
 import { queryWorktree, requireMaterials, type MaterialRole } from "./worktree-query.ts";
 import { canonicalPath, validateText } from "./config.ts";
 import { assembleDispatchPrompt, isTrellisRole, readTaskRecord, requireDispatchStatus, type TrellisRole } from "./task-context.ts";
@@ -87,7 +87,7 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 	});
 	pi.registerTool({
 		name: "trellis_dispatch", label: "Trellis Dispatch",
-		description: "Dispatch an approved Trellis role in the shared source directory when unbound, or its prepared managed worktree when bound. Research accepts planning or in_progress tasks; implement/check require in_progress. Several research agents may run for one task at once; implement/check need the task's directory exclusively. Dispatch never starts or approves a task. Never creates worktrees or falls back from a binding. Returns a real agent ID. Stop requests provider cancellation for every running execution of the task and retains occupancy until terminal evidence. Main coordinates shared-directory edits and phases. Use agent_manage status/output/wait with the returned agent_id; successful final retrieval consumes that run. Use subagent_message with agent_id/message to steer a running agent.",
+		description: "Dispatch an approved Trellis role in the shared source directory when unbound, or its prepared managed worktree when bound. Research accepts planning or in_progress tasks; implement/check require in_progress. Any roles may run concurrently for one task; the result lists other running executions of the task so main can coordinate file scope. Dispatch never starts or approves a task. Never creates worktrees or falls back from a binding. Returns a real agent ID. Stop requests provider cancellation for every running execution of the task and retains occupancy until terminal evidence. Main coordinates shared-directory edits and phases. Use agent_manage status/output/wait with the returned agent_id; successful final retrieval consumes that run. Use subagent_message with agent_id/message to steer a running agent.",
 		parameters: { type: "object", properties: {
 			action: { type: "string", enum: ["dispatch", "stop"], description: "\"dispatch\" starts a role; \"stop\" stops the task's running executions" },
 			agent: { type: "string", enum: ["trellis-implement", "trellis-check", "trellis-research", "null"], description: "Trellis role for dispatch; \"null\" for stop" },
@@ -142,13 +142,11 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 			try {
 				if (!initialBinding) {
 					pruneSourceExecutions(identity);
-					admit(role, activeSourceExecutions(identity));
 					const selectedRole = role.slice("trellis-".length) as MaterialRole;
 					const assertSource = async () => {
 						const latest = await queryWorktree(ctx.cwd, task, false, signal, false, selectedRole);
 						if (latest.binding) throw new Error("Task became bound before source dispatch; inspect and retry");
 						requireDispatchStatus(role, readTaskRecord(source.root, task).status);
-						admit(role, activeSourceExecutions(identity));
 						return requireMaterials(latest);
 					};
 					const facts = await assertSource();
@@ -157,12 +155,13 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 					if (final.sourceFingerprint !== facts.sourceFingerprint) throw new Error("Source materials changed during prompt rendering; inspect and retry dispatch");
 					signal?.throwIfAborted();
 					if (shuttingDown) throw new Error("Host session shut down before spawn");
+					const notice = concurrencyNotice(activeSourceExecutions(identity));
 					const record: SourceExecution = { ...identity, version: 1, mode: "source", requestId: randomUUID(), role, state: "starting", ownerPid: process.pid, ownerToken: host.token, createdAt: new Date().toISOString() };
 					writeSourceExecution(record);
 					const owned: OwnedRecord = { kind: "source", record };
 					ownedRecords.set(record.requestId, owned);
 					const agentId = await spawnOwned(owned, prompt, source.root, args.model);
-					return { content: [{ type: "text", text: `Agent ID: ${agentId}\nDirectory: ${source.root}\nShared source directory — no filesystem isolation. Coordinate overlapping edits.\nUse agent_manage status/output/wait with agent_id=${agentId}; subagent_message uses agent_id/message for running agents.` }], details: { agentId, mode: "source", cwd: source.root } };
+					return { content: [{ type: "text", text: `Agent ID: ${agentId}\nDirectory: ${source.root}\nShared source directory — no filesystem isolation. Coordinate overlapping edits.${notice}\nUse agent_manage status/output/wait with agent_id=${agentId}; subagent_message uses agent_id/message for running agents.` }], details: { agentId, mode: "source", cwd: source.root } };
 				}
 				const selectedRole = role.slice("trellis-".length) as MaterialRole;
 				const latest = await queryWorktree(ctx.cwd, task, true, signal, true, selectedRole);
@@ -171,7 +170,6 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 				const facts = requireMaterials(latest);
 				if (!await adapterConfigured(executionBinding.worktreePath)) throw new Error("Persist the my-pi-preset package (its extensions/trellis.ts entry) in target/user settings so the managed child can load the context adapter; no child was started");
 				pruneExecutions(executionBinding);
-				admit(role, activeExecutions(executionBinding));
 				const prompt = assembleDispatchPrompt({ prompt: `Review base: ${executionBinding.baseCommit}\n\n${args.prompt}`, contextId: executionBinding.contextId, role, materials: facts, executionRoot: executionBinding.worktreePath });
 				const final = await queryWorktree(ctx.cwd, task, true, signal, true, selectedRole);
 				if (!final.binding || !sameIdentity(final.binding, executionBinding) || requireMaterials(final).sourceFingerprint !== facts.sourceFingerprint) throw new Error("Materials or binding changed during prompt rendering; inspect and retry dispatch");
@@ -179,12 +177,13 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 				signal?.throwIfAborted();
 				if (shuttingDown) throw new Error("Host session shut down before spawn");
 				const binding = executionBinding;
+				const notice = concurrencyNotice(activeExecutions(binding));
 				const record: ExecutionRecord = { bindingId: binding.bindingId, requestId: randomUUID(), role, state: "starting", ownerPid: process.pid, ownerToken: host.token, createdAt: new Date().toISOString(), materialRevision: facts.revision, sourceFingerprint: facts.sourceFingerprint };
 				writeExecution(binding, record);
 				const owned: OwnedRecord = { kind: "managed", binding, record };
 				ownedRecords.set(record.requestId, owned);
 				const agentId = await spawnOwned(owned, prompt, binding.worktreePath, args.model);
-				return { content: [{ type: "text", text: `Agent ID: ${agentId}\nWorktree: ${binding.worktreePath}\nBinding: ${binding.bindingId}\nUse agent_manage status/output/wait with agent_id=${agentId}; subagent_message uses agent_id/message for running agents. No automatic next phase or cleanup.` }], details: { agentId, bindingId: binding.bindingId, mode: "managed", cwd: binding.worktreePath } };
+				return { content: [{ type: "text", text: `Agent ID: ${agentId}\nWorktree: ${binding.worktreePath}\nBinding: ${binding.bindingId}${notice}\nUse agent_manage status/output/wait with agent_id=${agentId}; subagent_message uses agent_id/message for running agents. No automatic next phase or cleanup.` }], details: { agentId, bindingId: binding.bindingId, mode: "managed", cwd: binding.worktreePath } };
 			} finally { release(); }
 		},
 	});

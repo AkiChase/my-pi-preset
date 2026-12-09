@@ -50,7 +50,7 @@ python3 .trellis/scripts/worktree.py status --task .trellis/tasks/<slug> --json
 
 ## 停止、恢复与清理
 
-每次派发一条执行记录，执行结束即删除。同一任务可同时运行多个 research；implement/check 要求该任务目录没有其他运行中执行，运行中的 implement/check 也会阻止新的 research。运行中记录（starting/running/unknown）同时阻止管理写操作。`trellis_dispatch { "action": "stop", "agent": "null", "task": "...", "prompt": "null" }` 对该任务全部运行中执行请求停止，终态证据才释放占用；单独停止某个 agent 用 `agent_manage stop`。子 agent 随派发它的会话结束：会话关闭或 reload 时释放自身记录，owner 进程已退出的记录视为过期，不再阻止派发。不自动重试派发。
+每次派发一条执行记录，执行结束即删除。同一任务可同时派发任意角色；若已有运行中执行，派发结果会列出其角色与 agent ID，主 agent 据此协调文件范围。运行中记录（starting/running/unknown）阻止管理写操作（prepare/recover/remove、未绑定任务的 create/adopt）。`trellis_dispatch { "action": "stop", "agent": "null", "task": "...", "prompt": "null" }` 对该任务全部运行中执行请求停止，终态证据才释放占用；单独停止某个 agent 用 `agent_manage stop`。子 agent 随派发它的会话结束：会话关闭或 reload 时释放自身记录，owner 进程已退出的记录视为过期，不再阻止派发。不自动重试派发。
 
 托管 `recover` 要求所有执行记录的 owner 都已退出，删除这些记录并重置准备状态后再准备；不能修复任意身份、源引用或缺失运行时。正常中断无需 recover。残留锁需人工检查，不猜 stale 删除。
 

@@ -2,7 +2,7 @@
 
 ## Goal
 
-`trellis_dispatch` 目前对同一任务只允许一个执行（source 模式按 taskDir 只有一条 `source-executions/<hash>.json`，managed 模式按 binding 只有一条 `execution-<bindingId>.json`）。目标是允许同一任务同时运行多个 `trellis-research`，`trellis-implement` / `trellis-check` 保持独占。
+`trellis_dispatch` 目前对同一任务只允许一个执行（source 模式按 taskDir 只有一条 `source-executions/<hash>.json`，managed 模式按 binding 只有一条 `execution-<bindingId>.json`）。目标是允许同一任务同时运行多个执行（最初只放开 research，后经用户批准扩展到所有角色，并在派发结果中提示同任务的其他运行中执行）。
 
 ## 现状（已核实）
 
@@ -13,10 +13,10 @@
 
 ## Requirements（草案）
 
-- 准入规则：
-  - research 可与其他活动 research 并发；
-  - implement/check 要求该任务无任何活动执行；
-  - 存在活动 implement/check 时拒绝 research。
+- 准入规则（2026-12-09 用户追加批准，取代原“implement/check 独占”）：
+  - 同一任务允许任意角色并发派发，source 与 managed 模式一致；
+  - 派发时若该任务已有运行中执行，在返回结果中列出（角色 + agentId），由主 agent 协调文件范围；
+  - worktree `prepare` / `recover` / `remove` 及 source 任务 `create` / `adopt` 仍要求无运行中执行。
 - 每次执行独立记录（按 requestId），终态回写与 host 重启后的 agentId 发现按单条记录处理。
 - 不兼容旧格式单记录文件；升级时由用户人工确保无运行中派发。
 - 损坏/无法解析的记录保持 fail-closed（阻止派发而非忽略）。
@@ -31,7 +31,7 @@
 ## Acceptance Criteria（草案）
 
 - [ ] 同一任务可连续 dispatch 两个 research，均成功启动并各自写入独立记录。
-- [ ] research 运行时 dispatch implement/check 被拒绝；implement/check 运行时 dispatch research 被拒绝。
+- [ ] 任意角色可并发派发；已有运行中执行时，结果提示其角色与 agentId；生命周期操作仍被运行中执行阻止。
 - [ ] 各 research 终态独立回写，互不覆盖；全部终态后 implement 可派发。
 - [ ] 执行结束后其记录文件被删除；串行多阶段派发后目录无残留。
 - [ ] 会话关闭/reload 后可立即重新派发；owner 进程已退出的残留记录不阻止派发且被清理；其他存活进程的记录仍阻止冲突派发。
