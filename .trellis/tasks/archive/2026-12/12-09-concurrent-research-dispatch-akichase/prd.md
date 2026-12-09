@@ -11,7 +11,7 @@
 - `extensions/trellis/lib/executions.ts`：managed 模式同样单记录，`activeExecution()` 拒绝并发。
 - 相关测试：`extensions/trellis/__tests__/source-executions.test.mjs`、`dispatch.test.mjs`。
 
-## Requirements（草案）
+## Requirements
 
 - 准入规则（2026-12-09 用户追加批准，取代原“implement/check 独占”）：
   - 同一任务允许任意角色并发派发，source 与 managed 模式一致；
@@ -28,15 +28,15 @@
 - 范围：source 与 managed worktree 两种模式都放开，含 Python worktree runtime（`records.py` / `manager.py`）与 runtime baseline hash。
 - 设计与阶段见 `design.md`、`implement.md`。
 
-## Acceptance Criteria（草案）
+## Acceptance Criteria
 
-- [ ] 同一任务可连续 dispatch 两个 research，均成功启动并各自写入独立记录。
-- [ ] 任意角色可并发派发；已有运行中执行时，结果提示其角色与 agentId；生命周期操作仍被运行中执行阻止。
-- [ ] 各 research 终态独立回写，互不覆盖；全部终态后 implement 可派发。
-- [ ] 执行结束后其记录文件被删除；串行多阶段派发后目录无残留。
-- [ ] 会话关闭/reload 后可立即重新派发；owner 进程已退出的残留记录不阻止派发且被清理；其他存活进程的记录仍阻止冲突派发。
-- [ ] `stop` 行为符合已决语义。
-- [ ] 相关测试通过：`node --test extensions/trellis/__tests__/source-executions.test.mjs extensions/trellis/__tests__/dispatch.test.mjs`（以实际测试命令为准）。
+- [x] 同一任务可连续 dispatch 两个 research，均成功启动并各自写入独立记录。
+- [x] 任意角色可并发派发；已有运行中执行时，结果提示其角色与 agentId；生命周期操作仍被运行中执行阻止。
+- [x] 各 research 终态独立回写，互不覆盖；全部终态后 implement 可派发。
+- [x] 执行结束后其记录文件被删除；串行多阶段派发后目录无残留。
+- [x] 会话关闭/reload 后可立即重新派发；owner 进程已退出的残留记录不阻止派发且被清理；其他存活进程的记录仍阻止冲突派发。
+- [x] `stop` 行为符合已决语义。
+- [x] 相关测试通过：`node --test extensions/trellis/__tests__/source-executions.test.mjs extensions/trellis/__tests__/dispatch.test.mjs`（以实际测试命令为准）。
 
 ## Out of Scope
 
