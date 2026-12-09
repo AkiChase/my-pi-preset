@@ -5,8 +5,8 @@ import uuid
 
 from .records import (
     active_execution, active_source_execution, assert_destination, atomic_json, binding_file, binding_problems,
-    canonical, contains, execution_file, git, marker_file, now, owner_alive,
-    read_binding, read_execution, read_marker, repository, require_ignored,
+    canonical, contains, execution_dir, git, list_executions, marker_file, now,
+    read_binding, read_marker, repository, require_ignored, running_executions,
     resolve_base, runtime, same_identity, source_for, source_lock, task_slug,
     validate_branch, worktree_directory,
 )
@@ -92,8 +92,13 @@ def remove(b, cwd, integrated_into, confirm):
             tip = git(b["worktreePath"], ["rev-parse", "HEAD"])
             git(b["sourceRoot"], ["merge-base", "--is-ancestor", tip, saved])
             git(b["sourceRoot"], ["worktree", "remove", "--", b["worktreePath"]])
-        for file in (binding_file(b["sourceRoot"], b["taskDir"]), execution_file(b)):
+        for file, _ in list_executions(b):
             file.unlink(missing_ok=True)
+        try:
+            execution_dir(b).rmdir()
+        except OSError:
+            pass  # Absent, or holds unrelated files that are preserved.
+        binding_file(b["sourceRoot"], b["taskDir"]).unlink(missing_ok=True)
     return dict(binding=b, preview=not confirm, ignored=ignored, note=f"{'Removed/unbound' if confirm else 'Removal preview'}. Ignored files at risk:\n{ignored or '(none)'}. No branch deleted.")
 
 
@@ -106,7 +111,9 @@ def manage(action, cwd, task, confirm=False, path=None, branch=None, base=None, 
             return dict(note="No worktree binding for this task.")
         problems = binding_problems(b, source)
         status = git(b["worktreePath"], ["status", "--short"]) if not problems else None
-        execution = read_execution(b)
+        executions = [r for _, r in list_executions(b)]
+        execution = max(executions, key=lambda r: r.get("createdAt", "")) if executions else None
+        running = running_executions(b)
         materials = {}
         if not problems:
             for selected_role in ROLES:
@@ -114,7 +121,8 @@ def manage(action, cwd, task, confirm=False, path=None, branch=None, base=None, 
                     materials[selected_role] = prepare(b, selected_role)
                 except (ValueError, OSError, UnicodeError) as error:
                     materials[selected_role] = dict(state="invalid", role=selected_role, issues=issues_for(error))
-        return dict(binding=b, problems=problems, gitStatus=status, execution=execution, materials=materials, issues=[item for value in materials.values() for item in value.get("issues", [])], note=f"Preparation: {b['preparationState']}. Execution: {execution['state'] if execution else 'none'}.")
+        summary = ", ".join(f"{r['role']} {r['state']}" for r in running) or "none"
+        return dict(binding=b, problems=problems, gitStatus=status, execution=execution, executions=executions, materials=materials, issues=[item for value in materials.values() for item in value.get("issues", [])], note=f"Preparation: {b['preparationState']}. Execution: {summary}.")
     if action in ("prepare", "remove", "recover"):
         if not b:
             raise ValueError("Task has no worktree binding; create or adopt first")
@@ -133,18 +141,16 @@ def manage(action, cwd, task, confirm=False, path=None, branch=None, base=None, 
             target = repository(b["worktreePath"])
             if target["root"] != b["worktreePath"] or target["commonDir"] != b["repositoryIdentity"] or not any(r["path"] == b["worktreePath"] and r["branch"] == b["branch"] for r in target["worktrees"]):
                 raise ValueError("Cannot recover a missing or changed worktree identity")
-            record = read_execution(b)
-            if active_execution(b) and owner_alive(record):
+            if active_execution(b):
                 raise ValueError("Execution owner process is still alive; stop through the provider instead of releasing its lease")
             if not confirm:
-                return dict(binding=b, preview=True, note="Recovery resets preparation to unprepared and releases only a dead-owner execution; no files are overwritten.")
+                return dict(binding=b, preview=True, note="Recovery resets preparation to unprepared and removes only dead-owner execution records; no files are overwritten.")
             with source_lock(source["root"]):
                 b = fresh_binding(source, task, b)
-                record = read_execution(b)
-                if active_execution(b) and owner_alive(record):
+                if active_execution(b):
                     raise ValueError("Execution owner is alive; cannot recover lease")
-                if record:
-                    atomic_json(execution_file(b), dict(record, state="stopped", error="Explicit recovery after owner process exited"))
+                for file, _ in list_executions(b):
+                    file.unlink(missing_ok=True)
                 b["preparationState"] = "unprepared"
                 b.pop("lastError", None)
                 publish(b)
