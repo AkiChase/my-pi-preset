@@ -941,3 +941,25 @@ Derived task children solely from child parent links; refused parent archive wit
 ### Status
 
 [OK] **Completed**
+
+
+## Session 87: 并发派发：每任务多执行记录
+<!-- trellis-session: v=2 fp=a1c58c06835d7e6e -->
+
+**Date**: 2026-12-09
+**Task**: 并发派发：每任务多执行记录
+**Branch**: `main`
+
+### Summary
+
+trellis_dispatch 改为每次派发一个执行记录文件并终态即删；同一任务允许任意角色并发，派发结果列出同任务其他运行中执行；会话关闭释放自身记录，owner 已退出或同进程宿主已关闭的记录视为过期并清理；stop 停止任务全部执行。Python worktree runtime 同步（status executions、recover 删死亡 owner 记录、remove 清目录），更新 runtime baseline 与 releaseId，并刷新本仓库部署 runtime。pnpm check 2207 通过，Trellis 自然退出 503 通过，Python 单测 47 通过。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `2838a1b` | chore(trellis): refresh deployed runtime |
+
+### Status
+
+[OK] **Completed**
