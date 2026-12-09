@@ -7,7 +7,7 @@ import nativeTest from 'node:test';
 import { canonicalPath } from '../lib/config.ts';
 import { installWorktreeCli, manageWorktree } from './worktree-fixture.mjs';
 import { readBinding } from '../lib/bindings.ts';
-import { writeExecution } from '../lib/executions.ts';
+import { listExecutions, writeExecution } from '../lib/executions.ts';
 
 const smoke=new Set([
  'planning research prepares without lifecycle writes and readiness stays role-scoped',
@@ -50,8 +50,8 @@ else:
 
 test('prepare preview/confirm use source materials without task copies, start, hooks, pointers or Git changes',async t=>{
  const f=fixture(t),created=await f.run(),target=created.binding.worktreePath;
- writeExecution(created.binding,{bindingId:created.binding.bindingId,requestId:'orphan',state:'unknown',role:'trellis-check',ownerPid:2147483647,ownerToken:'old',createdAt:new Date().toISOString()});
- const recoveryPreview=await f.run({action:'recover',confirm:false});assert.equal(recoveryPreview.preview,true);const recovered=await f.run({action:'recover'});assert.equal(recovered.binding.preparationState,'unprepared');
+ writeExecution(created.binding,{bindingId:created.binding.bindingId,requestId:'00000000-0000-4000-8000-000000000001',state:'unknown',role:'trellis-check',ownerPid:2147483647,ownerToken:'old',createdAt:new Date().toISOString()});
+ const recoveryPreview=await f.run({action:'recover',confirm:false});assert.equal(recoveryPreview.preview,true);const recovered=await f.run({action:'recover'});assert.equal(recovered.binding.preparationState,'unprepared');assert.deepEqual(listExecutions(created.binding),[]);
  const sourceRecord=readFileSync(join(f.root,f.task,'task.json'));
  const targetGit=(...args)=>execFileSync('git',['-C',target,...args],{encoding:'utf8'});
  const snapshot=()=>[targetGit('status','--porcelain'),targetGit('diff'),targetGit('diff','--cached')];
@@ -113,7 +113,7 @@ test('existing target materials are irrelevant and never overwritten',async t=>{
 test('remove cannot delete current worktree or unknown execution; recover live owner refused',async t=>{
  const f=fixture(t),created=await f.run();
  await assert.rejects(f.run({action:'remove',cwd:created.binding.worktreePath,integratedInto:'HEAD'}),/current working/);
- writeExecution(created.binding,{bindingId:created.binding.bindingId,requestId:'r',state:'unknown',role:'trellis-check',ownerPid:process.pid,ownerToken:'token',createdAt:new Date().toISOString()});
+ writeExecution(created.binding,{bindingId:created.binding.bindingId,requestId:'00000000-0000-4000-8000-000000000002',state:'unknown',role:'trellis-check',ownerPid:process.pid,ownerToken:'token',createdAt:new Date().toISOString()});
  await assert.rejects(f.run({action:'remove',integratedInto:'HEAD'}),/active|unknown/);
  await assert.rejects(f.run({action:'recover'}),/still alive/);
 });
@@ -144,7 +144,7 @@ test('stale target can be explicitly unbound without deleting branch',async t=>{
 test('prepare preview/confirm reject running and unknown leases without material writes',async t=>{
  const f=fixture(t),created=await f.run();
  for(const state of ['running','unknown']){
-  writeExecution(created.binding,{bindingId:created.binding.bindingId,requestId:'busy',state,role:'trellis-implement',ownerPid:process.pid,ownerToken:'x',createdAt:new Date().toISOString()});
+  writeExecution(created.binding,{bindingId:created.binding.bindingId,requestId:'00000000-0000-4000-8000-000000000003',state,role:'trellis-implement',ownerPid:process.pid,ownerToken:'x',createdAt:new Date().toISOString()});
   for(const confirm of [false,true])await assert.rejects(f.run({action:'prepare',confirm}),/active|unknown/);
   assert.equal(readBinding(f.root,f.task).preparationState,'unprepared');assert.ok(!existsSync(join(created.binding.worktreePath,f.task)));
  }

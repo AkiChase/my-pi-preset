@@ -6,7 +6,8 @@ import { join, resolve } from 'node:path';
 import nativeTest from 'node:test';
 import { canonicalPath } from '../lib/config.ts';
 import { acquireBindingLock, readBinding, atomicRecord, bindingFile } from '../lib/bindings.ts';
-import { readExecution, writeExecution } from '../lib/executions.ts';
+import { executionFile, listExecutions, writeExecution } from '../lib/executions.ts';
+const records=b=>listExecutions(b).map(({record})=>record);
 import { installWorktreeCli } from './worktree-fixture.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -76,16 +77,18 @@ test('deployed CLI runs from its fixed path with Node unavailable and inherited 
 
 test('Python and host v2 binding/execution/lock interoperate without nested query deadlock',async t=>{
  const f=fixture(t),b=f.ok('create',['--confirm']).binding;f.ok('prepare',['--confirm']);
- const hostRecord={bindingId:b.bindingId,requestId:'host',role:'trellis-check',state:'unknown',ownerPid:process.pid,ownerToken:'host-token',createdAt:new Date().toISOString()};
- writeExecution(b,hostRecord);assert.equal(f.ok('status').execution.ownerPid,process.pid);
- assert.notEqual(f.run('recover').status,0);assert.equal(readExecution(b).state,'unknown');
+ const hostRecord={bindingId:b.bindingId,requestId:'00000000-0000-4000-8000-000000000001',role:'trellis-check',state:'unknown',ownerPid:process.pid,ownerToken:'host-token',createdAt:new Date().toISOString()};
+ writeExecution(b,hostRecord);const status=f.ok('status');assert.equal(status.execution.ownerPid,process.pid);assert.equal(status.executions.length,1);assert.match(status.note,/Execution: trellis-check unknown\.$/);
+ assert.notEqual(f.run('recover').status,0);assert.equal(records(b)[0].state,'unknown');
  const release=acquireBindingLock(f.root);
  try { assert.equal((await queryWorktree(f.root,f.task,true)).binding.bindingId,b.bindingId);assert.match(f.run('recover',['--confirm']).stderr,/alive/); }
  finally {release();}
  writeExecution(b,{...hostRecord,ownerPid:2147483647});
  const release2=acquireBindingLock(f.root);
  try {assert.match(f.run('recover',['--confirm']).stderr,/locked/);}finally{release2();}
- assert.equal(f.ok('recover').preview,true);assert.equal(readExecution(b).state,'unknown');f.ok('recover',['--confirm']);assert.equal(readExecution(b).state,'stopped');
+ assert.equal(f.ok('recover').preview,true);assert.equal(records(b)[0].state,'unknown');f.ok('recover',['--confirm']);assert.deepEqual(records(b),[]);
+ // A dead owner no longer occupies the worktree, even before recovery removes its record.
+ writeExecution(b,{...hostRecord,ownerPid:2147483647});assert.match(f.ok('status').note,/Execution: none\.$/);assert.equal(f.ok('status').executions.length,1);
  // Host republishes unchanged v2 identities and Python reads without migration.
  const current=readBinding(f.root,f.task);atomicRecord(bindingFile(f.root,f.task),current);assert.equal(f.ok('create').reused,true);
 });
@@ -153,7 +156,7 @@ test('native Git operations isolate inherited redirection; null records fail wit
  const f=fixture(t),b=f.ok('create',['--confirm']).binding;
  f.ok('prepare',['--confirm'],{env:{...process.env,GIT_DIR:join(f.root,'.git'),GIT_WORK_TREE:f.root,GIT_INDEX_FILE:join(f.root,'bad-index')}});
  assert.ok(!existsSync(join(f.root,'bad-index')));
- const file=join(f.root,'.trellis/.runtime/pi-trellis',`execution-${b.bindingId}.json`);writeFileSync(file,'null');
+ const file=executionFile(b,'00000000-0000-4000-8000-000000000001');mkdirSync(join(file,'..'),{recursive:true});writeFileSync(file,'null');
  assert.notEqual(f.run('recover',['--confirm']).status,0);
  assert.equal(readFileSync(file,'utf8'),'null');assert.equal(readBinding(f.root,f.task).preparationState,'ready');
  const bindingPath=bindingFile(f.root,f.task);writeFileSync(bindingPath,'null');
@@ -170,8 +173,8 @@ test('explicit --cwd cannot hide the actual process cwd from removal',t=>{
 test('Python status tolerates legacy snapshot fields and reports no check freshness verdict',async t=>{
  const f=fixture(t),b=f.ok('create',['--confirm']).binding;
  f.ok('prepare',['--confirm']);const prepared=await queryWorktree(f.root,f.task,true,'check');
- writeExecution(b,{bindingId:b.bindingId,requestId:'legacy',role:'trellis-check',state:'completed',ownerPid:process.pid,ownerToken:'token',createdAt:new Date().toISOString(),sourceFingerprint:prepared.materials.sourceFingerprint,targetFingerprint:'0'.repeat(64),finalSnapshot:'f'.repeat(64)});
- const note=f.ok('status').note;assert.match(note,/Execution: completed\.$/);assert.doesNotMatch(note,/snapshot|stale|current/);
+ writeExecution(b,{bindingId:b.bindingId,requestId:'00000000-0000-4000-8000-000000000002',role:'trellis-check',state:'running',ownerPid:process.pid,ownerToken:'token',createdAt:new Date().toISOString(),sourceFingerprint:prepared.materials.sourceFingerprint,targetFingerprint:'0'.repeat(64),finalSnapshot:'f'.repeat(64)});
+ const note=f.ok('status').note;assert.match(note,/Execution: trellis-check running\.$/);assert.doesNotMatch(note,/snapshot|stale|current/);
  writeFileSync(join(b.worktreePath,'changed.md'),'changed');assert.equal(f.ok('status').note,note);
 });
 

@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { cp, rm } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, after } from 'node:test';
 import { canonicalPath } from '../lib/config.ts';
 import { manageWorktree } from './worktree-fixture.mjs';
 import { registerDispatchTool } from '../lib/subagent-rpc.ts';
-import { readExecution } from '../lib/executions.ts';
+import { listExecutions } from '../lib/executions.ts';
 import { apply, plan } from '../lib/initialization/engine.ts';
-import { readSourceExecution } from '../lib/source-executions.ts';
+import { listSourceExecutions, sourceExecutionDir, sourceExecutionFile } from '../lib/source-executions.ts';
 import { readBinding } from '../lib/bindings.ts';
 import { queryWorktree } from '../lib/worktree-query.ts';
 import { mockPython, rehomeOperationRecord } from './runtime-fixture.mjs';
@@ -137,6 +137,10 @@ function project(t,scope,root) {
  return {root,task,put,run,dispatch,call,bus,replies,handlers,git,chdir,setActive:value=>{active=value;},failSpawn:error=>{spawnFailure=error;}};
 }
 
+const managedRecords=binding=>listExecutions(binding).map(({record})=>record);
+// A pid that has certainly exited: a finished child process.
+const deadPid=()=>spawnSync(process.execPath,['-e','0']).pid;
+
 test('shared and managed dispatch forward explicit models but omit default overrides',async t=>{
  for(const managed of [false,true]) await t.test(managed?'managed':'shared',async child=>{
   const f=await stateFixture(child,managed);
@@ -161,29 +165,29 @@ test('dispatch requires ready, uses target cwd/off, returns real id and prevents
  assert.match(f.replies[0].prompt,/Review base:/);assert.doesNotMatch(f.replies[0].prompt,/BASE target spec|trellis-hook-injected/);assert.match(f.replies[0].prompt,/Source authority contract/);
  await assert.rejects(f.dispatch('trellis-check'),/running\/unknown/);
  f.bus.emit('subagents:completed',{id:'agent-1'});
- assert.equal(readExecution(c.binding).state,'completed');
+ assert.deepEqual(managedRecords(c.binding),[]);
  const second=await f.dispatch('trellis-check');assert.equal(second.details.agentId,'agent-2');
- f.bus.emit('subagents:failed',{id:'agent-2',error:'cancelled'});assert.equal(readExecution(c.binding).state,'failed');
+ f.bus.emit('subagents:failed',{id:'agent-2',error:'cancelled'});assert.deepEqual(managedRecords(c.binding),[]);
 });
 
 test('early completed event before RPC reply cannot leave a stale running lease',async t=>{
  const f=await stateFixture(t),c=f.prepared;
  f.bus.on('subagents:rpc:spawn',()=>f.bus.emit('subagents:completed',{id:'agent-1'}));
- await f.dispatch();assert.equal(readExecution(c.binding).state,'completed');
+ await f.dispatch();assert.deepEqual(managedRecords(c.binding),[]);
 });
 
 test('terminal check event releases directory without snapshot or acceptance claims',async t=>{
  const f=await stateFixture(t,true,{liveMaterials:true}),c=f.prepared;
- await f.dispatch('trellis-check');f.bus.emit('subagents:completed',{id:'agent-1'});
- const record=readExecution(c.binding);assert.equal(record.state,'completed');assert.equal('finalSnapshot' in record,false);assert.equal('targetFingerprint' in record,false);
+ await f.dispatch('trellis-check');const [record]=managedRecords(c.binding);assert.equal(record.state,'running');assert.equal('finalSnapshot' in record,false);assert.equal('targetFingerprint' in record,false);
+ f.bus.emit('subagents:completed',{id:'agent-1'});assert.deepEqual(managedRecords(c.binding),[]);
  writeFileSync(join(c.binding.worktreePath,'code.txt'),'manual change');
- const status=await f.run({action:'status'});assert.match(status.note,/Execution: completed\.$/);assert.doesNotMatch(status.note,/snapshot|stale|current/);
+ const status=await f.run({action:'status'});assert.match(status.note,/Execution: none\.$/);assert.doesNotMatch(status.note,/snapshot|stale|current/);
 });
 
-test('shutdown retains unknown lease instead of claiming a running child stopped',async t=>{
+test('shutdown releases leases of the children it stops and rejects later calls',async t=>{
  const f=await stateFixture(t),c=f.prepared;
  await f.dispatch();f.handlers.get('session_shutdown')();
- assert.equal(readExecution(c.binding).state,'unknown');
+ assert.deepEqual(managedRecords(c.binding),[]);
  await assert.rejects(f.dispatch(),/shut down/);
 });
 
@@ -204,18 +208,18 @@ test('dispatch with default task works; stop requires null agent/prompt and wait
  let stopped;
  f.bus.on('subagents:rpc:stop',params=>{stopped=params;f.bus.emit('subagents:rpc:stop:reply:'+params.requestId,{success:true});});
  for(const input of [{action:'stop',agent:'trellis-implement'},{action:'stop',prompt:'ignored prose'},{action:'stop',agent:'default'},{action:'stop',prompt:'default'},{action:'stop',agent:''},{action:'stop',prompt:''}]){
-  stopped=undefined;await assert.rejects(f.call(input),/does not apply to stop|is empty/);assert.equal(stopped,undefined);assert.equal(readExecution(c.binding).state,'running');
+  stopped=undefined;await assert.rejects(f.call(input),/does not apply to stop|is empty/);assert.equal(stopped,undefined);assert.equal(managedRecords(c.binding)[0].state,'running');
  }
- const result=await f.call({action:'stop',task:'null'});assert.equal(stopped.agentId,'agent-1');assert.equal(result.details.agentId,'agent-1');assert.equal(readExecution(c.binding).state,'running');
+ const result=await f.call({action:'stop',task:'null'});assert.equal(stopped.agentId,'agent-1');assert.deepEqual(result.details.agentIds,['agent-1']);assert.equal(managedRecords(c.binding)[0].state,'running');
  await assert.rejects(f.dispatch(),/running\/unknown/);
- f.bus.emit('subagents:completed',{id:'agent-1'});assert.equal(readExecution(c.binding).state,'completed');
+ f.bus.emit('subagents:completed',{id:'agent-1'});assert.deepEqual(managedRecords(c.binding),[]);
  for(const input of [{agent:'trellis-implement',prompt:''},{agent:'trellis-implement',prompt:'   '},{action:'invalid'},{task:' ',agent:'trellis-implement',prompt:'work'},{agent:''}])await assert.rejects(f.call(input));
 });
 
 test('host rechecks selected source role after ping; invalid source spawns zero',async t=>{
  const f=await readyFixture(t),c=f.prepared;
  f.bus.on('subagents:rpc:ping',()=>f.put(f.task+'/implement.jsonl','{"file":"missing-source"}'));
- await assert.rejects(f.dispatch(),/source|missing-source/);assert.equal(f.replies.length,0);assert.equal(readExecution(c.binding),undefined);
+ await assert.rejects(f.dispatch(),/source|missing-source/);assert.equal(f.replies.length,0);assert.deepEqual(managedRecords(c.binding),[]);
 });
 
 test('failed/unknown provider stop retains lease; source task and actual host cwd/config remain required',async t=>{
@@ -227,14 +231,16 @@ test('failed/unknown provider stop retains lease; source task and actual host cw
  f.put(f.task+'/task.json','{"status":"in_progress"}');
  f.chdir(c.binding.worktreePath);try{await assert.rejects(f.dispatch(),/source project root/);}finally{f.chdir(f.root);}
  await f.dispatch();f.bus.on('subagents:rpc:stop',params=>f.bus.emit('subagents:rpc:stop:reply:'+params.requestId,{success:false,error:'stop denied'}));
- await assert.rejects(f.call({action:'stop'}),/stop denied/);assert.equal(readExecution(c.binding).state,'running');
+ await assert.rejects(f.call({action:'stop'}),/stop denied/);assert.equal(managedRecords(c.binding)[0].state,'running');
 });
 
 
-test('spawn failure remains unknown with long-lived host owner instead of releasing ambiguous child',async t=>{
+test('spawn failure stays unknown while its host lives and is released with the host',async t=>{
  const f=await stateFixture(t),c=f.prepared;f.failSpawn('ambiguous spawn failed');
- await assert.rejects(f.dispatch(),/ambiguous spawn/);const record=readExecution(c.binding);assert.equal(record.state,'unknown');assert.equal(record.ownerPid,process.pid);assert.equal(record.agentId,undefined);
- await assert.rejects(f.run({action:'recover'}),/still alive/);assert.equal(readExecution(c.binding).state,'unknown');
+ await assert.rejects(f.dispatch(),/ambiguous spawn/);const [record]=managedRecords(c.binding);assert.equal(record.state,'unknown');assert.equal(record.ownerPid,process.pid);assert.equal(record.agentId,undefined);
+ await assert.rejects(f.run({action:'recover'}),/still alive/);assert.equal(managedRecords(c.binding)[0].state,'unknown');
+ await assert.rejects(f.dispatch(),/running\/unknown/);
+ f.handlers.get('session_shutdown')();assert.deepEqual(managedRecords(c.binding),[]);
 });
 
 test('modified target runtime is rejected before execution/spawn, even if it attempts lock-time material changes',async t=>{
@@ -247,32 +253,33 @@ p=pathlib.Path('.trellis/.runtime/sessions')/(os.environ['TRELLIS_CONTEXT_ID']+'
 print(json.dumps({'current_task':json.loads(p.read_text()),'source':'session:'+os.environ['TRELLIS_CONTEXT_ID']}))
 `);
  await assert.rejects(f.call({agent:'trellis-implement',prompt:'First line\n\tSecond line'}),/runtime is missing or modified/);
- assert.equal(f.replies.length,0);assert.equal(readExecution(c.binding),undefined);
+ assert.equal(f.replies.length,0);assert.deepEqual(managedRecords(c.binding),[]);
  assert.equal(readFileSync(join(f.root,f.task,'prd.md'),'utf8'),'Task requirements');
 });
 
-test('shutdown while spawn reply is pending retains unknown with returned id, never revives running lease',async t=>{
+test('shutdown while spawn reply is pending releases the record and never revives a running lease',async t=>{
  const f=await stateFixture(t),c=f.prepared;
  f.bus.on('subagents:rpc:spawn',()=>f.handlers.get('session_shutdown')());
  await assert.rejects(f.dispatch(),/shut down during spawn/);
- const record=readExecution(c.binding);assert.equal(record.state,'unknown');assert.equal(record.agentId,'agent-1');assert.equal(record.ownerPid,process.pid);
+ assert.deepEqual(managedRecords(c.binding),[]);
 });
 
 
 test('supported source/target release mismatch rejects before provider ping/spawn or target CLI execution',async t=>{
  const f=await stateFixture(t),c=f.prepared;let ping=0;f.bus.on('subagents:rpc:ping',()=>{ping++;});
  const manifest=join(f.root,'.trellis/.pi-trellis.json'),original=readFileSync(manifest);const changed=JSON.parse(original);changed.runtimeReleaseId='pi-trellis-runtime-v1-'+'f'.repeat(64);writeFileSync(manifest,JSON.stringify(changed));await assert.rejects(f.dispatch(),/Unsupported project runtime release/);assert.equal(ping,0);assert.equal(f.replies.length,0);writeFileSync(manifest,original);
- const target=join(c.binding.worktreePath,'.trellis/.pi-trellis.json'),record=JSON.parse(readFileSync(target));record.runtimeReleaseId='pi-trellis-runtime-v1-'+'e'.repeat(64);writeFileSync(target,JSON.stringify(record));await assert.rejects(f.dispatch(),/Unsupported project runtime release/);assert.equal(f.replies.length,0);assert.equal(readExecution(c.binding),undefined);
+ const target=join(c.binding.worktreePath,'.trellis/.pi-trellis.json'),record=JSON.parse(readFileSync(target));record.runtimeReleaseId='pi-trellis-runtime-v1-'+'e'.repeat(64);writeFileSync(target,JSON.stringify(record));await assert.rejects(f.dispatch(),/Unsupported project runtime release/);assert.equal(f.replies.length,0);assert.deepEqual(managedRecords(c.binding),[]);
 });
 
 test('valid multiline dispatch prose retains exact lines through the registered tool',async t=>{
- const f=await stateFixture(t),c=f.prepared;await f.call({agent:'trellis-implement',prompt:'First line\n\tSecond line'});assert.match(f.replies[0].prompt,/First line\n\tSecond line/);assert.equal(readExecution(c.binding).agentId,'agent-1');
+ const f=await stateFixture(t),c=f.prepared;await f.call({agent:'trellis-implement',prompt:'First line\n\tSecond line'});assert.match(f.replies[0].prompt,/First line\n\tSecond line/);assert.equal(managedRecords(c.binding)[0].agentId,'agent-1');
 });
 
 // Git's repository identity is fixed per fixture; resolve it once instead of on every record read.
 const identities=new WeakMap();
 const repositoryIdentity=f=>{if(!identities.has(f)){const dir=f.git('rev-parse','--git-common-dir');identities.set(f,dir.startsWith('/')?dir:join(f.root,dir));}return identities.get(f);};
-const sourceRecord=f=>readSourceExecution({sourceRoot:f.root,repositoryIdentity:repositoryIdentity(f),taskDir:f.task});
+const sourceIdentity=f=>({sourceRoot:f.root,repositoryIdentity:repositoryIdentity(f),taskDir:f.task});
+const sourceRecords=f=>listSourceExecutions(sourceIdentity(f)).map(({record})=>record);
 test('unbound source dispatch uses shared cwd, current materials, no binding and per-task overlap',async t=>{
  const f=await fixture(t);f.put(f.task+'/prd.md','UNCOMMITTED source material');
  const first=await f.dispatch();assert.equal(first.details.mode,'source');assert.equal(first.details.cwd,f.root);
@@ -283,41 +290,49 @@ test('unbound source dispatch uses shared cwd, current materials, no binding and
  await assert.rejects(f.dispatch(),/running\/unknown/);await assert.rejects(f.run(),/source execution/);
  const other='.trellis/tasks/other';f.put(other+'/task.json','{"status":"in_progress"}');f.put(other+'/prd.md','Other');f.put(other+'/implement.jsonl','{"file":".trellis/spec/spec.md"}');
  const second=await f.call({task:other,agent:'trellis-implement',prompt:'other work'});assert.equal(second.details.agentId,'agent-2');
- assert.equal(sourceRecord(f).state,'running');f.bus.emit('subagents:completed',{id:'agent-1'});assert.equal(sourceRecord(f).state,'completed');
- await f.dispatch('trellis-check');assert.equal(sourceRecord(f).agentId,'agent-3');
- f.bus.emit('subagents:completed',{id:'agent-1'});assert.equal(sourceRecord(f).state,'running');
+ assert.equal(sourceRecords(f)[0].state,'running');f.bus.emit('subagents:completed',{id:'agent-1'});assert.deepEqual(sourceRecords(f),[]);
+ await f.dispatch('trellis-check');assert.equal(sourceRecords(f)[0].agentId,'agent-3');
+ f.bus.emit('subagents:completed',{id:'agent-1'});assert.equal(sourceRecords(f)[0].state,'running');
  f.bus.emit('subagents:completed',{id:'agent-3'});f.put(f.task+'/task.json','{"status":"planning"}');await assert.rejects(f.dispatch(),/in_progress/);assert.equal(f.replies.length,3);
- f.put(f.task+'/task.json','{"status":"in_progress"}');f.bus.on('subagents:rpc:ping',()=>f.put(f.task+'/task.json','{"status":"planning"}'));await assert.rejects(f.dispatch(),/in_progress/);assert.equal(sourceRecord(f).state,'completed');
+ f.put(f.task+'/task.json','{"status":"in_progress"}');f.bus.on('subagents:rpc:ping',()=>f.put(f.task+'/task.json','{"status":"planning"}'));await assert.rejects(f.dispatch(),/in_progress/);assert.deepEqual(sourceRecords(f),[]);
 });
 test('source early terminal, stop and shutdown preserve lifecycle truth',async t=>{
  const f=await stateFixture(t,false);f.bus.on('subagents:rpc:spawn',()=>f.bus.emit('subagents:completed',{id:'agent-1'}));
- await f.dispatch();assert.equal(sourceRecord(f).state,'completed');
+ await f.dispatch();assert.deepEqual(sourceRecords(f),[]);
  await f.dispatch();f.bus.on('subagents:rpc:stop',({requestId})=>f.bus.emit('subagents:rpc:stop:reply:'+requestId,{success:true}));
- await f.call({action:'stop'});assert.equal(sourceRecord(f).state,'running');
- f.handlers.get('session_shutdown')();assert.equal(sourceRecord(f).state,'unknown');
+ await f.call({action:'stop'});assert.equal(sourceRecords(f)[0].state,'running');
+ f.handlers.get('session_shutdown')();assert.deepEqual(sourceRecords(f),[]);
 });
 test('source dispatch status and lock-time binding changes reject before spawn',async t=>{
  const f=await fixture(t);f.put(f.task+'/task.json','{"status":"planning"}');await assert.rejects(f.dispatch(),/in_progress/);assert.equal(f.replies.length,0);
  f.put(f.task+'/task.json','{"status":"in_progress"}');f.bus.on('subagents:rpc:ping',()=>f.put(f.task+'/task.json','{"status":"planning"}'));
- await assert.rejects(f.dispatch(),/in_progress/);assert.equal(sourceRecord(f),undefined);
+ await assert.rejects(f.dispatch(),/in_progress/);assert.deepEqual(sourceRecords(f),[]);
 });
-test('source ambiguous startup and shutdown during reply retain unknown',async t=>{
- const f=await stateFixture(t,false);f.failSpawn('ambiguous source spawn');await assert.rejects(f.dispatch(),/ambiguous/);assert.equal(sourceRecord(f).state,'unknown');await assert.rejects(f.dispatch(),/running\/unknown/);
+test('source ambiguous startup stays unknown until its host closes',async t=>{
+ const f=await stateFixture(t,false);f.failSpawn('ambiguous source spawn');await assert.rejects(f.dispatch(),/ambiguous/);assert.equal(sourceRecords(f)[0].state,'unknown');await assert.rejects(f.dispatch(),/running\/unknown/);
+ f.handlers.get('session_shutdown')();assert.deepEqual(sourceRecords(f),[]);
 });
-test('source shutdown inside spawn retains returned real id without reviving lease',async t=>{
+test('source shutdown inside spawn releases the record without reviving a lease',async t=>{
  const f=await stateFixture(t,false);f.bus.on('subagents:rpc:spawn',()=>f.handlers.get('session_shutdown')());await assert.rejects(f.dispatch(),/shut down during spawn/);
- assert.equal(sourceRecord(f).state,'unknown');assert.equal(sourceRecord(f).agentId,'agent-1');
+ assert.deepEqual(sourceRecords(f),[]);
 });
 
-test('new host can request source stop and reconcile terminal evidence from disk',async t=>{
- const f=await stateFixture(t,false);await f.dispatch();f.handlers.get('session_shutdown')();assert.equal(sourceRecord(f).state,'unknown');
- const tools=new Map();registerDispatchTool({events:f.bus,on:()=>{},registerTool:tool=>tools.set(tool.name,tool)},async()=>f.task);
- f.bus.on('subagents:rpc:stop',({requestId,agentId})=>{assert.equal(agentId,'agent-1');f.bus.emit('subagents:rpc:stop:reply:'+requestId,{success:true});});
- await tools.get('trellis_dispatch').execute('new',{action:'stop',agent:'null',task:'default',prompt:'null',model:'null'},undefined,undefined,{cwd:f.root});assert.equal(sourceRecord(f).state,'unknown');
- f.bus.emit('subagents:completed',{id:'agent-1'});assert.equal(sourceRecord(f).state,'completed');
+test('records of exited or closed owners are stale and pruned; live foreign owners still block',async t=>{
+ const f=await stateFixture(t,false);
+ const base={...sourceIdentity(f),version:1,mode:'source',role:'trellis-implement',state:'running',createdAt:new Date().toISOString(),agentId:'foreign'};
+ const put=record=>{mkdirSync(sourceExecutionDir(record),{recursive:true});writeFileSync(sourceExecutionFile(record),JSON.stringify(record));return record;};
+ // Crashed process, and a closed host of this process whose shutdown cleanup never ran.
+ put({...base,requestId:'00000000-0000-4000-8000-000000000001',ownerPid:deadPid(),ownerToken:'gone'});
+ put({...base,requestId:'00000000-0000-4000-8000-000000000002',ownerPid:process.pid,ownerToken:'closed-host'});
+ const first=await f.dispatch();assert.equal(first.details.agentId,'agent-1');assert.deepEqual(sourceRecords(f).map(r=>r.agentId),['agent-1']);
+ f.bus.emit('subagents:completed',{id:'agent-1'});
+ // Another live Pi process (the parent of this test) keeps its lease.
+ put({...base,requestId:'00000000-0000-4000-8000-000000000003',ownerPid:process.ppid,ownerToken:'other-process'});
+ await assert.rejects(f.dispatch(),/running\/unknown trellis-implement/);await assert.rejects(f.dispatch('trellis-research'),/running\/unknown/);
+ assert.equal(sourceRecords(f).length,1);
 });
 test('source record reader interoperates with Python create preview and rejects malformed leases',async t=>{
- const f=await fixture(t);await f.dispatch();const record=sourceRecord(f);
+ const f=await fixture(t);await f.dispatch();
  const script=new URL('../runtime/query-worktree.py',import.meta.url).pathname;
  assert.equal(JSON.parse(execFileSync('python3',['-B',script,'--cwd',f.root,'--task',f.task],{encoding:'utf8'})).ok,true);
  await assert.rejects(f.run({confirm:false}),/source execution/);
@@ -326,49 +341,46 @@ test('source record reader interoperates with Python create preview and rejects 
 
 test('provider ping introducing a binding never switches an unbound dispatch silently',async t=>{
  const f=await fixture(t);f.bus.on('subagents:rpc:ping',()=>execFileSync('python3',['-B',join(f.root,'.trellis/scripts/worktree.py'),'create','--task',f.task,'--confirm'],{cwd:f.root,stdio:'pipe'}));
- await assert.rejects(f.dispatch(),/became bound/);assert.equal(f.replies.length,0);assert.equal(sourceRecord(f),undefined);
+ await assert.rejects(f.dispatch(),/became bound/);assert.equal(f.replies.length,0);assert.deepEqual(sourceRecords(f),[]);
 });
 
-test('invalid source execution blocks Python create before mutation and preserves record',async t=>{
- const f=await stateFixture(t,false);await f.dispatch();const r=sourceRecord(f);f.bus.emit('subagents:completed',{id:'agent-1'});
- const name=new URL('../lib/source-executions.ts',import.meta.url);const {sourceExecutionFile}=await import(name.href);const file=sourceExecutionFile(r);
- for(const raw of ['null',JSON.stringify({...r,ownerPid:0}),JSON.stringify({...r,version:true}),JSON.stringify({...r,taskDir:'.trellis/tasks/wrong'})]) {
-  writeFileSync(file,raw);await assert.rejects(f.run({confirm:false}));assert.equal(readFileSync(file,'utf8'),raw);assert.equal(readBinding(f.root,f.task),undefined);
+test('invalid source execution blocks Python create and dispatch before mutation and preserves record',async t=>{
+ const f=await stateFixture(t,false);await f.dispatch();const [r]=sourceRecords(f);f.bus.emit('subagents:completed',{id:'agent-1'});
+ const file=sourceExecutionFile(r);
+ for(const raw of ['null',JSON.stringify({...r,ownerPid:0}),JSON.stringify({...r,version:true}),JSON.stringify({...r,taskDir:'.trellis/tasks/wrong'}),JSON.stringify({...r,state:'completed'}),JSON.stringify({...r,requestId:'00000000-0000-4000-8000-00000000ffff'})]) {
+  writeFileSync(file,raw);await assert.rejects(f.run({confirm:false}));await assert.rejects(f.dispatch(),/source execution|execution record|request id|Record/i);assert.equal(readFileSync(file,'utf8'),raw);assert.equal(readBinding(f.root,f.task),undefined);
  }
+ // Atomic-write temporaries and unrelated names are not records.
+ rmSync(file);writeFileSync(join(sourceExecutionDir(r),'.binding-x.tmp'),'partial');writeFileSync(join(sourceExecutionDir(r),'notes.json'),'null');
+ assert.equal((await f.run({confirm:false})).preview,true);
 });
 
-test('terminal before new host first call reconciles cached evidence despite corrupt neighbor',async t=>{
- const f=await stateFixture(t,false);await f.dispatch();f.handlers.get('session_shutdown')();
- const tools=new Map();registerDispatchTool({events:f.bus,on:()=>{},registerTool:tool=>tools.set(tool.name,tool)},async()=>f.task);
- f.put('.trellis/.runtime/pi-trellis/source-executions/'+ '0'.repeat(64)+'.json','null');
- f.bus.emit('subagents:completed',{id:'agent-1'});
- await assert.rejects(tools.get('trellis_dispatch').execute('stop',{action:'stop',agent:'null',task:'default',prompt:'null',model:'null'},undefined,undefined,{cwd:f.root}),/No known agent id/);
- assert.equal(sourceRecord(f).state,'completed');
- const result=await tools.get('trellis_dispatch').execute('next',{action:'dispatch',task:'default',agent:'trellis-check',prompt:'check',model:'default'},undefined,undefined,{cwd:f.root});assert.equal(result.details.agentId,'agent-2');
-});
-test('source terminal queues under reservation lock and cannot overwrite a newer request',async t=>{
- const f=await stateFixture(t,false);await f.dispatch();const record=sourceRecord(f);
- const {acquireBindingLock}=await import('../lib/bindings.ts');const {writeSourceExecution}=await import('../lib/source-executions.ts');
- const release=acquireBindingLock(f.root);
- f.bus.emit('subagents:completed',{id:'agent-1'});assert.equal(sourceRecord(f).state,'running');
- // Another lock owner publishes completion, then legally reserves a new request.
- writeSourceExecution({...record,state:'completed'});writeSourceExecution({...record,requestId:'new-request',agentId:'new-agent',state:'running'});release();
- await new Promise(resolve=>setTimeout(resolve,60));assert.equal(sourceRecord(f).requestId,'new-request');assert.equal(sourceRecord(f).state,'running');
-});
-test('source shutdown queues under reservation lock without overwriting a newer request',async t=>{
- const f=await stateFixture(t,false);await f.dispatch();const record=sourceRecord(f);
- const {acquireBindingLock}=await import('../lib/bindings.ts');const {writeSourceExecution}=await import('../lib/source-executions.ts');const release=acquireBindingLock(f.root);
- f.handlers.get('session_shutdown')();writeSourceExecution({...record,state:'completed'});writeSourceExecution({...record,requestId:'new-request',agentId:'new-agent',state:'running'});release();
- await new Promise(resolve=>setTimeout(resolve,60));assert.equal(sourceRecord(f).requestId,'new-request');assert.equal(sourceRecord(f).state,'running');
+test('research agents share a task while implement/check stay exclusive',async t=>{
+ for(const managed of [false,true]) await t.test(managed?'managed':'source',async child=>{
+  const f=managed?await readyFixture(child):await fixture(child);const records=()=>managed?managedRecords(f.prepared.binding):sourceRecords(f);
+  const r1=await f.dispatch('trellis-research'),r2=await f.dispatch('trellis-research');
+  assert.deepEqual([r1.details.agentId,r2.details.agentId],['agent-1','agent-2']);assert.equal(records().length,2);
+  for(const role of ['trellis-implement','trellis-check'])await assert.rejects(f.dispatch(role),/running\/unknown trellis-research/);
+  // Terminal evidence removes only its own record, even while another operation holds the lock.
+  const {acquireBindingLock}=await import('../lib/bindings.ts');const release=acquireBindingLock(f.root);
+  try{f.bus.emit('subagents:completed',{id:'agent-1'});}finally{release();}
+  assert.deepEqual(records().map(r=>r.agentId),['agent-2']);
+  let stopped=[];f.bus.on('subagents:rpc:stop',({requestId,agentId})=>{stopped.push(agentId);f.bus.emit('subagents:rpc:stop:reply:'+requestId,{success:true});});
+  const r3=await f.dispatch('trellis-research');const stop=await f.call({action:'stop'});
+  assert.deepEqual(stopped.sort(),['agent-2',r3.details.agentId].sort());assert.deepEqual(stop.details.agentIds.sort(),stopped);assert.equal(records().length,2);
+  f.bus.emit('subagents:failed',{id:'agent-2'});f.bus.emit('subagents:completed',{id:r3.details.agentId});assert.deepEqual(records(),[]);
+  const impl=await f.dispatch('trellis-implement');await assert.rejects(f.dispatch('trellis-research'),/running\/unknown trellis-implement/);
+  f.bus.emit('subagents:completed',{id:impl.details.agentId});assert.deepEqual(records(),[]);
+ });
 });
 test('Python source decoder matches UTF16 astral and escaped surrogate bounds',async t=>{
- const f=await stateFixture(t,false);await f.dispatch();const r=sourceRecord(f);f.bus.emit('subagents:completed',{id:'agent-1'});
- const {sourceExecutionFile,readSourceExecution}=await import('../lib/source-executions.ts');const file=sourceExecutionFile(r);
+ const f=await stateFixture(t,false);await f.dispatch();const [r]=sourceRecords(f);f.bus.emit('subagents:completed',{id:'agent-1'});
+ const file=sourceExecutionFile(r),pid=deadPid();
  for(const value of ['😀'.repeat(129),'\ud800'.repeat(257)]) {
-  writeFileSync(file,JSON.stringify({...r,state:'completed',requestId:value}));assert.throws(()=>readSourceExecution(r));await assert.rejects(f.run({confirm:false}),/identifier/);
+  writeFileSync(file,JSON.stringify({...r,ownerPid:pid,ownerToken:value}));assert.throws(()=>listSourceExecutions(r));await assert.rejects(f.run({confirm:false}),/identifier/);
  }
  for(const value of ['😀'.repeat(128),'\ud800'.repeat(256)]) {
-  writeFileSync(file,JSON.stringify({...r,state:'completed',requestId:value}));assert.equal(readSourceExecution(r).state,'completed');assert.equal((await f.run({confirm:false})).preview,true);
+  writeFileSync(file,JSON.stringify({...r,ownerPid:pid,ownerToken:value}));assert.equal(listSourceExecutions(r)[0].record.ownerToken,value);assert.equal((await f.run({confirm:false})).preview,true);
  }
 });
 
@@ -376,7 +388,7 @@ test('selected role isolation: broken check does not block implement/research, b
  const f=await readyFixture(t),c=f.prepared;f.put(f.task+'/check.jsonl','{"file":"source-missing"}');
  await f.dispatch();f.bus.emit('subagents:completed',{id:'agent-1'});await assert.rejects(f.dispatch('trellis-check'),/source-missing/);assert.equal(f.replies.length,1);
  await f.dispatch('trellis-research');assert.equal(f.replies.length,2);f.bus.emit('subagents:completed',{id:'agent-2'});
- rmSync(join(f.root,f.task,'prd.md'));await assert.rejects(f.dispatch(),/Source material/);assert.equal(f.replies.length,2);assert.equal(readExecution(c.binding).state,'completed');
+ rmSync(join(f.root,f.task,'prd.md'));await assert.rejects(f.dispatch(),/Source material/);assert.equal(f.replies.length,2);assert.deepEqual(managedRecords(c.binding),[]);
 });
 test('source/managed source requirements changed after first role query refuse spawn with no lease',async t=>{
  const {mockPython}=await import('./runtime-fixture.mjs');
@@ -390,12 +402,12 @@ test('source/managed source requirements changed after first role query refuse s
    return {stdout};
   });
   await assert.rejects(f.dispatch(),/changed during prompt rendering/);assert.equal(f.replies.length,0);
-  if(binding)assert.equal(readExecution(binding),undefined);else assert.equal(sourceRecord(f),undefined);
+  assert.deepEqual(binding?managedRecords(binding):sourceRecords(f),[]);
  });
 });
 test('target adapter missing rejects managed spawn without executing target CLI',async t=>{
  const f=await stateFixture(t),c=f.prepared;writeFileSync(join(c.binding.worktreePath,'.pi/settings.json'),'{}');
- await assert.rejects(f.dispatch(),/target\/user settings/);assert.equal(f.replies.length,0);assert.equal(readExecution(c.binding),undefined);
+ await assert.rejects(f.dispatch(),/target\/user settings/);assert.equal(f.replies.length,0);assert.deepEqual(managedRecords(c.binding),[]);
 });
 
 test('target checkout size and changes during rendering do not block managed spawn',async t=>{
@@ -407,7 +419,7 @@ test('target checkout size and changes during rendering do not block managed spa
   if(++queries===2)writeFileSync(join(c.binding.worktreePath,'code.txt'),'changed during rendering');
   return {stdout};
  });
- const result=await f.dispatch();assert.equal(result.details.mode,'managed');assert.equal(f.replies.length,1);assert.equal(readExecution(c.binding).state,'running');
+ const result=await f.dispatch();assert.equal(result.details.mode,'managed');assert.equal(f.replies.length,1);assert.equal(managedRecords(c.binding)[0].state,'running');
 });
 
 test('research role status matrix dispatches planning without active task, start or hooks',async t=>{
@@ -447,7 +459,7 @@ test('research rejects status drift after native facts in both directories witho
   });
   await assert.rejects(f.dispatch('trellis-research'),/planning or in_progress/);
   assert.equal(f.replies.length,0);assert.equal(queries,2);
-  assert.equal(managed?readExecution(f.prepared.binding):sourceRecord(f),undefined);
+  assert.deepEqual(managed?managedRecords(f.prepared.binding):sourceRecords(f),[]);
  });
 });
 
@@ -456,14 +468,14 @@ test('planning research keeps task and prepared binding requirements',async t=>{
  await assert.rejects(f.dispatch('trellis-research'),/ready worktree/);assert.equal(f.replies.length,0);
  await f.run({action:'prepare',role:'research'});
  rmSync(join(f.root,f.task,'prd.md'));await assert.rejects(f.dispatch('trellis-research'),/Source material/);
- assert.equal(f.replies.length,0);assert.equal(readExecution(readBinding(f.root,f.task)),undefined);
+ assert.equal(f.replies.length,0);assert.deepEqual(managedRecords(readBinding(f.root,f.task)),[]);
 });
 
 const scoped=fn=>t=>cwdScope.run({},()=>fn(t));
 const smoke=new Set([
  'shared and managed dispatch forward explicit models but omit default overrides',
  'dispatch old call shape/optional empty task works; stop requires no agent/prompt and waits for terminal evidence',
- 'shutdown retains unknown lease instead of claiming a running child stopped',
+ 'shutdown releases leases of the children it stops and rejects later calls',
  'source early terminal, stop and shutdown preserve lifecycle truth',
  'failed/unknown provider stop retains lease; source task and actual host cwd/config remain required',
  'research role status matrix dispatches planning without active task, start or hooks',
@@ -476,5 +488,9 @@ const smoke=new Set([
  'target checkout size and changes during rendering do not block managed spawn',
  'selected role isolation: broken check does not block implement/research, but invalid role source spawns zero',
  'source/managed source requirements changed after first role query refuse spawn with no lease',
+ 'research agents share a task while implement/check stay exclusive',
+ 'records of exited or closed owners are stale and pruned; live foreign owners still block',
+ 'invalid source execution blocks Python create and dispatch before mutation and preserves record',
+ 'spawn failure stays unknown while its host lives and is released with the host',
 ]);
 describe('dispatch smoke integrations',()=>{for(const c of cases.filter(({name})=>smoke.has(name)))it(c.name,scoped(c.fn));});

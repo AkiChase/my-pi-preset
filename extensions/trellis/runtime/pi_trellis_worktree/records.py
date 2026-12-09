@@ -253,59 +253,95 @@ def source_lock(root):
         file.unlink()
 
 
-def execution_file(b):
+REQUEST_RECORD = re.compile(r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json")
+MAX_RECORDS = 64
+ACTIVE_STATES = ("starting", "running", "unknown")
+
+
+def list_records(directory, parse):
+    """One record per running dispatch, named by request id; malformed records fail closed."""
+    try:
+        names = os.listdir(directory)
+    except FileNotFoundError:
+        return []
+    matched = sorted(name for name in names if REQUEST_RECORD.fullmatch(name))
+    if len(matched) > MAX_RECORDS:
+        raise ValueError(f"Execution record limit reached in {directory}; inspect stale records")
+    records = []
+    for name in matched:
+        file = directory / name
+        try:
+            r = read_json(file, 65536)
+        except FileNotFoundError:
+            r = None
+        if r is None:
+            continue  # Removed after its terminal evidence.
+        parse(r)
+        if r.get("requestId") + ".json" != name:
+            raise ValueError("Execution record name mismatch")
+        records.append((file, r))
+    return records
+
+
+def execution_dir(b):
     directory = runtime(b["sourceRoot"])
     if not re.fullmatch(r"[A-Za-z0-9-]+", b["bindingId"]):
         raise ValueError("Invalid execution binding id")
-    file = directory / f"execution-{b['bindingId']}.json"
-    if not contains(directory, canonical(file)):
-        raise ValueError("Execution record escapes runtime")
-    return file
+    path = directory / "executions" / b["bindingId"]
+    for item in (directory / "executions", path):
+        if item.is_symlink() or not contains(directory, canonical(item)):
+            raise ValueError("Execution records escape runtime")
+    return path
 
 
-def read_execution(b):
-    r = read_json(execution_file(b), 65536)
-    if r is not None and (not isinstance(r, dict) or r.get("bindingId") != b["bindingId"] or not isinstance(r.get("requestId"), str) or r.get("state") not in ("starting", "running", "completed", "failed", "stopped", "unknown") or type(r.get("ownerPid")) is not int or abs(r["ownerPid"]) > 9007199254740991):
+def parse_execution(b, r):
+    if not isinstance(r, dict) or r.get("bindingId") != b["bindingId"] or not isinstance(r.get("requestId"), str) or not isinstance(r.get("ownerToken"), str) or r.get("state") not in ACTIVE_STATES or type(r.get("ownerPid")) is not int or abs(r["ownerPid"]) > 9007199254740991:
         raise ValueError("Invalid execution record")
-    if r is not None:
-        for key in ('materialRevision', 'sourceFingerprint'):
-            if key in r and (not isinstance(r[key], str) or not re.fullmatch(r'[A-Za-z0-9-]{1,80}' if key == 'materialRevision' else r'[a-f0-9]{64}', r[key])):
-                raise ValueError('Invalid execution material facts')
+    for key in ('materialRevision', 'sourceFingerprint'):
+        if key in r and (not isinstance(r[key], str) or not re.fullmatch(r'[A-Za-z0-9-]{1,80}' if key == 'materialRevision' else r'[a-f0-9]{64}', r[key])):
+            raise ValueError('Invalid execution material facts')
     return r
 
 
+def list_executions(b):
+    return list_records(execution_dir(b), lambda r: parse_execution(b, r))
+
+
+def running_executions(b):
+    """Records whose owner may still run a child; dead owners cannot (children run in-process)."""
+    return [r for _, r in list_executions(b) if r["state"] in ACTIVE_STATES and owner_alive(r)]
+
+
 def active_execution(b):
-    r = read_execution(b)
-    return r is not None and r["state"] in ("starting", "running", "unknown")
+    return bool(running_executions(b))
 
 
 def active_source_execution(source, task):
     def utf16_length(value):
         return len(value.encode("utf-16-le", errors="surrogatepass")) // 2
     task_slug(task)
-    directory = runtime(source["root"]) / "source-executions"
-    file = directory / (hashlib.sha256(task.encode()).hexdigest() + ".json")
+    directory = runtime(source["root"]) / "source-executions" / hashlib.sha256(task.encode()).hexdigest()
     # Source leases must remain local, including all existing ancestors.
-    for path in (Path(source["root"]) / ".trellis", Path(source["root"]) / ".trellis" / ".runtime", runtime(source["root"]), directory, file):
+    for path in (Path(source["root"]) / ".trellis", Path(source["root"]) / ".trellis" / ".runtime", runtime(source["root"]), directory.parent, directory):
         if path.is_symlink() or not contains(Path(source["root"]), canonical(path)):
             raise ValueError("Source execution path is symlinked or external")
-    r = read_json(file, 65536)
-    if r is None:
-        return False
-    if not isinstance(r, dict) or type(r.get("version")) is not int or r.get("version") != 1 or r.get("mode") != "source" or r.get("role") not in ("trellis-implement", "trellis-check", "trellis-research") or r.get("state") not in ("starting", "running", "completed", "failed", "unknown") or type(r.get("ownerPid")) is not int or not 0 < r["ownerPid"] <= 9007199254740991:
-        raise ValueError("Invalid source execution state/owner")
-    for key, value in (("sourceRoot", source["root"]), ("repositoryIdentity", source["commonDir"]), ("taskDir", task)):
-        if r.get(key) != value:
-            raise ValueError("Source execution identity mismatch")
-    for key in ("requestId", "ownerToken", "createdAt"):
-        v = r.get(key)
-        if not isinstance(v, str) or not v or utf16_length(v) > 256 or re.search(r"[\x00\r\n]", v):
-            raise ValueError("Invalid source execution identifier")
-    if "agentId" in r and (not isinstance(r["agentId"], str) or not r["agentId"] or utf16_length(r["agentId"]) > 1024 or re.search(r"[\x00\r\n]", r["agentId"])):
-        raise ValueError("Invalid source agent id")
-    if "error" in r and (not isinstance(r["error"], str) or utf16_length(r["error"]) > 4096):
-        raise ValueError("Invalid source execution error")
-    return r["state"] in ("starting", "running", "unknown")
+
+    def parse(r):
+        if not isinstance(r, dict) or type(r.get("version")) is not int or r.get("version") != 1 or r.get("mode") != "source" or r.get("role") not in ("trellis-implement", "trellis-check", "trellis-research") or r.get("state") not in ACTIVE_STATES or type(r.get("ownerPid")) is not int or not 0 < r["ownerPid"] <= 9007199254740991:
+            raise ValueError("Invalid source execution state/owner")
+        for key, value in (("sourceRoot", source["root"]), ("repositoryIdentity", source["commonDir"]), ("taskDir", task)):
+            if r.get(key) != value:
+                raise ValueError("Source execution identity mismatch")
+        for key in ("requestId", "ownerToken", "createdAt"):
+            v = r.get(key)
+            if not isinstance(v, str) or not v or utf16_length(v) > 256 or re.search(r"[\x00\r\n]", v):
+                raise ValueError("Invalid source execution identifier")
+        if "agentId" in r and (not isinstance(r["agentId"], str) or not r["agentId"] or utf16_length(r["agentId"]) > 1024 or re.search(r"[\x00\r\n]", r["agentId"])):
+            raise ValueError("Invalid source agent id")
+        if "error" in r and (not isinstance(r["error"], str) or utf16_length(r["error"]) > 4096):
+            raise ValueError("Invalid source execution error")
+        return r
+    return any(owner_alive(r) for _, r in list_records(directory, parse))
 
 
 def owner_alive(record):

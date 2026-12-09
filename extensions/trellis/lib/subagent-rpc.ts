@@ -3,12 +3,13 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { acquireBindingLock, sameIdentity } from "./bindings.ts";
-import { activeExecution, processToken, readExecution, writeExecution, type ExecutionRecord } from "./executions.ts";
+import { acquireBindingLock, sameIdentity, type WorktreeBinding } from "./bindings.ts";
+import { activeExecutions, executionDir, pruneExecutions, removeExecution, writeExecution, type ExecutionRecord } from "./executions.ts";
+import { admit, registerHost } from "./execution-records.ts";
 import { queryWorktree, requireMaterials, type MaterialRole } from "./worktree-query.ts";
 import { canonicalPath, validateText } from "./config.ts";
 import { assembleDispatchPrompt, isTrellisRole, readTaskRecord, requireDispatchStatus, type TrellisRole } from "./task-context.ts";
-import { readSourceExecution, sourceActive, sourceExecutionFile, sourceExecutionForAgent, writeSourceExecution, type SourceExecution } from "./source-executions.ts";
+import { activeSourceExecutions, pruneSourceExecutions, removeSourceExecution, sourceExecutionDir, writeSourceExecution, type SourceExecution } from "./source-executions.ts";
 
 import { adapterConfigured } from "./adapter-resources.ts";
 import { verifyRuntime } from "./initialization/engine.ts";
@@ -47,70 +48,48 @@ export function rpc(pi: ExtensionAPI, method: string, payload: Record<string, un
 	});
 }
 
+type OwnedRecord =
+	| { kind: "source"; record: SourceExecution }
+	| { kind: "managed"; binding: WorktreeBinding; record: ExecutionRecord };
+
 export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: ExtensionContext) => Promise<string | undefined>): void {
 	let shuttingDown = false;
-	let sourceIdentity: { sourceRoot: string; repositoryIdentity: string } | undefined;
-	const pending = new Map<string, { record: SourceExecution; state: "completed" | "failed" | "unknown"; error?: string }>();
-	let retry: ReturnType<typeof setTimeout> | undefined;
-	const publishPending = (lockHeld = false) => {
-		if (!sourceIdentity || !pending.size) return;
-		let release: (() => void) | undefined;
-		try {
-			if (!lockHeld) release = acquireBindingLock(sourceIdentity.sourceRoot);
-			for (const [key, update] of pending) {
-				const disk = readSourceExecution(update.record);
-				if (disk?.requestId === update.record.requestId && sourceActive(disk)) writeSourceExecution({ ...disk, state: update.state, error: update.error });
-				pending.delete(key);
-			}
-		} catch {
-			// Keep evidence queued while spawn/management holds the source lock.
-			if (!retry) { retry = setTimeout(() => { retry = undefined; publishPending(); }, 25); retry.unref(); }
-		} finally { release?.(); }
-	};
-	const queueSource = (record: SourceExecution, state: "completed" | "failed" | "unknown", error?: string) => {
-		const previous = pending.get(record.requestId);
-		if (!previous || previous.state === "unknown") pending.set(record.requestId, { record, state, error: error?.slice(0, 4096) });
-		publishPending();
-	};
-	const sourceOwned = new Map<string, SourceExecution>();
-	const owned = new Map<string, { binding: import("./bindings.ts").WorktreeBinding; record: ExecutionRecord }>();
+	// Agents run in this process and stop with this session; the host token lets
+	// any reader treat records of a closed host as stale.
+	const host = registerHost();
+	// Records created by this host, keyed by request id.
+	const ownedRecords = new Map<string, OwnedRecord>();
 	const early = new Map<string, { state: "completed" | "failed"; error?: string }>();
-	let diagnosticCount = 0;
+	const removeOwned = (owned: OwnedRecord) => {
+		if (owned.kind === "source") removeSourceExecution(owned.record); else removeExecution(owned.binding, owned.record);
+		ownedRecords.delete(owned.record.requestId);
+	};
 	const off = ["subagents:completed", "subagents:failed"].map((event) => pi.events.on(event, (data: any) => {
 		if (typeof data?.id !== "string") return;
-		const state = event === "subagents:completed" ? "completed" : "failed";
-		const current = owned.get(data.id);
-		if (!current) {
-			try {
-				const record = sourceOwned.get(data.id) ?? (sourceIdentity && sourceExecutionForAgent(sourceIdentity.sourceRoot, sourceIdentity.repositoryIdentity, data.id, (message) => { if (diagnosticCount++ < 8) console.warn(message); }));
-				if (record) {
-					queueSource(record, state, typeof data.error === "string" ? data.error : undefined);
-					sourceOwned.delete(data.id); return;
-				}
-			} catch { /* retain conservative lease if lookup/write fails */ }
-			if (early.size >= 128) early.delete(early.keys().next().value!); early.set(data.id, { state, error: data.error }); return;
+		const owned = [...ownedRecords.values()].find(({ record }) => record.agentId === data.id);
+		if (owned) {
+			// A failed removal keeps the record until shutdown; the host token still bounds it.
+			try { removeOwned(owned); } catch { /* retried at shutdown */ }
+			return;
 		}
-		try {
-			const disk = readExecution(current.binding);
-			if (disk?.requestId === current.record.requestId) writeExecution(current.binding, { ...current.record, state, error: data.error });
-		} finally { owned.delete(data.id); }
+		if (early.size >= 128) early.delete(early.keys().next().value!);
+		early.set(data.id, { state: event === "subagents:completed" ? "completed" : "failed", error: data.error });
 	}));
 	pi.on("session_shutdown", () => {
 		shuttingDown = true;
 		off.forEach((unsubscribe) => unsubscribe());
-		for (const { binding, record } of owned.values()) {
-			try { writeExecution(binding, { ...record, state: "unknown", error: "Host session shut down; verify/stop the provider execution before reuse" }); } catch { /* runtime persists conservative prior lease */ }
+		// The provider stops every in-process child with this session, so its records are released.
+		for (const owned of [...ownedRecords.values()]) {
+			try { removeOwned(owned); } catch { /* host token release below marks it stale */ }
 		}
-		for (const record of sourceOwned.values()) {
-			queueSource(record, "unknown", "Host session shut down; verify provider execution before reuse");
-		}
-		sourceOwned.clear(); early.clear(); owned.clear();
+		ownedRecords.clear(); early.clear();
+		host.release();
 	});
 	pi.registerTool({
 		name: "trellis_dispatch", label: "Trellis Dispatch",
-		description: "Dispatch an approved Trellis role in the shared source directory when unbound, or its prepared managed worktree when bound. Research accepts planning or in_progress tasks; implement/check require in_progress. Dispatch never starts or approves a task. Never creates worktrees or falls back from a binding. Returns a real agent ID. Stop requests provider cancellation and retains occupancy until terminal evidence. Main coordinates shared-directory edits and phases. Use agent_manage status/output/wait with the returned agent_id; successful final retrieval consumes that run. Use subagent_message with agent_id/message to steer a running agent.",
+		description: "Dispatch an approved Trellis role in the shared source directory when unbound, or its prepared managed worktree when bound. Research accepts planning or in_progress tasks; implement/check require in_progress. Several research agents may run for one task at once; implement/check need the task's directory exclusively. Dispatch never starts or approves a task. Never creates worktrees or falls back from a binding. Returns a real agent ID. Stop requests provider cancellation for every running execution of the task and retains occupancy until terminal evidence. Main coordinates shared-directory edits and phases. Use agent_manage status/output/wait with the returned agent_id; successful final retrieval consumes that run. Use subagent_message with agent_id/message to steer a running agent.",
 		parameters: { type: "object", properties: {
-			action: { type: "string", enum: ["dispatch", "stop"], description: "\"dispatch\" starts a role; \"stop\" stops an existing execution" },
+			action: { type: "string", enum: ["dispatch", "stop"], description: "\"dispatch\" starts a role; \"stop\" stops the task's running executions" },
 			agent: { type: "string", enum: ["trellis-implement", "trellis-check", "trellis-research", "null"], description: "Trellis role for dispatch; \"null\" for stop" },
 			task: { type: "string", description: "Approved task reference; \"default\" uses the local/active task" },
 			prompt: { type: "string", description: "Non-empty text for dispatch; newlines/tabs are preserved, NUL is forbidden; \"null\" for stop" },
@@ -129,23 +108,21 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 			if (!task) throw new Error("No task selected; provide task explicitly or bind an active task");
 			const { binding: initialBinding } = await queryWorktree(ctx.cwd, task, false, signal);
 			const identity = { sourceRoot: source.root, repositoryIdentity: source.commonDir, taskDir: task };
-			sourceIdentity = identity;
-			let sourceRecord = readSourceExecution(identity);
-			if (sourceRecord?.agentId) {
-				const observed = early.get(sourceRecord.agentId);
-				if (observed) { queueSource(sourceRecord, observed.state, typeof observed.error === "string" ? observed.error : undefined); early.delete(sourceRecord.agentId); }
-				// Remember validated task identity so corrupt neighbors cannot block its terminal.
-				if (sourceActive(sourceRecord)) sourceOwned.set(sourceRecord.agentId, sourceRecord);
-			}
-			sourceRecord = readSourceExecution(identity);
 			if (action === "stop") {
-				const managed = initialBinding && readExecution(initialBinding);
-				if (sourceActive(sourceRecord) && managed && ["starting", "running", "unknown"].includes(managed.state)) throw new Error("Conflicting source and managed executions; inspect records");
-				const execution = sourceActive(sourceRecord) ? sourceRecord : managed;
-				if (!execution?.agentId) throw new Error(`No known agent id; inspect unknown startup before recovery${!initialBinding ? `: ${sourceExecutionFile(identity)}` : ""}`);
-				const reply = await rpc(pi, "stop", { agentId: execution.agentId });
-				if (!reply.success) throw new Error(reply.error || "Stop failed; lease retained");
-				return { content: [{ type: "text", text: "Stop requested through provider. Lease retained until terminal evidence; directory/code preserved." }], details: { agentId: execution.agentId } };
+				const running = [...activeSourceExecutions(identity), ...(initialBinding ? activeExecutions(initialBinding) : [])];
+				const agentIds = running.flatMap((record) => record.agentId ? [record.agentId] : []);
+				const unidentified = running.length - agentIds.length;
+				if (!agentIds.length) throw new Error(running.length ? `No known agent id; ${unidentified} running/unknown startup record(s) need inspection: ${initialBinding ? executionDir(initialBinding) : sourceExecutionDir(identity)}` : "No known agent id; the task has no running execution");
+				const failures: string[] = [];
+				for (const agentId of agentIds) {
+					try {
+						const reply = await rpc(pi, "stop", { agentId });
+						if (!reply.success) failures.push(`${agentId}: ${reply.error || "stop failed"}`);
+					} catch (error) { failures.push(`${agentId}: ${String(error)}`); }
+				}
+				if (failures.length) throw new Error(`Stop failed for ${failures.join("; ")}; leases retained${failures.length < agentIds.length ? "; stop was requested for the other agents" : ""}`);
+				const note = unidentified ? ` ${unidentified} startup record(s) without an agent id were not stopped.` : "";
+				return { content: [{ type: "text", text: `Stop requested through provider for ${agentIds.join(", ")}. Leases retained until terminal evidence; directory/code preserved.${note}` }], details: { agentIds } };
 			}
 			if (!isTrellisRole(args.agent)) throw new Error("Unknown Trellis role");
 			requireDispatchStatus(args.agent, readTaskRecord(source.root, task).status);
@@ -160,68 +137,77 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 			const required = args.agent === "trellis-research" ? ["read", "write", "bash", "find", "grep"] : ["read", "write", "edit", "bash", "find", "grep"];
 			if (!tools || required.some((name) => !tools.includes(name))) throw new Error("Custom agent tool list omits required role capabilities; file is preserved");
 			const ping = await rpc(pi, "ping", {}, 3000); if (!ping.success) throw new Error(ping.error || "Subagent provider unavailable");
+			const role = args.agent;
 			const release = acquireBindingLock(source.root);
 			try {
-				publishPending(true);
-				if (sourceActive(readSourceExecution(identity))) throw new Error(`Task has running/unknown source execution; inspect ${sourceExecutionFile(identity)} (no automatic recovery)`);
 				if (!initialBinding) {
-					const selectedRole = args.agent.slice("trellis-".length) as MaterialRole;
+					pruneSourceExecutions(identity);
+					admit(role, activeSourceExecutions(identity));
+					const selectedRole = role.slice("trellis-".length) as MaterialRole;
 					const assertSource = async () => {
 						const latest = await queryWorktree(ctx.cwd, task, false, signal, false, selectedRole);
 						if (latest.binding) throw new Error("Task became bound before source dispatch; inspect and retry");
-						requireDispatchStatus(args.agent, readTaskRecord(source.root, task).status);
-						if (sourceActive(readSourceExecution(identity))) throw new Error("Task already has running/unknown source execution");
+						requireDispatchStatus(role, readTaskRecord(source.root, task).status);
+						admit(role, activeSourceExecutions(identity));
 						return requireMaterials(latest);
 					};
 					const facts = await assertSource();
-					const prompt = assembleDispatchPrompt({ prompt: `Shared directory: Other agents may be working here. Stay within your assigned scope, preserve unrelated changes, and report overlapping edits to the main agent.\n\n${args.prompt}`, contextId: `pi-source-${randomUUID()}`, role: args.agent, materials: facts, executionRoot: source.root });
+					const prompt = assembleDispatchPrompt({ prompt: `Shared directory: Other agents may be working here. Stay within your assigned scope, preserve unrelated changes, and report overlapping edits to the main agent.\n\n${args.prompt}`, contextId: `pi-source-${randomUUID()}`, role, materials: facts, executionRoot: source.root });
 					const final = await assertSource();
 					if (final.sourceFingerprint !== facts.sourceFingerprint) throw new Error("Source materials changed during prompt rendering; inspect and retry dispatch");
 					signal?.throwIfAborted();
 					if (shuttingDown) throw new Error("Host session shut down before spawn");
-					const record: SourceExecution = { ...identity, version: 1, mode: "source", requestId: randomUUID(), role: args.agent, state: "starting", ownerPid: process.pid, ownerToken: processToken, createdAt: new Date().toISOString() };
+					const record: SourceExecution = { ...identity, version: 1, mode: "source", requestId: randomUUID(), role, state: "starting", ownerPid: process.pid, ownerToken: host.token, createdAt: new Date().toISOString() };
 					writeSourceExecution(record);
-					try {
-						const reply = await rpc(pi, "spawn", { requestId: record.requestId, type: args.agent, prompt, options: { cwd: source.root, isolation: "off", ...(args.model === undefined ? {} : { model: args.model }) } });
-						if (!reply.success || typeof reply.data?.agent_id !== "string" || !reply.data.agent_id) throw new Error(reply.error || "Spawn returned no valid agent id");
-						record.agentId = reply.data.agent_id;
-						if (shuttingDown) throw new Error("Host session shut down during spawn; execution may already exist");
-						const finished = early.get(record.agentId); early.delete(record.agentId);
-						record.state = finished?.state ?? "running"; record.error = typeof finished?.error === "string" ? finished.error.slice(0, 4096) : undefined;
-						writeSourceExecution(record);
-						if (!finished) sourceOwned.set(record.agentId, record);
-						return { content: [{ type: "text", text: `Agent ID: ${record.agentId}\nDirectory: ${source.root}\nShared source directory — no filesystem isolation. Coordinate overlapping edits.\nUse agent_manage status/output/wait with agent_id=${record.agentId}; subagent_message uses agent_id/message for running agents.` }], details: { agentId: record.agentId, mode: "source", cwd: source.root } };
-					} catch (error) { record.state = "unknown"; record.error = String(error).slice(0, 4096); writeSourceExecution(record); throw error; }
+					const owned: OwnedRecord = { kind: "source", record };
+					ownedRecords.set(record.requestId, owned);
+					const agentId = await spawnOwned(owned, prompt, source.root, args.model);
+					return { content: [{ type: "text", text: `Agent ID: ${agentId}\nDirectory: ${source.root}\nShared source directory — no filesystem isolation. Coordinate overlapping edits.\nUse agent_manage status/output/wait with agent_id=${agentId}; subagent_message uses agent_id/message for running agents.` }], details: { agentId, mode: "source", cwd: source.root } };
 				}
-				const selectedRole = args.agent.slice("trellis-".length) as MaterialRole;
+				const selectedRole = role.slice("trellis-".length) as MaterialRole;
 				const latest = await queryWorktree(ctx.cwd, task, true, signal, true, selectedRole);
 				if (!latest.binding || !sameIdentity(latest.binding, initialBinding)) throw new Error("Binding changed before dispatch");
 				const executionBinding = latest.binding;
 				const facts = requireMaterials(latest);
 				if (!await adapterConfigured(executionBinding.worktreePath)) throw new Error("Persist the my-pi-preset package (its extensions/trellis.ts entry) in target/user settings so the managed child can load the context adapter; no child was started");
-				if (activeExecution(executionBinding)) throw new Error("Worktree already has running/unknown execution; do not dispatch concurrently");
-				const prompt = assembleDispatchPrompt({ prompt: `Review base: ${executionBinding.baseCommit}\n\n${args.prompt}`, contextId: executionBinding.contextId, role: args.agent, materials: facts, executionRoot: executionBinding.worktreePath });
+				pruneExecutions(executionBinding);
+				admit(role, activeExecutions(executionBinding));
+				const prompt = assembleDispatchPrompt({ prompt: `Review base: ${executionBinding.baseCommit}\n\n${args.prompt}`, contextId: executionBinding.contextId, role, materials: facts, executionRoot: executionBinding.worktreePath });
 				const final = await queryWorktree(ctx.cwd, task, true, signal, true, selectedRole);
 				if (!final.binding || !sameIdentity(final.binding, executionBinding) || requireMaterials(final).sourceFingerprint !== facts.sourceFingerprint) throw new Error("Materials or binding changed during prompt rendering; inspect and retry dispatch");
-				requireDispatchStatus(args.agent, readTaskRecord(source.root, task).status);
+				requireDispatchStatus(role, readTaskRecord(source.root, task).status);
 				signal?.throwIfAborted();
 				if (shuttingDown) throw new Error("Host session shut down before spawn");
 				const binding = executionBinding;
-				const record: ExecutionRecord = { bindingId: binding.bindingId, requestId: randomUUID(), role: args.agent, state: "starting", ownerPid: process.pid, ownerToken: processToken, createdAt: new Date().toISOString(), materialRevision: facts.revision, sourceFingerprint: facts.sourceFingerprint };
+				const record: ExecutionRecord = { bindingId: binding.bindingId, requestId: randomUUID(), role, state: "starting", ownerPid: process.pid, ownerToken: host.token, createdAt: new Date().toISOString(), materialRevision: facts.revision, sourceFingerprint: facts.sourceFingerprint };
 				writeExecution(binding, record);
-				try {
-					// No call-time abort forwarded: cancellation of waiting cannot prove the detached child stopped.
-					const reply = await rpc(pi, "spawn", { requestId: record.requestId, type: args.agent, prompt, options: { cwd: binding.worktreePath, isolation: "off", ...(args.model === undefined ? {} : { model: args.model }) } });
-					if (!reply.success || typeof reply.data?.agent_id !== "string" || !reply.data.agent_id) throw new Error(reply.error || "Spawn returned no valid agent id");
-					record.agentId = reply.data.agent_id;
-					if (shuttingDown) throw new Error("Host session shut down during spawn; execution may already exist");
-					const finished = early.get(record.agentId!); early.delete(record.agentId!);
-					record.state = finished?.state ?? "running"; record.error = finished?.error;
-					writeExecution(binding, record);
-					if (!finished) owned.set(record.agentId!, { binding, record });
-					return { content: [{ type: "text", text: `Agent ID: ${record.agentId}\nWorktree: ${binding.worktreePath}\nBinding: ${binding.bindingId}\nUse agent_manage status/output/wait with agent_id=${record.agentId}; subagent_message uses agent_id/message for running agents. No automatic next phase or cleanup.` }], details: { agentId: record.agentId, bindingId: binding.bindingId, mode: "managed", cwd: binding.worktreePath } };
-				} catch (error) { record.state = "unknown"; record.error = String(error); writeExecution(binding, record); throw error; }
+				const owned: OwnedRecord = { kind: "managed", binding, record };
+				ownedRecords.set(record.requestId, owned);
+				const agentId = await spawnOwned(owned, prompt, binding.worktreePath, args.model);
+				return { content: [{ type: "text", text: `Agent ID: ${agentId}\nWorktree: ${binding.worktreePath}\nBinding: ${binding.bindingId}\nUse agent_manage status/output/wait with agent_id=${agentId}; subagent_message uses agent_id/message for running agents. No automatic next phase or cleanup.` }], details: { agentId, bindingId: binding.bindingId, mode: "managed", cwd: binding.worktreePath } };
 			} finally { release(); }
 		},
 	});
+
+	/** Spawn the child for a reserved record; terminal/early evidence removes the record. */
+	async function spawnOwned(owned: OwnedRecord, prompt: string, cwd: string, model: string | undefined): Promise<string> {
+		const { record } = owned;
+		const persist = () => { if (owned.kind === "source") writeSourceExecution(owned.record); else writeExecution(owned.binding, owned.record); };
+		try {
+			// No call-time abort forwarded: cancellation of waiting cannot prove the detached child stopped.
+			const reply = await rpc(pi, "spawn", { requestId: record.requestId, type: record.role, prompt, options: { cwd, isolation: "off", ...(model === undefined ? {} : { model }) } });
+			if (!reply.success || typeof reply.data?.agent_id !== "string" || !reply.data.agent_id) throw new Error(reply.error || "Spawn returned no valid agent id");
+			const agentId = reply.data.agent_id;
+			record.agentId = agentId;
+			if (shuttingDown) throw new Error("Host session shut down during spawn; the provider stops its children with the session");
+			const finished = early.get(agentId); early.delete(agentId);
+			if (finished) removeOwned(owned);
+			else { record.state = "running"; persist(); }
+			return agentId;
+		} catch (error) {
+			// Shutdown already released this host's records; otherwise keep an ambiguous start until shutdown.
+			if (!shuttingDown) { record.state = "unknown"; record.error = String(error).slice(0, 4096); persist(); }
+			throw error;
+		}
+	}
 }

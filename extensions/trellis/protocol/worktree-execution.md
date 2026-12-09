@@ -50,9 +50,9 @@ python3 .trellis/scripts/worktree.py status --task .trellis/tasks/<slug> --json
 
 ## 停止、恢复与清理
 
-starting/running/unknown 阻止同目录重复执行和管理写操作。`trellis_dispatch { "action": "stop", "agent": "null", "task": "...", "prompt": "null" }` 仅请求停止，终态证据才释放占用。超时、关闭或不确定启动保留 unknown，需核查实际 provider/进程；不自动重试派发。
+每次派发一条执行记录，执行结束即删除。同一任务可同时运行多个 research；implement/check 要求该任务目录没有其他运行中执行，运行中的 implement/check 也会阻止新的 research。运行中记录（starting/running/unknown）同时阻止管理写操作。`trellis_dispatch { "action": "stop", "agent": "null", "task": "...", "prompt": "null" }` 对该任务全部运行中执行请求停止，终态证据才释放占用；单独停止某个 agent 用 `agent_manage stop`。子 agent 随派发它的会话结束：会话关闭或 reload 时释放自身记录，owner 进程已退出的记录视为过期，不再阻止派发。不自动重试派发。
 
-托管 `recover` 需证明 owner 已死，重置准备状态后再准备；不能修复任意身份、源引用或缺失运行时。共享源执行（未绑定任务的 `trellis_dispatch`）不适用此 recover。残留锁需人工检查，不猜 stale 删除。
+托管 `recover` 要求所有执行记录的 owner 都已退出，删除这些记录并重置准备状态后再准备；不能修复任意身份、源引用或缺失运行时。正常中断无需 recover。残留锁需人工检查，不猜 stale 删除。
 
 `remove --task ... --integrated-into <保留提交的引用>` 先预览 ignored 文件风险，获批后确认；目标必须干净且提交已被该引用保留。普通 Git removal 不 force、不删分支、不删当前 cwd。真实产品或手动材料改动仍会令目标 dirty，需获批保存/集成，不能强制清空。已手动移除的目标可明确解除绑定，分支仍保留。
 

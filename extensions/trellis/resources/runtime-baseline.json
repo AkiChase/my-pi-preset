@@ -263,7 +263,7 @@
       "sourcePath": "python/pi_trellis_worktree/records.py",
       "sourceSha256": "ab1d129e5d598315737f639c0942dc75332b7905595cb5fdb483010d04e0f02a",
       "license": "MIT",
-      "sha256": "bd915563aed7c932a0ccd0e98ac80bb976545f1c8da226291471208d090f38b6",
+      "sha256": "75de37ba6a89c249ab4cb1384523e88861d1a176d2e1b0ba8dadd4d66b2b3bed",
       "modified": true,
       "sourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
     },
@@ -299,7 +299,7 @@
       "sourcePath": "python/pi_trellis_worktree/manager.py",
       "sourceSha256": "a846d18428fa5519864607e240a103b9b20185d015f461330b71983b785b4fa2",
       "license": "MIT",
-      "sha256": "3204383a9c064d1511f64553e1d406ba0bc152c40711a61f706e3c10a7f1cbda",
+      "sha256": "01953a2571155b2d57118becaa329281e3f97105ffab700399a008c1dd3c3624",
       "modified": true,
       "sourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
     },
@@ -328,6 +328,6 @@
       "modified": true
     }
   },
-  "releaseId": "pi-trellis-runtime-v1-41d2d0a5a6935090a4244e5a21ae1dbab61dc852a6ccf34f0120a45efaae81e7",
+  "releaseId": "pi-trellis-runtime-v1-e427dacba1e4bff111e061b86e57544b30aaa49726d237c79332bb8f2d337ae5",
   "projectSourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
 }
