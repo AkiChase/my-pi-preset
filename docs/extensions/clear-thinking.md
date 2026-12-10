@@ -1,6 +1,6 @@
 # Clear Thinking：手动清理会话思考
 
-> 清理采用官方 `waitForIdle()`；Pi 1.7.0／1.8.0 极少的异步输入预检状态可能未被 idle 报告，这是已接受的兼容限制，详见下文。
+> 清理采用官方 `waitForIdle()`；极少的异步输入预检状态可能未被 idle 报告，这是已接受的兼容限制，详见下文。
 
 `/clear-thinking` 经确认后，永久删除当前 Pi session **全部分支**的结构化思考块与工具调用签名。遇到相关最终失败时，插件只提醒你可以尝试该命令，不会自动删除或重发。
 
@@ -46,7 +46,7 @@ Signature-related error detected. Try /clear-thinking (confirmation required).
 
 ## 宿主与失败边界
 
-永久清理已在 **Pi 1.7.0 和 1.8.0** 验证；其他版本在写入前拒绝，需重新验证其持久化／刷新行为。仅使用官方 `waitForIdle()`、`isIdle()` 与 `hasPendingMessages()`，不读取私有 preflight 计数、不加固定等待，也不修改已安装 SDK。这两个版本都可能把“已提交、仍在异步 input handler 中准备”的输入报告为空闲；此少见情况下重开会话可能中断该输入，不保证覆盖所有输入准备并发场景。需要可确认的 TUI／RPC UI、已有 regular session 文件及 fresh `switchSession` 能力。不支持内存会话、symlink／hard link、BOM、损坏或不支持的 JSONL、缺少末尾换行，或磁盘／内存不一致的 session。
+清理仅使用官方 `waitForIdle()`、`isIdle()` 与 `hasPendingMessages()`，不读取私有 preflight 计数、不加固定等待，也不修改已安装 SDK。宿主可能把“已提交、仍在异步 input handler 中准备”的输入报告为空闲；此少见情况下重开会话可能中断该输入，不保证覆盖所有输入准备并发场景。需要可确认的 TUI／RPC UI、已有 regular session 文件、version 3 JSONL 格式及 fresh `switchSession` 能力。不支持内存会话、symlink／hard link、BOM、损坏或不支持的 JSONL、缺少末尾换行，或磁盘／内存不一致的 session。
 
 不是用 `/reload` 刷新已改写的文件：它不重新打开 SessionManager。插件通过同路径切换重开原 session，并保持原活动分支。宿主若在 shutdown 时追加一次记录，会最多再重开一次吸收它；持续追加、出现新的 thinking／签名、模型变化、切换取消或失败，则明确报告：
 

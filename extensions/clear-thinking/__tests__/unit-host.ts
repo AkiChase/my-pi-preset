@@ -2,11 +2,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionManager, type ExtensionAPI, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import clearThinking, { SUPPORTED_HOST_VERSION } from "../index.ts";
+import clearThinking from "../index.ts";
 import { entry, jsonl, reply, signed } from "./fixtures.ts";
 
 type Callback = (event: any, ctx: ExtensionCommandContext) => unknown;
-export function unitHost(options: { source?: string; confirm?: () => Promise<boolean>; hostVersion?: string; shutdown?: (manager: SessionManager, count: number) => void; cancelledSwitch?: boolean; cancelSecondSwitch?: boolean; notifyFails?: boolean; waitIdle?: () => Promise<void> } = {}) {
+export function unitHost(options: { source?: string; confirm?: () => Promise<boolean>; shutdown?: (manager: SessionManager, count: number) => void; cancelledSwitch?: boolean; cancelSecondSwitch?: boolean; notifyFails?: boolean; waitIdle?: () => Promise<void> } = {}) {
     const directory = mkdtempSync(join(tmpdir(), "clear-thinking-command-"));
     const file = join(directory, "session.jsonl");
     const original = options.source ?? jsonl(entry("a", null, { type: "message", message: reply(signed() as Parameters<typeof reply>[0]) }));
@@ -61,7 +61,7 @@ export function unitHost(options: { source?: string; confirm?: () => Promise<boo
         return proxy;
     }
     ctx = context(manager);
-    clearThinking(pi, options.hostVersion ?? SUPPORTED_HOST_VERSION);
+    clearThinking(pi);
     return {
         file, directory, original, pi, commands, renderers, notifications, confirmations, emit,
         get ctx() { return ctx; }, get manager() { return manager; }, get switches() { return switches; }, get staleReads() { return staleReads; },

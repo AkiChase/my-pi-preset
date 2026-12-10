@@ -19,7 +19,7 @@ it("actual isolated Pi host cleans/reopens branches and emits only final passive
     assert.equal(result.signal, null, `Host driver did not exit naturally; evidence: ${directory}`);
     assert.equal(result.status, 0, `${result.stderr}\nEvidence: ${directory}`);
     const summary = JSON.parse(result.stdout.trim().split("\n").at(-1)!);
-    assert.equal(summary.cases, 13); assert.equal(summary.unexpectedProviderCalls, 0); assert.equal(summary.fetchCalls, 0);
+    assert.equal(summary.cases, 15); assert.equal(summary.unexpectedProviderCalls, 0); assert.equal(summary.fetchCalls, 0);
     assert.equal(summary.scriptedProviderCalls, 4);
     console.log(`Isolated host evidence: ${directory}`);
 });

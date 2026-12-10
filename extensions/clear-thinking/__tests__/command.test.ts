@@ -26,9 +26,9 @@ it("confirms actual counts and permanently clears every branch without old-conte
     } finally { host.dispose(); }
 });
 
-it("cancellation, no-op and unsupported arguments/host never rewrite or switch", async () => {
+it("cancellation, no-op and unsupported arguments never rewrite or switch", async () => {
     for (const options of [
-        { confirm: async () => false }, { hostVersion: "1.6.0" }, { hostVersion: "1.9.0" },
+        { confirm: async () => false },
         { source: jsonl(entry("a", null, { type: "message", message: reply() })) },
     ]) {
         const host = unitHost(options);
@@ -164,5 +164,35 @@ it("does not claim success when same-path switching is cancelled after commit", 
     try {
         await assert.rejects(host.run(), /Cleanup committed on disk.*Session switch cancelled/);
         assert.equal(planCleanup(host.text()).counts.thinkingBlocks, 0); assert.equal(host.notifications.some(note => note.message.includes("Session reloaded")), false);
+    } finally { host.dispose(); }
+});
+
+it("accepts in-memory entries whose undefined properties are omitted on disk by JSON.stringify", async () => {
+    const host = unitHost();
+    try {
+        host.manager.appendCustomMessageEntry("project-memory-startup", "snapshot", false, undefined);
+        host.manager.appendCustomEntry("custom.empty", undefined);
+        host.manager.appendCustomEntry("custom.nested", { kept: true, omitted: undefined });
+        await host.run();
+        assert.equal(host.switches, 1); assert.equal(host.staleReads, 0);
+        assert.equal(planCleanup(host.text()).counts.thinkingBlocks, 0);
+        assert.equal(planCleanup(host.text()).counts.toolCallSignatures, 0);
+        assert.ok(host.notifications.at(-1)!.message.includes("Session reloaded"));
+    } finally { host.dispose(); }
+});
+
+it("still rejects genuine memory/disk mismatches such as undefined vs null", async () => {
+    const host = unitHost();
+    try {
+        host.manager.appendCustomMessageEntry("project-memory-startup", "snapshot", false, undefined);
+        const lines = host.text().trimEnd().split("\n");
+        const last = JSON.parse(lines.at(-1)!);
+        last.details = null;
+        lines[lines.length - 1] = JSON.stringify(last);
+        writeFileSync(host.file, lines.join("\n") + "\n");
+        await host.run();
+        assert.equal(host.switches, 0);
+        assert.equal(planCleanup(host.text()).counts.thinkingBlocks, 1);
+        assert.ok(host.notifications.at(-1)!.message.includes("Session memory and disk differ"));
     } finally { host.dispose(); }
 });

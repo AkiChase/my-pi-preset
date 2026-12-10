@@ -52,7 +52,10 @@ export async function fixture(name, anchor = "assistant", options = {}) {
             switchAttempts++;
             return options.cancelSwitch || (options.cancelSecondSwitch && switchAttempts === 2) ? { cancel: true } : undefined;
         });
-        pi.on("session_start", (event) => { if (event.reason === "resume" && options.startAppend) pi.appendEntry("fixture.start", { generation: generations }); });
+        pi.on("session_start", (event) => {
+            if (event.reason === "resume" && options.startAppend) pi.appendEntry("fixture.start", { generation: generations });
+            if (event.reason === "resume" && options.startAppendUndefined) pi.appendEntry("fixture.start.undef", undefined);
+        });
         pi.on("session_shutdown", event => {
             if (event.reason !== "resume") return;
             if (options.shutdown === "always" || ((options.shutdown === "once" || options.shutdown === "thinking") && shutdownCount === 0)) {
@@ -110,12 +113,25 @@ for (const anchor of ["assistant", "user", "custom", null]) {
         assert.ok(f.notices.at(-1).message.includes("Session reloaded")); assert.equal(f.confirmations.length, 1); cases++;
     } finally { await f.host.dispose(); }
 }
-for (const options of [{ shutdown: "once" }, { startAppend: true }]) {
+for (const options of [{ shutdown: "once" }, { startAppend: true }, { startAppendUndefined: true }]) {
     const f = await fixture(`append-${JSON.stringify(options)}`, "user", options);
     try {
-        await f.run(); assert.deepEqual(f.host.session.sessionManager.getEntries(), planCleanup(f.text()).entries);
+        await f.run(); assert.deepEqual(f.host.session.sessionManager.getEntries().map(row => JSON.parse(JSON.stringify(row))), planCleanup(f.text()).entries);
         assert.ok(f.notices.at(-1).message.includes("Session reloaded"));
-        if (options.shutdown) assert.equal(f.generations, 3); cases++;
+        if (options.shutdown) assert.equal(f.generations, 3);
+        if (options.startAppendUndefined) assert.equal(f.generations, 2); cases++;
+    } finally { await f.host.dispose(); }
+}
+{
+    const f = await fixture("in-memory-undefined-fields", "assistant");
+    try {
+        f.host.session.sessionManager.appendCustomMessageEntry("project-memory-startup", "snapshot", false, undefined);
+        f.host.session.sessionManager.appendCustomEntry("fixture.undef", { kept: 1, dropped: undefined });
+        await f.host.session.prompt("/clear-thinking");
+        assert.equal(planCleanup(f.text()).counts.thinkingBlocks, 0);
+        assert.equal(planCleanup(f.text()).counts.toolCallSignatures, 0);
+        assert.ok(f.notices.at(-1).message.includes("Session reloaded"));
+        assert.equal(f.generations, 2); cases++;
     } finally { await f.host.dispose(); }
 }
 for (const options of [{ shutdown: "always" }, { shutdown: "thinking" }, { cancelSwitch: true }]) {

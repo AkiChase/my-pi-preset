@@ -17,11 +17,25 @@ export interface Checkpoint { operationId: string; anchor: string | null; counts
 export interface Selection { model: string | undefined; thinking: ExtensionContext["thinkingLevel"] }
 export const selection = (ctx: ExtensionContext): Selection => ({ model: ctx.model && `${ctx.model.provider}/${ctx.model.id}`, thinking: ctx.thinkingLevel });
 
+function entriesMatchDisk(memory: readonly unknown[], disk: readonly unknown[]): boolean {
+    if (memory.length !== disk.length) return false;
+    for (let i = 0; i < memory.length; i++) {
+        if (isDeepStrictEqual(memory[i], disk[i])) continue;
+        try {
+            const serialized = JSON.stringify(memory[i]);
+            if (serialized === undefined || !isDeepStrictEqual(JSON.parse(serialized), disk[i])) return false;
+        } catch {
+            return false;
+        }
+    }
+    return true;
+}
+
 export function verifyDisk(ctx: ExtensionContext, snapshot: FileSnapshot): ReturnType<typeof planCleanup> {
     const plan = planCleanup(snapshot.text);
     if (ctx.sessionManager.getSessionId() !== plan.sessionId ||
         !ctx.sessionManager.getSessionFile() || resolve(ctx.sessionManager.getSessionFile()!) !== snapshot.path ||
-        !isDeepStrictEqual(ctx.sessionManager.getEntries(), plan.entries)) throw new Error("Session memory and disk differ; reopen this session before clearing");
+        !entriesMatchDisk(ctx.sessionManager.getEntries(), plan.entries)) throw new Error("Session memory and disk differ; reopen this session before clearing");
     return plan;
 }
 
@@ -43,7 +57,7 @@ export async function refreshSession(ctx: ExtensionCommandContext, committed: Fi
                 const snapshot = readCommitted();
                 const plan = planCleanup(snapshot.text);
                 if (fresh.sessionManager.getSessionId() !== plan.sessionId || resolve(fresh.sessionManager.getSessionFile() ?? "") !== resolve(file)) throw new Error("Replacement session identity changed");
-                if (!isDeepStrictEqual(fresh.sessionManager.getEntries(), plan.entries)) {
+                if (!entriesMatchDisk(fresh.sessionManager.getEntries(), plan.entries)) {
                     if (attempt < 2) reopen = true;
                     else throw new Error("Shutdown/start entries did not converge after two opens");
                 } else {

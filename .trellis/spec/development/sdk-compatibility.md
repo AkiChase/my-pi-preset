@@ -57,13 +57,13 @@ Wrong: suppress a real collapsed-paste regression by adjusting cursor expectatio
 
 Correct: adapt the transient public-text guard, retain the failing state-preservation assertions, and pass the installed SDK's unshimmed checks plus natural-exit lifecycle suites. These are not physical terminal/IME or bundled-launcher acceptance.
 
-## Scenario: Destructive Same-Session Reopen (Pi 1.7.0, 1.8.0)
+## Scenario: Destructive Same-Session Reopen
 
-> **Accepted Clear Thinking compatibility limit:** Pi 1.7.0 and 1.8.0 public `isIdle()` / `waitForIdle()` omits already-pending input preparation; `hasPendingMessages()` sees queues only. The user explicitly chose the official `waitForIdle()` contract and accepted this rare gap for Clear Thinking, rather than additional preflight detection or SDK changes. Do not claim full prompt-preparation quiescence. Production must not read `_promptPreflightCount` or patch the installed SDK; other destructive features do not inherit this exception without their own approved scope.
+> **Accepted Clear Thinking compatibility limit:** Public `isIdle()` / `waitForIdle()` omits already-pending input preparation; `hasPendingMessages()` sees queues only. The user explicitly chose the official `waitForIdle()` contract and accepted this rare gap for Clear Thinking, rather than additional preflight detection or SDK changes. Do not claim full prompt-preparation quiescence. Production must not read `_promptPreflightCount` or patch the installed SDK; other destructive features do not inherit this exception without their own approved scope.
 
 ### 1. Scope / Trigger
 
-Apply when an extension permanently rewrites a live session file and then reopens it. The reference `extensions/clear-thinking/index.ts` supports the explicit verified host list `SUPPORTED_HOST_VERSIONS` (Pi `1.7.0`, `1.8.0`) for persistence/refresh behavior and uses its official idle API with the explicit compatibility exception above; do not infer future-version safety from type compatibility alone. Add a host only after the clear-thinking SDK host suites pass against that installed release, and keep an unlisted-version refusal case.
+Apply when an extension permanently rewrites a live session file and then reopens it. The reference `extensions/clear-thinking/index.ts` does not maintain a hardcoded host-version allowlist; instead it gates on runtime UI/switch capabilities, session v3 JSONL validation, file identity/prefix invariants and official idle checks. Re-run the clear-thinking SDK host suites against each installed SDK upgrade to verify persistence/refresh behavior rather than inferring safety from type compatibility alone.
 
 ### 2. Signatures
 
@@ -71,7 +71,7 @@ Use public `ctx.waitForIdle()` and recheck `ctx.isIdle()` / `ctx.hasPendingMessa
 
 ### 3. Contracts
 
-- Bind the preview to session/path/manager/leaf and an exact UTF-8 file snapshot. An owned checkpoint append may change bytes, size and timestamps, but must retain `dev`, `ino`, `mode`, `uid` and `gid`; even byte-identical inode replacement invalidates approval. Verify the exact old prefix and sole expected appended entry before the atomic scrub commit.
+- Bind the preview to session/path/manager/leaf and an exact UTF-8 file snapshot. Compare in-memory entries against parsed disk entries with JSON serialization semantics (`JSON.stringify` omits `undefined` object properties when `SessionManager` persists live appends, while genuine differences such as `undefined` vs `null` or non-serializable values must still reject). An owned checkpoint append may change bytes, size and timestamps, but must retain `dev`, `ino`, `mode`, `uid` and `gid`; even byte-identical inode replacement invalidates approval. Verify the exact old prefix and sole expected appended entry before the atomic scrub commit.
 - Checkpoint data is `{ operationId, anchor, counts }` under `preset.clear-thinking.checkpoint.v1`; it proves only the requested scope. After rename and before the first switch, append-only `pi.appendEntry` persists `preset.clear-thinking.committed.v1` with `{ operationId, checkpointId, counts }`, on the checkpoint's branch. Verify that this append retains the already-cleaned prefix and file identity; never serialize the old manager's still-unscrubbed history.
 - A committed renderer proves disk commit, not successful runtime refresh. These custom entries stay out of model messages. The old runtime is usable only before switching; after a second switch, propagate pure outcome data and never access the invalidated outer context.
 - Pi opens the replacement manager before shutdown handlers run. Compare the complete already-committed raw prefix and retained file identity at every open and after navigation, then compare all disk/manager entries, not just the active leaf; matching disk/manager copies of a changed header or removed branch do not prove the original session was preserved. Allow at most two opens to absorb a one-shot append; never scrub newly appended thinking or overwrite unknown records. Verify checkpoint ancestry, not exact leaf equality, because null-anchor initialization may append model/thinking entries.
