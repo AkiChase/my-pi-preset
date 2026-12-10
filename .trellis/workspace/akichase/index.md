@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-2.md`
-- **Total Sessions**: 87
-- **Last Active**: 2026-12-09
+- **Total Sessions**: 88
+- **Last Active**: 2026-12-10
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-2.md` | ~965 | Active |
+| `journal-2.md` | ~987 | Active |
 | `journal-1.md` | ~1975 | Archived |
 <!-- @@@/auto:active-documents -->
 
@@ -30,6 +30,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 88 | 2026-12-10 | Fix clear-thinking memory/disk diff and remove host version allowlist | `5cd1c7b` | `main` |
 | 87 | 2026-12-09 | 并发派发：每任务多执行记录 | `2838a1b` | `main` |
 | 86 | 2026-12-09 | 删除 worktree 快照校验 | `3a72598`, `29ac3f0` | `main` |
 | 85 | 2026-12-08 | Branch-safe task metadata | `0039333` | `main` |

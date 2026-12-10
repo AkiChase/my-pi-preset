@@ -963,3 +963,25 @@ trellis_dispatch 改为每次派发一个执行记录文件并终态即删；同
 ### Status
 
 [OK] **Completed**
+
+
+## Session 88: Fix clear-thinking memory/disk diff and remove host version allowlist
+<!-- trellis-session: v=2 fp=70d9ab0b1d08010f -->
+
+**Date**: 2026-12-10
+**Task**: Fix clear-thinking memory/disk diff and remove host version allowlist
+**Branch**: `main`
+
+### Summary
+
+Fixed false Session memory and disk differ errors caused by undefined optional properties on live SessionManager entries by introducing JSON-serialization-semantic comparison in verifyDisk and refreshSession, and removed the hardcoded SUPPORTED_HOST_VERSIONS allowlist in favor of runtime capability/format/identity/prefix checks. Verified against Pi 1.9.0 SDK (50/50 focused natural-exit tests, 2209/2209 pnpm check).
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `5cd1c7b` | fix(clear-thinking): compare memory/disk entries with JSON semantics and remove host version allowlist |
+
+### Status
+
+[OK] **Completed**
