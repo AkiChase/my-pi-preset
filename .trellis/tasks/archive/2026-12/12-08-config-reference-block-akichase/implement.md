@@ -27,7 +27,7 @@
 - [x] node 调用 `resourcePlan`/`applyResourcePlan` 部署；核对报告行与备份
 - [x] 手工清理本仓库 `.trellis/config.yaml` 上游遗留说明
 - [x] （安装 preset 更新并 /reload 后补做）验证：`python3 ./.trellis/scripts/task.py validate <task>`、Check project（`collectDiagnostics`）无区块/配置问题
-- [ ] 提交：`chore(trellis): refresh deployed runtime and config`
+- [x] 提交：`chore(trellis): refresh deployed runtime and config`（`8976b93`；补做验证记录 `a23e8ec`）
 
 ## 执行记录
 
