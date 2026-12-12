@@ -985,3 +985,30 @@ Fixed false Session memory and disk differ errors caused by undefined optional p
 ### Status
 
 [OK] **Completed**
+
+
+## Session 89: Wrap up config reference block task
+<!-- trellis-session: v=2 fp=e88122dbdfd33ef8 -->
+
+**Date**: 2026-12-12
+**Task**: Wrap up config reference block task
+**Branch**: `main`
+
+### Summary
+
+Confirmed all three stages of 12-08-config-reference-block-akichase were committed and verified (task validate and Check project passed after preset update); ticked the stale stage-3 commit checkbox and archived the task (direct-to-main work, archived with --skip-branch-validation). Decided cross-branch task viewer browsing is unnecessary; tasks are viewed in their own worktree.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b491033` | refactor(trellis): drop config options unused by Pi |
+| `1842aca` | feat(trellis): maintain config reference block in config.yaml |
+| `36bc6b6` | fix(trellis): separate appended config block with a blank line |
+| `8976b93` | chore(trellis): refresh deployed runtime and config |
+| `a23e8ec` | chore(task): record deployed verification for config reference block |
+| `52f43ef` | chore(task): archive 12-08-config-reference-block-akichase |
+
+### Status
+
+[OK] **Completed**
