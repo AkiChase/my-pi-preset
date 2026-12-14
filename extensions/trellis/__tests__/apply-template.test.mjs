@@ -52,14 +52,13 @@ test('changed selected file, Same file, manifest or forged plan refuses stale co
  if(route==='forged')p.changes[0].path='victim.txt';
  const before=f.snapshot();assert.throws(()=>applyTemplatePlan(p),/changed since template preview/);assert.deepEqual(f.snapshot(),before);}
 });
-test('unsupported/missing/modified runtime, unsafe scope, managed worktree and lock refuse application',t=>{
- for(const route of ['runtime','missing','release','scope','worktree','lock']){const f=fixture(t);f.put('.trellis/workflow.md','custom');
+test('unsupported/missing/modified runtime, unsafe scope and lock refuse application',t=>{
+ for(const route of ['runtime','missing','release','scope','lock']){const f=fixture(t);f.put('.trellis/workflow.md','custom');
  const p=templatePlan(f.root,'workflow');
  if(route==='runtime')f.put('.trellis/scripts/task.py','custom');
  if(route==='missing')rmSync(join(f.root,'.trellis/scripts/task.py'));
  if(route==='release'){const m=JSON.parse(readFileSync(join(f.root,'.trellis/.pi-trellis.json')));m.runtimeReleaseId='pi-trellis-runtime-v1-'+'a'.repeat(64);f.put('.trellis/.pi-trellis.json',JSON.stringify(m));}
  if(route==='scope')p.scope='all';
- if(route==='worktree')f.put('.trellis/.runtime/pi-trellis/binding.json','{}');
  if(route==='lock')f.put('.trellis/.runtime/init.lock','owner');
  const before=f.snapshot();assert.throws(()=>applyTemplatePlan(p));assert.deepEqual(f.snapshot(),before);}
 });

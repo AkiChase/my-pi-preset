@@ -194,10 +194,11 @@ export function collectDiagnostics(scope: DiagnosticScope, options: { signal?: A
 			}
 			add("lock", "initialization", "issue", file.bytes ? "Initialization PID lock exists" : "Resource lock exists (legal empty lock)", [LOCK], "Concurrent state is uncertain; no stale-owner inference or lock removal.", "Inspect the owner before explicit resource changes.", "warning");
 		}, "Lock ownership is unknown; no lock was removed.", "Inspect the existing lock; an invalid lock does not authorize recovery.");
-		attempt("marker", "project", ".trellis/.runtime/pi-trellis/binding.json", () => {
-			result.facts.managedMarker = !!reader.stat(root!, ".trellis/.runtime/pi-trellis/binding.json");
-			if (result.facts.managedMarker) add("marker", "project", "issue", "This directory is a managed task worktree checkout", [".trellis/.runtime/pi-trellis/binding.json"], "Check reports the deployment of the source project; runtime probes are skipped here.", "Run /trellis-init → Check project from the source project checkout.", "warning");
-		}, "Managed checkout marker could not be read safely.", "Run /trellis-init → Check project from the source project checkout.");
+		attempt("legacy-worktree-runtime", "project", ".trellis/.runtime legacy records", () => {
+			const paths = [".trellis/.runtime/worktree-marker.json", ".trellis/.runtime/pi-trellis/binding.json", ".trellis/.runtime/pi-trellis/bindings", ".trellis/.runtime/pi-trellis/executions"].filter(path => reader.stat(root!, path));
+			if (paths.length) add("legacy-worktree-runtime", "project", "issue", "Legacy v2 worktree runtime records are ignored", paths, "These records no longer select a source checkout or block runtime execution.", "Preview with python3 .trellis/scripts/worktree.py cleanup-legacy; use --confirm to delete only legacy runtime records.", "warning");
+			else add("legacy-worktree-runtime", "project", "pass", "No legacy worktree runtime records");
+		}, "Legacy runtime records could not be inspected safely.", "Inspect .trellis/.runtime; no records were changed.");
 		let raw: InstalledManifest | undefined;
 		const configurationFiles = new Map<string, { file?: ReturnType<typeof reader.file>; error?: unknown }>();
 		attempt("manifest", "resources", MANIFEST, () => {

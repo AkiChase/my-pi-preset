@@ -27,9 +27,9 @@ test('main overview offers four worktree lines and a readable bundled protocol p
 test('role overview carries execution-role reading rules without worktree management or protocol lines',t=>{
  const root=fixture(t),target=join(root,'target');
  for(const role of ['trellis-implement','trellis-check']){
-  const child=renderOverview(root,'child',{},role,undefined,target);
+  const child=renderOverview(root,'child',{},role);
   assert.match(child,new RegExp(`Task execution role: ${role}`));assert.equal(managementLines(child).length,0);assert.doesNotMatch(child,/read protocol:/);
-  assert.match(child,new RegExp(`Project root \\(source materials/CLI\\): ${root}\\n`));assert.match(child,new RegExp(`Execution root \\(product code/tests\\): ${target}\\n`));
+  assert.match(child,new RegExp(`Project root \\(materials/CLI and product code\\): ${root}\\n`));assert.ok(!child.includes('Execution root'));
   assert.match(child,/fully read source task artifacts, workflow, role JSONL and selected references/);
   assert.match(child,/paginate truncated reads/);assert.match(child,/not a complete-injection\/read proof/);
  }

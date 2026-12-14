@@ -54,25 +54,24 @@ DEVELOPER_HINT = (
 # =============================================================================
 
 def get_repo_root(start_path: Path | None = None) -> Path:
-    """Find the nearest directory containing .trellis/ folder.
+    """Resolve the current Git checkout root, never its main worktree.
 
-    This handles nested git repos correctly (e.g., test project inside another repo).
-
-    Args:
-        start_path: Starting directory to search from. Defaults to current directory.
-
-    Returns:
-        Path to repository root, or current directory if no .trellis/ found.
+    Non-Git fixtures retain the nearest-.trellis fallback used by standalone
+    scripts. Git identity is authoritative for both main and linked checkouts.
     """
-    current = (start_path or Path.cwd()).resolve()
+    start = (start_path or Path.cwd()).resolve()
+    from .git import run_git
 
+    code, stdout, _ = run_git(["rev-parse", "--show-toplevel"], cwd=start, timeout=5)
+    if code == 0 and stdout.strip():
+        return Path(stdout.strip()).resolve()
+
+    current = start
     while current != current.parent:
         if (current / DIR_WORKFLOW).is_dir():
             return current
         current = current.parent
-
-    # Fallback to current directory if no .trellis/ found
-    return Path.cwd().resolve()
+    return start
 
 
 # =============================================================================

@@ -39,15 +39,12 @@ def query(cwd, task=None, ready=False, role=None):
     source, local = source_for(cwd)
     result = dict(source=source, local=local, issues=[])
     if task is not None:
-        b = checked_binding(source, task)
-        result["binding"] = b
-        if b:
-            require_identity(b, source)
-        if ready and (not b or b["preparationState"] != "ready"):
-            raise DiagnosticError("binding_not_ready", "No ready worktree binding; create/adopt then prepare first", role=role)
+        # Runtime queries never interpret legacy bindings. The old management
+        # CLI retains its own explicitly invoked inspection/lifecycle paths.
+        result["binding"] = None
         if role is not None:
             try:
-                result["materials"] = validate_ready(b, role) if ready else source_materials(source["root"], task, role, approved=True)
+                result["materials"] = source_materials(source["root"], task, role, approved=True)
             except (ValueError, OSError, UnicodeError) as error:
                 if ready:
                     raise
@@ -102,7 +99,11 @@ def remove(b, cwd, integrated_into, confirm):
     return dict(binding=b, preview=not confirm, ignored=ignored, note=f"{'Removed/unbound' if confirm else 'Removal preview'}. Ignored files at risk:\n{ignored or '(none)'}. No branch deleted.")
 
 
-def manage(action, cwd, task, confirm=False, path=None, branch=None, base=None, integrated_into=None, role=None):
+def manage(action, cwd, task=None, confirm=False, path=None, branch=None, base=None, integrated_into=None, role=None):
+    if action == "cleanup-legacy":
+        from .records import cleanup_legacy, source_for
+        source, _ = source_for(cwd)
+        return cleanup_legacy(Path(source["root"]), confirm)
     source, local = source_for(cwd)
     task_slug(task)
     b = checked_binding(source, task)

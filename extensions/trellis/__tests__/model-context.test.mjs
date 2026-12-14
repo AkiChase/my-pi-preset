@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import trellis, { __internals } from '../index.ts';
 import { hasTrellisStartup, latestTrellisState } from '../lib/model-context.ts';
-import { copyRuntimeFixture } from './runtime-fixture.mjs';
+import { copyRuntimeFixture, mockPython } from './runtime-fixture.mjs';
 
 function host(t, options={}) {
  const root=options.root??copyRuntimeFixture(t,{user:'SnapshotDeveloper'}), branch=options.branch??[];
@@ -34,7 +34,7 @@ function host(t, options={}) {
   const f=host(t),first=await f.before();
   assert.deepEqual(Object.keys(first.sections),['trellis-rules']);
   assert.match(first.result.message.content,/<session-overview>[\s\S]*(?:Active tasks at startup:|No active tasks at startup\.)[\s\S]*Trellis CLI/);
-  assert.match(first.result.message.content,/Execution root \(product code\/tests\)/);
+  assert.match(first.result.message.content,/Project root \(materials\/CLI and product code\)/);
   assert.doesNotMatch(first.result.message.content,/Developer:|(?:Source )?Git:|<trellis-workflow>/);
   assert.doesNotMatch(first.sections['trellis-rules'],/SnapshotDeveloper|context-test|Journal:/);
   assert.ok(hasTrellisStartup(f.branch,f.root));assert.match(latestTrellisState(f.branch,f.root),/No active task/);
@@ -90,6 +90,19 @@ function host(t, options={}) {
   const f=host(t,{branch:[{type:'message',id:'legacy',parentId:null,timestamp:new Date().toISOString(),message:{role:'system',timestamp:0,sections:{'session-overview':'Legacy startup'}}}]});
   const first=await f.before();assert.doesNotMatch(first.result.message.content,/<session-overview>/);assert.match(first.result.message.content,/No active task/);
   assert.equal((await f.before()).result,undefined);
+ });
+
+ test('workflow content hash deduplicates across checkout switches but overview refreshes',async t=>{
+  const f=host(t,{full:true});f.put('.trellis/workflow.md','# Same workflow\n[workflow-state:no_task]\nNONE\n[/workflow-state:no_task]\n');await f.before();
+  const other=copyRuntimeFixture(t,{git:true});writeFileSync(join(other,'.trellis/workflow.md'),'# Same workflow\n[workflow-state:no_task]\nNONE\n[/workflow-state:no_task]\n');
+  const switched=host(t,{root:other,branch:f.branch,full:true});const result=await switched.before('continue');assert.match(result.result.message.content,/<session-overview>/);assert.doesNotMatch(result.result.message.content,/<trellis-workflow>/);
+  writeFileSync(join(other,'.trellis/workflow.md'),'# Changed workflow\n[workflow-state:no_task]\nNONE\n[/workflow-state:no_task]\n');const changed=await switched.before('continue');assert.match(changed.result.message.content,/<trellis-workflow>[\s\S]*Changed workflow/);
+ });
+
+ test('session_shutdown clears module caches for the next checkout',async t=>{
+  const f=host(t);let calls=0;mockPython(t,f.root,args=>{if(args[0].endsWith('get_context.py')){calls++;return {stdout:'{}'};}});
+  const key=__internals.contextKey(f.root,f.ctx);await __internals.loadContext(f.root,key);await __internals.loadContext(f.root,key);assert.equal(calls,1);
+  await f.handlers.get('session_shutdown')({},f.ctx);await __internals.loadContext(f.root,key);assert.equal(calls,2);
  });
 
  test('late startup after shutdown or session replacement cannot append or confirm a snapshot',async t=>{

@@ -124,7 +124,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/paths.py",
       "sourceSha256": "d8586d4d3f9bb2dd46b7f11b0f038b5340d283f41b6fa2c76bb8235c13bbb0b7",
       "license": "AGPL-3.0-only",
-      "sha256": "91ba57915f95f4d1927c79be2109270dfd6e10984c5e65b1c403b9fd0a75d43c",
+      "sha256": "857ded40e809418bfaa7a18de2f026232c765a478aa4708d236fff3cd548c815",
       "modified": true
     },
     "common/safe_commit.py": {
@@ -254,7 +254,7 @@
       "sourcePath": "python/pi_trellis_worktree/records.py",
       "sourceSha256": "ab1d129e5d598315737f639c0942dc75332b7905595cb5fdb483010d04e0f02a",
       "license": "MIT",
-      "sha256": "75de37ba6a89c249ab4cb1384523e88861d1a176d2e1b0ba8dadd4d66b2b3bed",
+      "sha256": "fd6f2d6eee3737595394d74c1be5c85ba5806bb20804412cb393f47f4f2efdf4",
       "modified": true,
       "sourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
     },
@@ -281,7 +281,7 @@
       "sourcePath": "python/pi_trellis_worktree/cli.py",
       "sourceSha256": "452d39cb0cac9974dc5fc6179001936932a4f0754f78ea2cb266b1e00e1e1aef",
       "license": "MIT",
-      "sha256": "f1bc7ab25e170f09813cec0ed4356806c0405ce194e7a18cd504b9b41f1b2c59",
+      "sha256": "c53109779762161492d800b688bb303b585bb1f0351657ad4d6e122d23aa0abb",
       "modified": true,
       "sourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
     },
@@ -290,7 +290,7 @@
       "sourcePath": "python/pi_trellis_worktree/manager.py",
       "sourceSha256": "a846d18428fa5519864607e240a103b9b20185d015f461330b71983b785b4fa2",
       "license": "MIT",
-      "sha256": "01953a2571155b2d57118becaa329281e3f97105ffab700399a008c1dd3c3624",
+      "sha256": "bd25fdde5d5d416e03ecbc7aa42709217583cfeeae96fedf3836aa2d74c1fdb6",
       "modified": true,
       "sourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
     },
@@ -319,6 +319,6 @@
       "modified": true
     }
   },
-  "releaseId": "pi-trellis-runtime-v1-449d378daa2388a86b633d1b0bb430c19c0fe960aa76fe96aa3cc68a26434d83",
+  "releaseId": "pi-trellis-runtime-v1-d7d1b505178ee043551b259d89292cb02473df360649ef921a2eefea82b59ec8",
   "projectSourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
 }

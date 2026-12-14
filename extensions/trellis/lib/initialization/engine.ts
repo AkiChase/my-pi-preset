@@ -334,7 +334,6 @@ export function inspect(rootInput: string): Inspection {
 	const result: Inspection = { root, state: "conflict", workspaces: [], diagnostics: [], releaseId: baseline.releaseId };
 	try {
 		if (!lstatSync(root).isDirectory() || root === realpathSync(homedir())) throw new Error("Initialization requires a project directory, not HOME");
-		if (bytes(root, ".trellis/.runtime/pi-trellis/binding.json")) throw new Error("Initialize from the source project, not a managed worktree");
 		probePython(root);
 		const operation = readOperation(root);
 		try { lstatSync(checkedPath(root, LOCK)); result.diagnostics.push("Initialization lock exists; never removed automatically. Inspect its owner before retrying."); }
@@ -427,7 +426,7 @@ function reusedTask(root: string, task: string, user: string, id: string): void 
 function validatePlan(plan: InitPlan, verifyExisting = true): void {
 	fields(plan, ["schemaVersion", "root", "user", "releaseId", "operation", "workspaceReused", "task", "taskReused", "actions", "guards", "planHash"], "initialization plan");
 	if (plan.schemaVersion !== 2 || !["initialize", "identity"].includes(plan.operation) || typeof plan.root !== "string" || !Array.isArray(plan.actions) || plan.actions.length > 256 || !object(plan.guards) || Object.keys(plan.guards).length > 512) throw new Error("Invalid initialization plan");
-	if (realpathSync(plan.root) !== plan.root || !lstatSync(plan.root).isDirectory() || plan.root === realpathSync(homedir()) || bytes(plan.root, ".trellis/.runtime/pi-trellis/binding.json")) throw new Error("Initialization requires a canonical source project, not HOME or a managed worktree");
+	if (realpathSync(plan.root) !== plan.root || !lstatSync(plan.root).isDirectory() || plan.root === realpathSync(homedir())) throw new Error("Initialization requires a canonical project directory, not HOME");
 	validateUsername(plan.user);
 	if (plan.releaseId !== runtimeBaseline().releaseId || typeof plan.taskReused !== "boolean" || typeof plan.workspaceReused !== "boolean") throw new Error("Invalid plan result fields");
 	const expectedTask = `.trellis/tasks/00-${plan.operation === "initialize" ? "bootstrap-guidelines" : `join-${usernameSlug(plan.user)}`}`;

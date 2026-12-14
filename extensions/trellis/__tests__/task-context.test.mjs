@@ -57,11 +57,11 @@ test('native missing references/PRD return structured source diagnostics, no tar
  assert.equal(result.materials.state,'invalid');assert.equal(result.issues[0].line,1);assert.equal(result.issues[0].manifest,join(f.root,f.taskDir,'implement.jsonl'));
  assert.match(result.issues[0].nextAction,/source manifest/);assert.throws(()=>requireMaterials(result),error=>error instanceof WorktreeQueryError&&error.issues.length===1);
  rmSync(join(f.root,f.taskDir,'prd.md'));assert.equal((await f.query('research')).issues[0].code,'material_missing');
- await assert.rejects(queryWorktree(f.root,f.taskDir,true),/explicit task and role/);
+ assert.equal((await queryWorktree(f.root,f.taskDir,true,undefined,false,'research')).materials.state,'invalid');
 });
 test('query decoder rejects malformed shapes/paths/hash/role and strict legacy binding',async t=>{
  const f=fixture(t),good=await f.query();
- for(const alter of [v=>delete v.local,v=>v.source.root='relative',v=>v.materials.revision='bad',v=>v.materials.role='check',v=>v.materials.manifest='/forged',v=>v.materials.references[0].sha256='wrong',v=>v.materials.references[0].path='/forged',v=>v.materials.references=[],v=>v.issues=[{}],v=>v.binding={version:1}]) {
+ for(const alter of [v=>delete v.source,v=>v.source.root='relative',v=>v.materials.revision='bad',v=>v.materials.role='check',v=>v.materials.manifest='/forged',v=>v.materials.references[0].sha256='wrong',v=>v.materials.references[0].path='/forged',v=>v.materials.references=[],v=>v.issues=[{}]]) {
   const value=structuredClone(good);alter(value);assert.throws(()=>parseWorktreeQuery(value,f.taskDir,'implement'));
  }
  const error={ok:false,error:'source unavailable',issues:[{code:'material_missing',message:'gone',nextAction:'repair source',path:join(f.root,'missing')}]};
@@ -84,7 +84,7 @@ test('dispatch metadata syntax rejects control/surrogate paths, traversal, unsaf
  const f=fixture(t),prompt=await f.assemble(),facts=parseDispatchFacts(prompt);
  const alterPrompt=alter=>{const lines=prompt.split('\n'),a=JSON.parse(lines[3].slice('Trellis authority: '.length));alter(a,lines);lines[3]='Trellis authority: '+JSON.stringify(a);return lines.join('\n');};
  for(const alter of [a=>a.sourceRoot+='\u0001',a=>a.executionRoot+='\ud800',a=>a.executionRoot+='/../outside',a=>a.sourceRoot+='x'.repeat(4097),a=>a.requirementsFingerprint='bad',a=>a.requirementsFingerprint=null,a=>delete a.executionRoot,a=>a.references=[],a=>a.materialRoot=a.sourceRoot,(a,l)=>l[0]='Active task: .trellis/tasks/a/b'])assert.equal(parseDispatchFacts(alterPrompt(alter)),undefined);
- for(const alter of [v=>v.local=undefined,v=>v.binding=undefined,v=>v.materials.artifacts[0]+='\ud800',v=>v.materials.references[0].label='bad\\path']){const v=structuredClone(await f.query());alter(v);assert.throws(()=>parseWorktreeQuery(v,f.taskDir,'implement'));}
+ for(const alter of [v=>v.materials.artifacts[0]+='\ud800',v=>v.materials.references[0].label='bad\\path']){const v=structuredClone(await f.query());alter(v);assert.throws(()=>parseWorktreeQuery(v,f.taskDir,'implement'));}
  assert.equal(parseDispatchFacts(prompt).taskDir,facts.taskDir);
 });
 

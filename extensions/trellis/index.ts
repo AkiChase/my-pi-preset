@@ -29,7 +29,6 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { assembleDispatchPrompt, dispatchAuthority, stripDispatchClaims, isTrellisRole, parseDispatchFacts, readTaskRecord, resolveTaskPath, type DispatchFacts } from "./lib/task-context.ts";
 import { queryWorktree, requireMaterials, requireSourcePath, type MaterialRole, type SourceMaterials } from "./lib/worktree-query.ts";
 import { registerDispatchTool } from "./lib/subagent-rpc.ts";
-import { readBinding, readMarker, sameIdentity, type WorktreeBinding } from "./lib/bindings.ts";
 import { canonicalPath, containsPath } from "./lib/config.ts";
 import { registerInitCommand } from "./lib/initialization/command.ts";
 import { runDiagnostics } from "./lib/initialization/diagnostic-runtime.ts";
@@ -38,7 +37,8 @@ import { countChildTasks, readCurrentTaskIdentity } from "./lib/task-browser/rea
 import { checkedPath } from "./lib/initialization/engine.ts";
 import { resourceRoot } from "./lib/paths.ts";
 import { findProjectRoot, requireProjectRuntime } from "./lib/project-state.ts";
-import { hasTrellisStartup, latestTrellisState, trellisContextDetails, TRELLIS_CONTEXT_MESSAGE, TRELLIS_RULE_SECTION, TRELLIS_RULES } from "./lib/model-context.ts";
+import { hasTrellisStartup, hasTrellisWorkflow, latestTrellisState, trellisContextDetails, trellisWorkflowHash, TRELLIS_CONTEXT_MESSAGE, TRELLIS_RULE_SECTION, TRELLIS_RULES } from "./lib/model-context.ts";
+import { detectLegacyRuntime } from "./lib/legacy-runtime.ts";
 
 /** The slice of pi's Theme this extension uses. Narrow on purpose: `ctx.ui.theme` is always present, even in the no-op UI. */
 type ThemeColorToken = "accent" | "success" | "warning" | "error" | "muted" | "dim" | "text";
@@ -107,9 +107,6 @@ const roleBySession = new Map<string, string>();
 // Full paths/references are native facts retained only inside the host.
 type VerifiedDispatchFacts = DispatchFacts & Pick<SourceMaterials, "taskPath" | "specRoot" | "workflowPath" | "artifacts" | "manifest" | "references">;
 const authorityBySession = new Map<string, VerifiedDispatchFacts>();
-// Remember immutable native identity, not just a reused source/target pathname.
-const bindingBySession = new Map<string, WorktreeBinding | null>();
-const sourceRootBySession = new Map<string, string>();
 const authorityErrors = new Map<string, string>();
 
 /** session/root/context -> cached `get_context.py --mode default` payload. */
@@ -586,13 +583,12 @@ function platformList(trimmed: string, closeTags: Set<string>): string[] | undef
 // Renderers
 // ---------------------------------------------------------------------------
 
-function renderOverview(root: string, key: string, context: TrellisContext | undefined, role?: string, protocolPath = join(packageDir(), "protocol/worktree-execution.md"), executionRoot = root): string {
+function renderOverview(root: string, key: string, context: TrellisContext | undefined, role?: string, protocolPath = join(packageDir(), "protocol/worktree-execution.md")): string {
 	const lines: string[] = [
 		"Trellis-managed project. Snapshot taken when this session started;",
 		`live task state arrives as <${STATE_MESSAGE_TYPE}> messages.`,
 		"",
-		`Project root (source materials/CLI): ${root}`,
-		`Execution root (product code/tests): ${executionRoot}`,
+		`Project root (materials/CLI and product code): ${root}`,
 		`Trellis context id: ${key}`,
 	];
 
@@ -623,12 +619,15 @@ function renderOverview(root: string, key: string, context: TrellisContext | und
 			"Directly and fully read source task artifacts, workflow, role JSONL and selected references in the supplied order; paginate truncated reads. Path/hash facts are not a complete-injection/read proof.",
 		] : [
 			existsSync(scriptPath(root, "worktree.py")) ? "Worktree management: python3 .trellis/scripts/worktree.py <command> --task <task>; use --help, preview then approved --confirm." : "Worktree CLI not deployed (python3 .trellis/scripts/worktree.py): explicit install/update required; no automatic repair.",
-			"Dispatch/stop: trellis_dispatch; unbound tasks use the shared source directory, bound tasks require their prepared managed worktree. Main coordinates overlapping edits and phases.",
-			"Never use temporary worktree isolation or silently fall back to source for managed execution.",
+			"Dispatch/stop: trellis_dispatch runs roles concurrently in the current checkout. Main coordinates overlapping edits and phases.",
+			"Never use temporary worktree isolation for task materials that exist only in the current checkout.",
 			existsSync(protocolPath) ? `Before the first managed operation, read protocol: ${protocolPath}` : `Worktree protocol missing: ${protocolPath}; explicitly repair package installation before management.`,
 		]),
 		`Trellis CLI calls use TRELLIS_CONTEXT_ID=${key}; pi-trellis scopes each bash call explicitly.`,
 	);
+
+	const legacy = detectLegacyRuntime(root);
+	if (legacy) lines.push("", `Warning: ${legacy.message}`);
 
 	return lines.join("\n");
 }
@@ -661,10 +660,6 @@ function renderState(root: string, task: ActiveTask | undefined, states: Map<str
 	if (breadcrumb) lines.push("", breadcrumb);
 
 	if (task) {
-		try {
-			const binding = readBinding(root, task.dir) ?? readMarker(root);
-			if (binding) lines.push(`Task worktree: ${binding.worktreePath} (${binding.preparationState})`);
-		} catch { lines.push("Task worktree binding needs inspection."); }
 		lines.push(
 			"",
 			`Task artifacts: ${task.dir}/prd.md, ${task.dir}/design.md, ${task.dir}/implement.md (whichever exist).`,
@@ -764,31 +759,24 @@ interface Session {
 }
 
 function session(ctx: ExtensionContext, allowAuthorityError = false): Session | undefined {
-	const executionRoot = findRoot(ctx.cwd);
-	if (!executionRoot) return undefined;
-	requireRuntime(executionRoot);
-	const identity = sessionIdentity(executionRoot, ctx);
-	if (!allowAuthorityError && authorityErrors.has(identity)) throw new Error(authorityErrors.get(identity));
-	const root = authorityBySession.get(identity)?.sourceRoot ?? sourceRootBySession.get(identity) ?? executionRoot;
+	const root = findRoot(ctx.cwd);
+	if (!root) return undefined;
 	requireRuntime(root);
-	const key = contextKey(executionRoot, ctx);
-	return { root, executionRoot, key, cacheKey: `${identity}::${root}::${key}`, identity };
+	const identity = sessionIdentity(root, ctx);
+	if (!allowAuthorityError && authorityErrors.has(identity)) throw new Error(authorityErrors.get(identity));
+	const key = contextKey(root, ctx);
+	return { root, executionRoot: root, key, cacheKey: `${identity}::${root}::${key}`, identity };
 }
 
 async function inheritDispatchTask(current: Session, facts: DispatchFacts): Promise<void> {
-	// Isolate before authority validation, including caller-pinned parent keys.
 	const key = `pi-child-${shortHash(current.identity)}`;
 	keyBySession.set(current.identity, key);
-	authorityErrors.set(current.identity, "Dispatched source authority has not been verified; no local pointer fallback");
+	authorityErrors.set(current.identity, "Dispatched checkout authority has not been verified; no local pointer fallback");
 	const native = await queryWorktree(current.executionRoot, facts.taskDir, false, undefined, false, facts.role.slice("trellis-".length) as MaterialRole);
-	const priorBinding = bindingBySession.get(current.identity);
-	if (priorBinding && (!native.local || !sameIdentity(priorBinding, native.local))) throw new Error("Managed binding changed since child startup");
 	const m = requireMaterials(native);
-	if (native.local) {
-		if (!native.binding || native.local.worktreePath !== canonicalPath(current.executionRoot) || native.binding.preparationState !== "ready" || facts.contextId !== native.binding.contextId) throw new Error("Child managed binding/context mismatch");
-	} else if (native.binding || native.source.root !== canonicalPath(current.executionRoot)) throw new Error("Unbound child must execute at its native source root");
-	const expected = dispatchAuthority(m, native.local?.worktreePath ?? native.source.root);
-	if (JSON.stringify(expected) !== JSON.stringify(dispatchAuthorityFromFacts(facts))) throw new Error("Dispatched authority paths/fingerprint differ from native source; no target fallback");
+	if (native.source.root !== canonicalPath(current.executionRoot) || m.sourceRoot !== native.source.root) throw new Error("Child checkout authority mismatch");
+	const expected = dispatchAuthority(m, native.source.root);
+	if (JSON.stringify(expected) !== JSON.stringify(dispatchAuthorityFromFacts(facts))) throw new Error("Dispatched authority paths/fingerprint differ from native checkout; no fallback");
 	requireRuntime(m.sourceRoot);
 	invalidateTask(m.sourceRoot, key);
 	resolveTaskPath(m.sourceRoot, facts.taskDir);
@@ -801,8 +789,7 @@ async function inheritDispatchTask(current: Session, facts: DispatchFacts): Prom
 		"active = set_active_task(sys.argv[1], Path.cwd())",
 		"sys.exit(0 if active and active.task_path == sys.argv[1] else 1)",
 	].join("\n"), facts.taskDir]);
-	if (!result || result.code !== 0) throw new Error("Could not bind dispatched task to source child session; no parent context inherited");
-	bindingBySession.set(current.identity, native.binding ? { ...native.binding } : null);
+	if (!result || result.code !== 0) throw new Error("Could not bind dispatched task to child session; no parent context inherited");
 	authorityBySession.set(current.identity, { ...facts, taskPath: m.taskPath, specRoot: m.specRoot,
 		workflowPath: m.workflowPath, artifacts: m.artifacts, manifest: m.manifest, references: m.references });
 	authorityErrors.delete(current.identity);
@@ -817,10 +804,7 @@ async function requireChildAuthority(current: Session): Promise<void> {
 	if (!facts) return;
 	try {
 		const native = await queryWorktree(current.executionRoot, facts.taskDir);
-		const expected = bindingBySession.get(current.identity);
-		if (native.source.root !== facts.sourceRoot || (expected
-			? !native.local || !native.binding || !sameIdentity(expected, native.local) || !sameIdentity(expected, native.binding)
-			: expected !== null || native.local || native.binding || native.source.root !== canonicalPath(current.executionRoot))) throw new Error("Child source/binding authority disappeared or changed; no pointer fallback");
+		if (native.source.root !== facts.sourceRoot || facts.executionRoot !== native.source.root) throw new Error("Child checkout authority disappeared or changed; no pointer fallback");
 		// Only identity and path presence are rechecked. Source content/lifecycle
 		// changes are main-review evidence, not automatic cancellation conditions.
 		requireSourcePath(facts.sourceRoot, facts.taskDir, facts.taskPath, true);
@@ -935,14 +919,12 @@ export default function (pi: ExtensionAPI): void {
 	});
 	let registeredRoot: string | undefined;
 	let taskBrowser: ReturnType<typeof registerTaskBrowserCommand> | undefined;
-	let startupCwd: string | undefined;
 	const refreshProjectDisplay = async (ctx: ExtensionContext, known?: Session) => {
 		if (!ownsDisplay(ctx)) return;
 		const generation = ++displayGeneration, id = ctx.sessionManager.getSessionId();
 		const valid = () => ownsDisplay(ctx) && generation === displayGeneration && ctx.sessionManager.getSessionId() === id;
 		if (!valid()) return;
 		try {
-			if ((registeredRoot && findRoot(ctx.cwd) !== registeredRoot) || (!registeredRoot && startupCwd !== undefined && ctx.cwd !== startupCwd)) { clearProjectDisplay(ctx); return; }
 			await refreshDisplay(widget, ctx, valid, known);
 		} catch { if (valid()) clearProjectDisplay(ctx); }
 	};
@@ -965,16 +947,16 @@ export default function (pi: ExtensionAPI): void {
 		guardedPi.registerTool = tool => pi.registerTool({ ...tool, execute: async (...args) => {
 			const ctx = args[4];
 			try {
-				if (findRoot(ctx.cwd) !== registeredRoot) throw new Error("Project changed; reload before Trellis dispatch");
+				const found = findRoot(ctx.cwd);
+				if (!found) throw new Error("Trellis project not found");
+				requireRuntime(found);
 				const current = session(ctx);
 				if (current && roleBySession.has(current.identity)) throw new Error("Task roles must not recursively dispatch; return findings to main");
-				requireRuntime(registeredRoot!);
 			} catch (error) { clearProjectDisplay(ctx); throw error; }
 			return tool.execute(...args);
 		} });
 		registerDispatchTool(guardedPi, async (ctx) => {
 			const current = session(ctx);
-			if (current?.executionRoot !== registeredRoot) throw new Error("Project changed; reload before Trellis dispatch");
 			return current ? (await sessionTask(current))?.dir : undefined;
 		});
 	};
@@ -988,12 +970,6 @@ export default function (pi: ExtensionAPI): void {
 		displayManager = ctx.sessionManager; displaySessionId = ctx.sessionManager.getSessionId();
 		const startupValid = () => ownsDisplay(ctx) && displayGeneration === startupGeneration;
 		cancelCheck(); checkClosed = false;
-		startupCwd ??= ctx.cwd;
-		if (!registeredRoot && ctx.cwd !== startupCwd) {
-			clearProjectDisplay(ctx);
-			if (ctx.hasUI) ctx.ui.notify("Project changed; reload to activate Trellis in this project", "warning");
-			return;
-		}
 		let current: Session | undefined;
 		try { current = session(ctx); }
 		catch (error) { if (ctx.hasUI) ctx.ui.notify(runtimeDiagnostic(error), "error"); clearProjectDisplay(ctx); return; }
@@ -1002,43 +978,10 @@ export default function (pi: ExtensionAPI): void {
 			return;
 		}
 		if (registeredRoot && registeredRoot !== current.executionRoot) {
-			clearProjectDisplay(ctx);
-			if (ctx.hasUI) ctx.ui.notify("Project changed; reload to activate Trellis in this project", "warning");
-			return;
+			taskBrowser?.close();
+			registeredRoot = current.executionRoot;
 		}
 		registerProjectCapabilities(current.executionRoot);
-		// Startup precedes the dispatch prompt. Authenticate a managed marker through
-		// native source binding facts, retain registration at the actual checkout,
-		// and isolate before any CLI can observe a stale target/parent pointer.
-		try {
-			const linkedCheckout = existsSync(join(current.executionRoot, ".git")) && lstatSync(join(current.executionRoot, ".git")).isFile();
-			if ((readMarker(current.executionRoot) || linkedCheckout) && !authorityBySession.has(current.identity)) {
-				keyBySession.set(current.identity, `pi-child-${shortHash(current.identity)}`);
-				authorityErrors.set(current.identity, "Managed child awaits a complete verified source authority header; no target pointer fallback");
-				const native = await queryWorktree(current.executionRoot);
-				if (!startupValid()) return;
-				if (!native.local) {
-					// A source repository can also use a .git file (submodule or
-					// separate git-dir). Native source identity distinguishes it from
-					// an unbound linked target; restore only that verified source key.
-					if (native.source.root !== canonicalPath(current.executionRoot)) throw new Error("Invalid source startup identity");
-					keyBySession.set(current.identity, current.key);
-					authorityErrors.delete(current.identity);
-					current = session(ctx)!;
-				} else {
-					if (native.local.worktreePath !== canonicalPath(current.executionRoot)) throw new Error("Invalid managed startup identity");
-					bindingBySession.set(current.identity, { ...native.local });
-					sourceRootBySession.set(current.identity, native.source.root);
-					current = session(ctx, true)!;
-				}
-			}
-		} catch (error) {
-			if (!startupValid()) return;
-			keyBySession.set(current.identity, `pi-child-${shortHash(current.identity)}`);
-			authorityErrors.set(current.identity, `Managed startup authority failed: ${String(error)}; no pointer fallback`);
-			if (ctx.hasUI) ctx.ui.notify(runtimeDiagnostic(error), "error");
-			clearProjectDisplay(ctx); return;
-		}
 
 		// Behavioural version check: if the CLI contract moved, say so once
 		// instead of degrading silently.
@@ -1075,9 +1018,9 @@ export default function (pi: ExtensionAPI): void {
 
 	// ---- M1: ordinary startup context and persisted task-state appends -------
 
-	const stateMessage = (ctx: ExtensionContext, origin: string, state: string, content = state, parts?: string[]) => {
+	const stateMessage = (ctx: ExtensionContext, origin: string, state: string, content = state, parts?: string[], workflowHash?: string) => {
 		if (!parts && latestTrellisState(ctx.sessionManager.getBranch(), origin) === state) return;
-		return { message: { customType: STATE_MESSAGE_TYPE, content, display: false, details: trellisContextDetails(origin, state, parts) } };
+		return { message: { customType: STATE_MESSAGE_TYPE, content, display: false, details: trellisContextDetails(origin, state, parts, workflowHash) } };
 	};
 
 	pi.on("before_agent_start", async (event, ctx) => {
@@ -1096,14 +1039,14 @@ export default function (pi: ExtensionAPI): void {
 			let identity: string | undefined;
 			try { const root = findRoot(ctx.cwd); if (root) identity = sessionIdentity(root, ctx); } catch { /* unsafe discovery grants no context */ }
 			clearProjectDisplay(ctx);
-			if (identity && (authorityBySession.has(identity) || sourceRootBySession.has(identity))) {
+			if (identity && authorityBySession.has(identity)) {
 				return stateMessage(ctx, cwd, `Status: task_error\nTrellis context diagnostic: ${runtimeDiagnostic(error)}`);
 			}
 			return;
 		}
 		try {
 			let current = initial;
-			if (!current || (registeredRoot && current.executionRoot !== registeredRoot) || (!registeredRoot && startupCwd !== undefined && ctx.cwd !== startupCwd)) { clearProjectDisplay(ctx); return; }
+			if (!current) { clearProjectDisplay(ctx); return; }
 			const prompt = "prompt" in event ? event.prompt : "";
 			const facts = parseDispatchFacts(prompt);
 			if (!facts && /^Active task:/.test(prompt)) {
@@ -1126,19 +1069,22 @@ export default function (pi: ExtensionAPI): void {
 			await requireChildAuthority(current);
 			if (!valid() || !sections) return;
 
-			// Keep the original full/compact payload, but supply it only once as
-			// ordinary context. CLI/UI invalidation never invalidates this history.
 			const compact = CONTEXT_MODE === "compact" || (CONTEXT_MODE !== "full" && !ctx.hasUI);
 			const startup: string[] = [], parts: string[] = [];
+			let workflowHash: string | undefined;
 			if (!hasTrellisStartup(manager.getBranch(), current.root)) {
 				const context = await loadContext(current.root, current.key);
 				if (!valid()) return;
-				startup.push(`<${SECTION_OVERVIEW}>\n${renderOverview(current.root, current.key, context, roleBySession.get(current.identity), undefined, current.executionRoot)}\n</${SECTION_OVERVIEW}>`);
+				startup.push(`<${SECTION_OVERVIEW}>\n${renderOverview(current.root, current.key, context, roleBySession.get(current.identity))}\n</${SECTION_OVERVIEW}>`);
 				parts.push("overview");
-				if (!compact) {
-					const workflow = loadWorkflow(current.root);
-					if (workflow?.head) {
-						startup.push(`<${SECTION_WORKFLOW}>\n${renderWorkflowSection(workflow.head)}\n</${SECTION_WORKFLOW}>`);
+			}
+			if (!compact) {
+				const workflow = loadWorkflow(current.root);
+				if (workflow?.head) {
+					const section = renderWorkflowSection(workflow.head);
+					workflowHash = trellisWorkflowHash(section);
+					if (!hasTrellisWorkflow(manager.getBranch(), workflowHash!)) {
+						startup.push(`<${SECTION_WORKFLOW}>\n${section}\n</${SECTION_WORKFLOW}>`);
 						parts.push("workflow");
 					}
 				}
@@ -1147,10 +1093,10 @@ export default function (pi: ExtensionAPI): void {
 			if (!valid()) return;
 			const state = renderState(current.root, task, loadWorkflow(current.root)?.states, taskErrors.get(cacheKeyFor(current.root, current.key)));
 			sections[TRELLIS_RULE_SECTION] = TRELLIS_RULES;
-			return stateMessage(ctx, current.root, state, [...startup, state].join("\n\n"), parts.length ? parts : undefined);
+			return stateMessage(ctx, current.root, state, [...startup, state].join("\n\n"), parts.length ? parts : undefined, workflowHash);
 		} catch (error) {
 			if (!valid()) return;
-			if (initial && (authorityBySession.has(initial.identity) || sourceRootBySession.has(initial.identity))) authorityErrors.set(initial.identity, String(error));
+			if (initial && authorityBySession.has(initial.identity)) authorityErrors.set(initial.identity, String(error));
 			if (sections) delete sections[TRELLIS_RULE_SECTION];
 			clearProjectDisplay(ctx);
 			return stateMessage(ctx, initial?.root ?? cwd, `Status: task_error\nTrellis context diagnostic: ${runtimeDiagnostic(error)}`);
@@ -1172,12 +1118,11 @@ export default function (pi: ExtensionAPI): void {
 			if (trellisExecution) return { block: true, reason: `${runtimeDiagnostic(error)} No command or child was started.` };
 			return;
 		}
-		if ((registeredRoot && root !== registeredRoot) || (!registeredRoot && startupCwd !== undefined && ctx.cwd !== startupCwd)) {
+		if (!root) {
 			clearProjectDisplay(ctx);
-			if (trellisExecution) return { block: true, reason: "Project changed; reload before Trellis execution. No command or child was started." };
+			if (trellisExecution) return { block: true, reason: "Trellis project is unavailable. No command or child was started." };
 			return;
 		}
-		if (!root) return;
 		try { requireRuntime(root); }
 		catch (error) {
 			clearProjectDisplay(ctx);
@@ -1195,20 +1140,8 @@ export default function (pi: ExtensionAPI): void {
 				if (typeof input.command !== "string" || (event.toolName === "monitor" && input.command === NULL_SENTINEL)) return;
 				// Scope every shell, including indirect CLI invocations, without a process-global mutation.
 				const prefix = `export TRELLIS_CONTEXT_ID=${current.key}\n`;
-				let command = input.command.startsWith(prefix) ? input.command.slice(prefix.length) : input.command;
-				if (current.root !== current.executionRoot && invokesRuntime(command)) {
-					// Never move a mixed product/runtime shell to source. Only a single
-					// invocation is root-scoped; callers split shell pipelines explicitly.
-					const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
-					const open = `(cd ${quote(current.root)}\n`;
-					if (command.startsWith(open) && command.endsWith("\n)")) command = command.slice(open.length, -2);
-					if (/[\r\n;&|()<>`$]/.test(command)) return { block: true, reason: "Mixed runtime/product shell cannot be retargeted to source safely. Run the Trellis CLI as a separate single invocation; product commands retain execution cwd." };
-					const words = (command.match(/"[^"\n]*"|'[^'\n]*'|[^\s]+/g) ?? []).map(word => word.replace(/^(["'])(.*)\1$/s, "$2"));
-					const scripts = words.filter(word => /^(?:task|get_context|init_developer|get_developer|worktree)\.py$/.test(basename(word)));
-					if (scripts.length !== 1 || ![`.trellis/scripts/${basename(scripts[0])}`, `./.trellis/scripts/${basename(scripts[0])}`, scriptPath(current.root, basename(scripts[0]))].includes(scripts[0]) || words.some(word => /^(?:--cwd|--chdir|--directory)(?:=|$)|^-C/.test(word))) return { block: true, reason: "Managed runtime invocation must use the source .trellis/scripts CLI without cwd overrides. Absolute target/foreign scripts, inline runtime code and global CLI commands are not source-authoritative; split or correct the invocation." };
-					command = `${open}${command}\n)`;
-				}
-				if (!command.startsWith(prefix)) input.command = `${prefix}${command}`;
+				const command = input.command.startsWith(prefix) ? input.command.slice(prefix.length) : input.command;
+				if (!input.command.startsWith(prefix)) input.command = `${prefix}${command}`;
 				return;
 			}
 
@@ -1217,26 +1150,17 @@ export default function (pi: ExtensionAPI): void {
 			if (!isTrellisRole(input.subagent_type) || typeof input.prompt !== "string") return;
 			// Ordinary subagent_run cannot promise task materials from a separately-created temporary tree.
 			if (input.isolation === "worktree") return { block: true, reason: "pi-trellis task agents need the current prepared checkout. Temporary worktree isolation cannot see its uncommitted task materials; no agent was started." };
-			if (isTrellisRole(input.subagent_type)) {
-				try { if (readMarker(current.root)) return { block: true, reason: "This is a managed task worktree. Dispatch through trellis_dispatch from the source host so directory occupancy is reserved; no ordinary child was started." }; }
-				catch (error) { return { block: true, reason: `Worktree marker cannot be verified: ${String(error)}. No child was started.` }; }
-			}
 			if (roleBySession.has(current.identity)) return { block: true, reason: "Task roles must not recursively dispatch other roles; return findings to main." };
 			const task = await sessionTask(current);
 			if (taskErrors.has(cacheKeyFor(current.root, current.key))) throw new Error(taskErrors.get(cacheKeyFor(current.root, current.key)));
-			if (task) {
-				try {
-					if (readBinding(current.root, task.dir) || readMarker(current.root)) return { block: true, reason: "This task is bound to a worktree. Ordinary subagent_run cannot select or reserve its directory; use python3 .trellis/scripts/worktree.py prepare --task <task> (preview, then approved --confirm), then trellis_dispatch. No child was started." };
-				} catch (error) { return { block: true, reason: `Worktree binding cannot be verified: ${String(error)}. No child was started.` }; }
-			}
-			if (!task) return { block: true, reason: "No validated active source task; no child was started." };
+			if (!task) return { block: true, reason: "No validated active task; no child was started." };
 			const selectedRole = input.subagent_type.slice("trellis-".length) as MaterialRole;
 			const initial = await queryWorktree(current.executionRoot, task.dir, false, undefined, false, selectedRole);
-			if (initial.binding || initial.local || initial.source.root !== canonicalPath(current.executionRoot)) throw new Error("Ordinary dispatch must be unbound at its native source root");
+			if (initial.source.root !== canonicalPath(current.executionRoot)) throw new Error("Dispatch must use the current checkout root");
 			const materials = requireMaterials(initial);
 			const prompt = assembleDispatchPrompt({ prompt: input.prompt, contextId: `pi-child-${shortHash(current.identity + Date.now() + input.prompt)}`, role: input.subagent_type, materials, executionRoot: initial.source.root });
 			const final = await queryWorktree(current.executionRoot, task.dir, false, undefined, false, selectedRole);
-			if (final.binding || final.local || requireMaterials(final).sourceFingerprint !== materials.sourceFingerprint) throw new Error("Source materials/binding changed during prompt rendering");
+			if (requireMaterials(final).sourceFingerprint !== materials.sourceFingerprint) throw new Error("Source materials changed during prompt rendering");
 			input.prompt = prompt;
 		} catch (error) {
 			if (["bash", "monitor"].includes(event.toolName) && typeof (event.input as { command?: unknown }).command === "string") {
@@ -1277,24 +1201,15 @@ export default function (pi: ExtensionAPI): void {
 	// ---- Cleanup -----------------------------------------------------------
 
 	pi.on("session_shutdown", (_event, ctx) => {
+		// ESM globals survive in-place session switches. Release every cached
+		// directory fact, not only the identity inferred from the closing cwd.
+		contextCache.clear(); taskCache.clear(); taskErrors.clear(); workflowCache.clear();
+		keyBySession.clear(); taskBySession.clear(); roleBySession.clear();
+		authorityBySession.clear(); authorityErrors.clear();
+		warnedMissingAgentTool = false; warnedBrokenCli = false;
 		taskBrowser?.close();
 		cancelCheck(); checkClosed = true;
 		displayClosed = true; displayGeneration++; widget.dispose();
 		clearDisplay(widget, ctx);
-		let root: string | undefined;
-		try { root = findRoot(ctx.cwd); } catch { return; }
-		if (!root) return;
-		// Cleanup is bookkeeping, not runtime execution; unsupported roots must
-		// not throw here or retain a previously supported session's binding memo.
-		const identity = sessionIdentity(root, ctx), key = keyBySession.get(identity);
-		const materialRoot = authorityBySession.get(identity)?.sourceRoot ?? sourceRootBySession.get(identity) ?? root;
-		keyBySession.delete(identity);
-		taskBySession.delete(identity);
-		sourceRootBySession.delete(identity);
-		authorityBySession.delete(identity); bindingBySession.delete(identity); authorityErrors.delete(identity);
-		roleBySession.delete(identity);
-		if (key) {
-			contextCache.delete(cacheKeyFor(materialRoot, key)); taskCache.delete(cacheKeyFor(materialRoot, key)); taskErrors.delete(cacheKeyFor(materialRoot, key));
-		}
 	});
 }

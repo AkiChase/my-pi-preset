@@ -3,7 +3,6 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { lstatSync, realpathSync } from "node:fs";
 import { verifyRuntime } from "./initialization/engine.ts";
 import { resourceRoot } from "./paths.ts";
-import { parseBinding, sameIdentity, type WorktreeBinding } from "./bindings.ts";
 import { canonicalPath, taskSlug } from "./config.ts";
 
 export type MaterialRole = "implement" | "check" | "research";
@@ -16,7 +15,6 @@ export interface SourceMaterials {
 }
 export interface WorktreeQuery {
 	ok: true; source: { root: string; commonDir: string; worktrees: { path: string; head: string; branch: string | null; bare: boolean }[] };
-	local: WorktreeBinding | null; binding?: WorktreeBinding | null;
 	materials?: SourceMaterials | { state: "invalid"; role: MaterialRole; issues: QueryIssue[] }; issues: QueryIssue[];
 }
 export class WorktreeQueryError extends Error {
@@ -75,16 +73,6 @@ export function parseWorktreeQuery(value: unknown, task?: string, selectedRole?:
 		path(row.path);
 		if (typeof row.head !== "string" || (row.branch !== null && typeof row.branch !== "string") || typeof row.bare !== "boolean") throw new Error("Invalid Git worktree facts");
 	}
-	for (const key of ["local", "binding"]) {
-		if (key === "local" && !Object.hasOwn(value, key)) throw new Error("Missing query local identity");
-		if (Object.hasOwn(value, key) && value[key] === undefined) throw new Error(`Invalid query ${key} identity`);
-		if (value[key] !== undefined && value[key] !== null) {
-			const b = parseBinding(value[key]);
-			if (b.sourceRoot !== value.source.root || b.repositoryIdentity !== value.source.commonDir || (key === "binding" && task !== undefined && b.taskDir !== task)) throw new Error("Query binding source/task identity mismatch");
-		}
-	}
-	if (task !== undefined && !Object.hasOwn(value, "binding")) throw new Error("Missing selected task binding fact");
-	if (value.local && value.binding && !sameIdentity(value.local, value.binding)) throw new Error("Conflicting local/source binding");
 	const m = value.materials;
 	if (m !== undefined) {
 		if (!object(m) || !role(m.role) || (selectedRole && m.role !== selectedRole)) throw new Error("Invalid query material role");
@@ -123,20 +111,17 @@ export function requireMaterials(result: WorktreeQuery): SourceMaterials {
 	if (!result.materials || result.materials.state !== "valid") throw new WorktreeQueryError("Source role materials unavailable", result.issues);
 	return result.materials;
 }
-/** Python owns Git identity/readiness. Read-only even inside the host source lock. */
-export function queryWorktree(cwd: string, task?: string, ready = false, signal?: AbortSignal, supportedRelease = false, selectedRole?: MaterialRole): Promise<WorktreeQuery> {
+/** Python owns current-checkout identity and local material validation. */
+export function queryWorktree(cwd: string, task?: string, _ready = false, signal?: AbortSignal, supportedRelease = false, selectedRole?: MaterialRole): Promise<WorktreeQuery> {
 	if (selectedRole !== undefined && !role(selectedRole)) return Promise.reject(new WorktreeQueryError("Invalid query role; use implement, check or research"));
-	if (ready && (!task || !selectedRole)) return Promise.reject(new WorktreeQueryError("Ready query requires explicit task and role"));
 	const script = join(resourceRoot, "runtime/query-worktree.py");
 	const args = ["-B", script, "--cwd", cwd];
 	if (task !== undefined) args.push("--task", task);
 	if (selectedRole !== undefined) args.push("--role", selectedRole);
-	if (ready) args.push("--ready");
-	if (ready && supportedRelease) return queryWorktree(cwd, task, false, signal).then(result => {
-		if (result.binding && !verifyRuntime(result.binding.worktreePath)) throw new Error("Supported target runtime manifest required before dispatch");
-		return executeQuery(cwd, args, task, selectedRole, signal);
+	return executeQuery(cwd, args, task, selectedRole, signal).then(result => {
+		if (supportedRelease && !verifyRuntime(result.source.root)) throw new Error("Supported checkout runtime manifest required before dispatch");
+		return result;
 	});
-	return executeQuery(cwd, args, task, selectedRole, signal);
 }
 function executeQuery(cwd: string, args: string[], task?: string, selectedRole?: MaterialRole, signal?: AbortSignal): Promise<WorktreeQuery> {
 	const env: NodeJS.ProcessEnv = { ...process.env, PYTHONDONTWRITEBYTECODE: "1", GIT_OPTIONAL_LOCKS: "0" };

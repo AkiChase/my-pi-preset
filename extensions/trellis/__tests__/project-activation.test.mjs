@@ -57,15 +57,13 @@ test('supported startup registers viewer command and dispatch tool once; invalid
 });
 
 
-test('registered runner refuses another project prompt, display and dispatch',async t=>{
+test('registered runner follows supported checkout switches and refreshes local state',async t=>{
  const a=fixture(t,true),b=fixture(t,true);const h=harness(a);await h.handlers.get('session_start')({},h.ctx);
- h.ctx.cwd=b;const sections={};await h.handlers.get('before_agent_start')({prompt:'inspect',systemPromptOptions:{sections}},h.ctx);assert.deepEqual(sections,{});assert.deepEqual(h.messages,[]);
- await h.handlers.get('agent_end')({},h.ctx);assert.equal(h.display.widget,undefined);assert.equal(h.display.status,undefined);
- await assert.rejects(h.tools.get('trellis_dispatch').execute('id',{action:'stop'},undefined,undefined,h.ctx),/Project changed/);
+ h.ctx.cwd=b;await h.handlers.get('session_start')({},h.ctx);const sections={};await h.handlers.get('before_agent_start')({prompt:'inspect',systemPromptOptions:{sections}},h.ctx);assert.ok(sections['trellis-rules']);assert.match(h.messages.at(-1).content,new RegExp(b.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')));
+ await assert.rejects(h.tools.get('trellis_dispatch').execute('id',{action:'stop',agent:'null',task:'default',prompt:'null',model:'null'},undefined,undefined,h.ctx),/no running execution|not a git repository/);
  await h.handlers.get('session_start')({},h.ctx);assert.equal(h.subscriptions,2);assert.deepEqual([...h.commands.keys()].sort(),['trellis-init','trellis-task-viewer']);
- await h.commands.get('trellis-task-viewer').handler('',{...h.ctx,mode:'tui'});assert.ok(h.notices.some(n=>/Project changed/.test(n)));
- const blocked=await h.handlers.get('tool_call')({toolName:'subagent_run',input:{subagent_type:'trellis-check',prompt:'work'}},h.ctx);assert.equal(blocked?.block,true);
- const input={command:'pwd'};assert.equal(await h.handlers.get('tool_call')({toolName:'bash',input},h.ctx),undefined);assert.equal(input.command,'pwd');
+ await h.commands.get('trellis-task-viewer').handler('',{...h.ctx,mode:'tui'});assert.ok(!h.notices.some(n=>/Project changed/.test(n)));
+ const input={command:'pwd'};assert.equal(await h.handlers.get('tool_call')({toolName:'bash',input},h.ctx),undefined);assert.match(input.command,/^export TRELLIS_CONTEXT_ID=/);
 });
 
 for(const route of ['tool_result','viewer','dispatch','tool_call'])test(`runtime invalidation clears stale display on ${route} before agent_end`,async t=>{
@@ -108,12 +106,10 @@ test('supported clone without developer identity still activates commands and no
  assert.ok(h.commands.has('trellis-task-viewer'));assert.ok(h.tools.has('trellis_dispatch'));assert.deepEqual(h.display.widget,['▸ trellis(0)']);assert.equal(existsSync(join(root,'.trellis/.developer')),false);
 });
 
-test('fresh runner cannot activate another project on session replacement without reload',async t=>{
+test('supported runner can activate a checkout on session replacement',async t=>{
  const a=fixture(t),b=fixture(t,true);const h=harness(a);await h.handlers.get('session_start')({},h.ctx);h.ctx.cwd=b;
  await h.handlers.get('session_start')({},h.ctx);const sections={};await h.handlers.get('before_agent_start')({prompt:'inspect',systemPromptOptions:{sections}},h.ctx);await h.handlers.get('agent_end')({},h.ctx);
- assert.deepEqual([...h.commands.keys()],['trellis-init']);assert.equal(h.tools.size,0);assert.equal(h.subscriptions,0);assert.deepEqual(sections,{});assert.deepEqual(h.messages,[]);assert.equal(h.display.widget,undefined);assert.equal(h.display.status,undefined);
- assert.equal((await h.handlers.get('tool_call')({toolName:'subagent_run',input:{subagent_type:'trellis-check',prompt:'work'}},h.ctx))?.block,true);
- const reloaded=harness(b);await reloaded.handlers.get('session_start')({},reloaded.ctx);assert.ok(reloaded.commands.has('trellis-task-viewer'));assert.ok(reloaded.tools.has('trellis_dispatch'));
+ assert.ok(h.commands.has('trellis-task-viewer'));assert.ok(h.tools.has('trellis_dispatch'));assert.ok(sections['trellis-rules']);assert.match(h.messages.at(-1).content,/<session-overview>/);
 });
 
 test('viewer session input is project-only and retired on replacement and shutdown',async t=>{

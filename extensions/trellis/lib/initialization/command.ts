@@ -104,7 +104,6 @@ function menuSnapshot(cwd: string): MenuSnapshot {
 			try { lstatSync(checkedPath(root, path)); return true; }
 			catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
 		};
-		if (present(".trellis/.runtime/pi-trellis/binding.json")) throw new Error("This is a managed worktree; run /trellis-init from the source project");
 		if (present(".trellis/.runtime/init.lock")) throw new Error("Initialization lock exists (.trellis/.runtime/init.lock); check its owner. It is never removed automatically.");
 		// Validate package integrity and local parent routes, even in a fresh project.
 		checkedPath(root, ".pi/agents"); checkedPath(root, SKILL_ROOT);

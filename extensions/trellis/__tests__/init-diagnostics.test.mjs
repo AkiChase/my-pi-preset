@@ -139,9 +139,9 @@ test('cancellation during fixed inventory never leaves a passed inventory item o
  t.mock.method(fs,'readSync',(fd,...args)=>{const count=read(fd,...args);if(fds.has(fd)){controller.abort();fds.delete(fd);}return count;});syncBuiltinESMExports();t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});const r=collectDiagnostics({cwd:f.root},{signal:controller.signal});assert.equal(item(r,'inventory:runtime').status,'cancelled');assert.equal(item(r,'inventory:agent').status,'cancelled');assert.ok(!r.items.some(i=>i.id==='inventory:runtime'&&i.status==='pass'));assert.match(formatDiagnostics(r),/Cancelled/);
 });
 
-test('managed task worktree marker is reported and blocks runtime probes from that checkout',t=>{
- const f=fixture(t,true),victim=fixture(t);mkdirSync(join(f.root,'.trellis/.runtime/pi-trellis'),{recursive:true});symlinkSync(join(victim.root,'missing'),join(f.root,'.trellis/.runtime/pi-trellis/binding.json'));const g=guards(t,{forbidden:[victim.root]});const r=f.check();g.restore();assert.equal(item(r,'marker').status,'issue');
- const m=fixture(t,true);m.put('.trellis/.runtime/pi-trellis/binding.json','{}');const r2=m.check();assert.equal(item(r2,'marker').status,'issue');assert.match(item(r2,'marker').summary,/managed task worktree/);
+test('legacy worktree runtime records are diagnosed without blocking checkout runtime',t=>{
+ const f=fixture(t,true);f.put('.trellis/.runtime/pi-trellis/binding.json','{}');f.put('.trellis/.runtime/worktree-marker.json','{}');const r=f.check();assert.equal(item(r,'legacy-worktree-runtime').status,'issue');assert.match(item(r,'legacy-worktree-runtime').summary,/Legacy v2/);assert.match(item(r,'legacy-worktree-runtime').advice,/cleanup-legacy/);
+ const victim=fixture(t);mkdirSync(join(f.root,'.trellis/.runtime/pi-trellis'),{recursive:true});rmSync(join(f.root,'.trellis/.runtime/pi-trellis/binding.json'));symlinkSync(join(victim.root,'missing'),join(f.root,'.trellis/.runtime/pi-trellis/binding.json'));const unsafe=f.check();assert.equal(item(unsafe,'legacy-worktree-runtime').status,'issue');
 });
 
 test('package failure never hides malformed manifest or missing required documents',t=>{

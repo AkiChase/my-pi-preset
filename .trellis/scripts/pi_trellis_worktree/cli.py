@@ -52,6 +52,10 @@ def parser():
             s.add_argument('--role', choices=('implement', 'check', 'research'), action=Once, help='Source material role (default implement); other role manifests do not block it')
         if action == "remove":
             s.add_argument("--integrated-into", type=value, action=Once, help="User-approved commit reference preserving target HEAD; required for existing target")
+    cleanup = sub.add_parser("cleanup-legacy", help="Preview or remove obsolete v2 runtime records only")
+    cleanup.add_argument("--cwd", default=os.getcwd(), type=value, action=Once, help="Project checkout (default process cwd)")
+    cleanup.add_argument("--confirm", nargs=0, default=False, action=Once, help="Delete only legacy .trellis/.runtime records after preview")
+    cleanup.add_argument("--json", nargs=0, default=False, action=Once, help="One machine-readable object on stdout")
     return p
 
 
@@ -70,6 +74,9 @@ def main(argv=None):
             if plan:
                 for key in ("taskDir", "sourceRoot", "worktreePath", "branch", "baseCommit"):
                     print(f"{key}: {plan[key]}")
+            if result.get("paths"):
+                for path in result["paths"]:
+                    print(path)
             print(result["note"])
             if result.get("issues"):
                 print(json.dumps(result["issues"], ensure_ascii=False, indent=2))

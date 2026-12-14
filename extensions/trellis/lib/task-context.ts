@@ -96,11 +96,11 @@ export function assembleDispatchPrompt(options: { prompt: string; contextId: str
 	const artifacts = ["prd.md", "design.md", "implement.md"].map(name => join(m.taskPath, name)).filter(p => m.artifacts.includes(p));
 	const rules = [CONTEXT_OPEN,
 		"Source authority contract (paths only; materials have NOT been injected or read by the agent):",
-		`Read source materials at ${m.materialRoot}; execute/edit product code and tests at ${options.executionRoot}. Never fall back to the execution checkout's .trellis.`,
+		`Read task, spec and workflow materials in the current checkout at ${m.materialRoot}; execute/edit product code and tests in that same checkout.`,
 		"Required read order: fully read the following task artifacts, then workflow, then this role's manifest and every selected reference:",
 		...artifacts.map(p => `- ${p}`), `- ${m.workflowPath}`,
 		...(m.manifest ? [`- ${m.manifest} (resolve project-relative rows from sourceRoot; expand directory rows and read every selected file)`] : ["Research has no implement/check manifest requirement."]),
-		"Paginate until every required file is fully read; a tool's truncated result is not completion. Missing/unreadable/changed source paths are explicit errors: report source path/manifest line to main, never use target copies.",
+		"Paginate until every required file is fully read; a tool's truncated result is not completion. Missing/unreadable/changed checkout paths are explicit errors: report the path/manifest line to main; never substitute another checkout's materials.",
 		"Fingerprints describe source requirements, not proof of actual/full reads or a filesystem transaction. Report what you read and any source changes observed.",
 		...(options.role === "trellis-research" ? ["Research may run during planning or in_progress; do not modify product code or treat research dispatch as implementation approval."] : []),
 		"Work only within the assigned approved scope. Main owns task/spec/lifecycle integration. Source materials are read-only by default; research may write source task research only when explicitly authorized. Put authorized implementation/review evidence under this task's evidence/, never research/.",

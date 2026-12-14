@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { atomicJson, runtimeDirectory } from "./bindings.ts";
+import { atomicJson, runtimeDirectory } from "./runtime-files.ts";
 import { canonicalPath, taskSlug } from "./config.ts";
 import { checkedPath } from "./initialization/engine.ts";
 import { isTrellisRole, type TrellisRole } from "./task-context.ts";

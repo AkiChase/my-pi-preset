@@ -46,7 +46,6 @@ function oldManifest(root: string): { manifest: InstalledManifest; raw: Buffer }
 export function resourcePlan(rootInput: string, mode: "update" | "repair"): ResourcePlan {
  if (mode!=="update" && mode!=="repair") throw new Error("Invalid resource operation");
  const root=realpathSync(rootInput); if(root===realpathSync(homedir())) throw new Error("Project directory required, not HOME");
- if(read(root,".trellis/.runtime/pi-trellis/binding.json")) throw new Error("Manage resources from the source project, not a worktree");
  const {manifest:old,raw}=oldManifest(root);const expected=packageResources(),defaults=defaultTemplates();
  const report:ResourceReport={root,installed:old.runtimeReleaseId,available:runtimeBaseline().releaseId,rows:[],conflicts:[]};
  const changes:Change[]=[],next:InstalledManifest=JSON.parse(JSON.stringify(old));

@@ -1,4 +1,5 @@
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { createHash } from "node:crypto";
 import { hasStartup, startupDetails } from "../../shared/model-context/startup.ts";
 
 export const TRELLIS_CONTEXT_MESSAGE = "trellis-task-state";
@@ -13,6 +14,19 @@ export function hasTrellisStartup(branch: readonly SessionEntry[], origin: strin
     entry.type === "message" && entry.message.role === "system" && typeof entry.message.sections?.["session-overview"] === "string");
 }
 
+export function trellisWorkflowHash(content: string): string {
+  return createHash("sha256").update(content).digest("hex");
+}
+
+/** Workflow content is deduplicated across checkout switches on this branch. */
+export function hasTrellisWorkflow(branch: readonly SessionEntry[], contentHash: string): boolean {
+  return branch.some(entry => {
+    if ((entry.type !== "custom_message" && entry.type !== "custom") || entry.customType !== TRELLIS_CONTEXT_MESSAGE) return false;
+    const data: unknown = entry.type === "custom_message" ? entry.details : entry.data;
+    return !!data && typeof data === "object" && "workflowHash" in data && data.workflowHash === contentHash;
+  });
+}
+
 /** Read only this branch's last persisted state; returning a draft does not confirm it. */
 export function latestTrellisState(branch: readonly SessionEntry[], origin: string): string | undefined {
   for (let i = branch.length - 1; i >= 0; i--) {
@@ -25,6 +39,6 @@ export function latestTrellisState(branch: readonly SessionEntry[], origin: stri
   return undefined;
 }
 
-export function trellisContextDetails(origin: string, state: string, parts?: string[]) {
-  return { origin, state, ...(parts ? startupDetails(TRELLIS_OWNER, origin, parts) : {}) };
+export function trellisContextDetails(origin: string, state: string, parts?: string[], workflowHash?: string) {
+  return { origin, state, ...(workflowHash ? { workflowHash } : {}), ...(parts ? startupDetails(TRELLIS_OWNER, origin, parts) : {}) };
 }

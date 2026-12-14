@@ -377,28 +377,65 @@ def binding_problems(b, source, target=None):
     return []
 
 
+def legacy_runtime_paths(root):
+    """Return leftover v2 runtime records without following symlinks."""
+    root = canonical(root)
+    runtime_root = root / ".trellis/.runtime"
+    trellis_runtime = runtime_root / "pi-trellis"
+    candidates = [runtime_root / "worktree-marker.json", trellis_runtime / "binding.json", trellis_runtime / "bindings", trellis_runtime / "executions"]
+    found = []
+    for candidate in candidates:
+        if not os.path.lexists(candidate):
+            continue
+        if candidate.is_symlink() or not contains(root, canonical(candidate)):
+            raise ValueError(f"Legacy runtime path is symlinked or external: {candidate}")
+        if candidate.is_file():
+            found.append(candidate)
+            continue
+        if not candidate.is_dir():
+            raise ValueError(f"Legacy runtime path is not a regular file or directory: {candidate}")
+        for directory, dirs, files in os.walk(candidate, followlinks=False):
+            base = Path(directory)
+            for name in list(dirs):
+                path = base / name
+                if path.is_symlink() or not contains(root, canonical(path)):
+                    raise ValueError(f"Legacy runtime directory is symlinked or external: {path}")
+            for name in files:
+                path = base / name
+                if path.is_symlink() or not path.is_file() or not contains(root, canonical(path)):
+                    raise ValueError(f"Legacy runtime record is not a local regular file: {path}")
+                found.append(path)
+        if not any(candidate.iterdir()):
+            found.append(candidate)
+    return sorted(set(found), key=str)
+
+
+def cleanup_legacy(root, confirm=False):
+    paths = legacy_runtime_paths(root)
+    if confirm:
+        files = [path for path in paths if path.is_file()]
+        for path in files:
+            path.unlink()
+        directory_roots = [root / ".trellis/.runtime/pi-trellis/bindings", root / ".trellis/.runtime/pi-trellis/executions"]
+        directories = []
+        for directory in directory_roots:
+            if not directory.exists():
+                continue
+            for current, dirs, _ in os.walk(directory, topdown=False, followlinks=False):
+                directories.append(Path(current))
+        for path in sorted(directories, key=lambda item: len(item.parts), reverse=True):
+            try:
+                path.rmdir()
+            except OSError:
+                pass  # Preserve unrelated or concurrently added content.
+    return dict(preview=not confirm, paths=[str(path.relative_to(root)) for path in paths],
+                note=f"{'Removed' if confirm else 'Would remove'} {len(paths)} legacy runtime record(s); Git worktrees and branches were not touched.")
+
+
 def source_for(cwd):
+    """Every checkout is its own authoritative Trellis source root."""
     local_identity = repository_identity(cwd)
-    marker = read_marker(local_identity["root"])
-    if marker:
-        source = repository(marker["sourceRoot"])
-        authoritative = read_binding(source["root"], marker["taskDir"])
-        if not authoritative or not same_identity(marker, authoritative):
-            raise ValueError("Untrusted target marker: source binding missing or mismatched")
-        # Re-read the target's complete Git facts only after the authoritative
-        # source binding is loaded. This preserves the final identity check while
-        # avoiding an unused early worktree-list subprocess.
-        local_repo = repository(local_identity["root"], local_identity)
-        problems = binding_problems(authoritative, source, local_repo)
-        if problems:
-            raise ValueError("; ".join(problems))
-        if local_repo["root"] != marker["worktreePath"]:
-            raise ValueError("Marker is not in its bound worktree")
-        return source, authoritative
-    local_repo = repository(local_identity["root"], local_identity)
-    if not local_repo["worktrees"] or local_repo["worktrees"][0]["path"] != local_repo["root"]:
-        raise ValueError("Unbound linked worktree: manage from the source project or explicitly adopt this directory there")
-    return local_repo, None
+    return repository(local_identity["root"], local_identity), None
 
 
 def assert_destination(source, destination, rows):

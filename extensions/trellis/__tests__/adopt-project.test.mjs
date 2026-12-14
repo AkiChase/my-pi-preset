@@ -54,7 +54,7 @@ test('missing identity adopts as supported and interrupted manifest-less adoptio
  const again=adoptPlan(f.root);assert.deepEqual(again.rows.filter(r=>r.path===written).map(r=>r.state),['Current']);assert.ok(!again.changes.some(c=>c.path===written));
  assert.equal(applyAdoptPlan(again).state,'supported');
 });
-for(const [path,text] of [['.trellis/.runtime/init.lock','owner'],['.trellis/.runtime/init-operation.json','{}'],['.trellis/.pi-trellis.json','{}'],['.trellis/.runtime/pi-trellis/binding.json','{}'],['AGENTS.md','<!-- TRELLIS:START -->']])test(`reject ${path} before writes`,t=>{const f=fixture(t);f.put(path,text);assert.throws(()=>adoptPlan(f.root));assert.equal(readFileSync(join(f.root,'.trellis/scripts/task.py'),'utf8'),'legacy runtime');});
+for(const [path,text] of [['.trellis/.runtime/init.lock','owner'],['.trellis/.runtime/init-operation.json','{}'],['.trellis/.pi-trellis.json','{}'],['AGENTS.md','<!-- TRELLIS:START -->']])test(`reject ${path} before writes`,t=>{const f=fixture(t);f.put(path,text);assert.throws(()=>adoptPlan(f.root));assert.equal(readFileSync(join(f.root,'.trellis/scripts/task.py'),'utf8'),'legacy runtime');});
 test('preserved provenance records the real project Git revision when HEAD exists',t=>{
  const f=fixture(t),git=a=>execFileSync('git',a,{cwd:f.root,env:{...process.env,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_SYSTEM:'/dev/null'},stdio:'ignore'});
  git(['init','-q','-b','main']);git(['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false','commit','-q','--allow-empty','-m','fixture']);
