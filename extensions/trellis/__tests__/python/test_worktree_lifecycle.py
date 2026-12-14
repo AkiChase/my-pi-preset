@@ -291,6 +291,53 @@ class WorktreeLifecycleTests(unittest.TestCase):
         self.assertEqual(len(archived), 2)
         self.assertTrue((self.root / parent / "task.json").is_file())
 
+    def test_remove_blocks_active_or_unsafe_source_executions_and_allows_stale_pid(self):
+        target = self.create_manual("feat/active-exec")
+        exec_dir = target / ".trellis/.runtime/pi-trellis/source-executions/taskhash"
+        exec_dir.mkdir(parents=True)
+        record_path = exec_dir / "req-1.json"
+        record_path.write_text(json.dumps({
+            "version": 1,
+            "mode": "source",
+            "requestId": "req-1",
+            "role": "trellis-implement",
+            "state": "running",
+            "ownerPid": os.getpid(),
+            "ownerToken": "tok",
+            "taskDir": ".trellis/tasks/01-demo",
+            "createdAt": "2026-01-01T00:00:00Z",
+        }), encoding="utf-8")
+
+        preview_blocked = self.run_cli("remove", "--path", str(target), check=False)
+        self.assertNotEqual(preview_blocked.returncode, 0)
+        self.assertIn("active source execution", preview_blocked.stderr)
+
+        confirm_blocked = self.run_cli("remove", "--path", str(target), "--confirm", check=False)
+        self.assertNotEqual(confirm_blocked.returncode, 0)
+        self.assertIn("active source execution", confirm_blocked.stderr)
+        self.assertTrue(target.exists())
+
+        # Malformed record is conservatively blocked.
+        record_path.write_text("{broken", encoding="utf-8")
+        malformed_blocked = self.run_cli("remove", "--path", str(target), "--confirm", check=False)
+        self.assertNotEqual(malformed_blocked.returncode, 0)
+        self.assertIn("Unreadable source execution record", malformed_blocked.stderr)
+
+        # Dead/stale ownerPid does not permanently block removal.
+        record_path.write_text(json.dumps({
+            "version": 1,
+            "mode": "source",
+            "requestId": "req-1",
+            "role": "trellis-implement",
+            "state": "running",
+            "ownerPid": 99999999,
+            "ownerToken": "tok",
+            "taskDir": ".trellis/tasks/01-demo",
+            "createdAt": "2026-01-01T00:00:00Z",
+        }), encoding="utf-8")
+        self.run_cli("remove", "--path", str(target), "--delete-branch", "--confirm")
+        self.assertFalse(target.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

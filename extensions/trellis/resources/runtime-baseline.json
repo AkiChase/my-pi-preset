@@ -290,7 +290,7 @@
       "sourcePath": "python/pi_trellis_worktree/manager.py",
       "sourceSha256": "a846d18428fa5519864607e240a103b9b20185d015f461330b71983b785b4fa2",
       "license": "MIT",
-      "sha256": "169bc17e0809dd5170eedbfed0f551586590d291de3a1178972e43808c14acfc",
+      "sha256": "e6548128f5c7cc4517921b9c7185cdfb8beae811a2df4ca5c435b0afb2b42ebf",
       "modified": true,
       "sourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
     },
@@ -319,6 +319,6 @@
       "modified": true
     }
   },
-  "releaseId": "pi-trellis-runtime-v1-f3612d11776f59c70e991d39cbf91e848cec858d6cabd71c8634022a9d1aac2c",
+  "releaseId": "pi-trellis-runtime-v1-4a6b86c5df4f5845f7430bc83d56451bd50b78a97e9ef0fb80759dbcc69e36fb",
   "projectSourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
 }

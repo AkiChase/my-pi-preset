@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,10 +30,17 @@ async function serialize(context: TranscriptContext, model: Model<"openai-respon
 
 it("real AgentSession replay keeps the leading provider payload byte-identical across cd and appends cwd-changed at the tail", { timeout: 60_000 }, async t => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "session-cd-sdk-")));
-  const agentDir = join(root, "agent"), oldCwd = join(root, "old"), newCwd = join(root, "new"), sessionDir = join(root, "sessions");
-  mkdirSync(agentDir); mkdirSync(oldCwd); mkdirSync(newCwd); mkdirSync(sessionDir);
+  const agentDir = join(root, "agent"), oldCwd = join(root, "old"), newCwd = join(root, "new"), otherCwd = join(root, "other"), sessionDir = join(root, "sessions");
+  mkdirSync(agentDir); mkdirSync(oldCwd); mkdirSync(otherCwd); mkdirSync(sessionDir);
   writeFileSync(join(oldCwd, "AGENTS.md"), "OLD_AGENTS_BODY\n");
+  execFileSync("git", ["-C", oldCwd, "init", "-q", "-b", "main"]);
+  execFileSync("git", ["-C", oldCwd, "config", "user.name", "Test"]);
+  execFileSync("git", ["-C", oldCwd, "config", "user.email", "test@example.com"]);
+  execFileSync("git", ["-C", oldCwd, "add", "AGENTS.md"]);
+  execFileSync("git", ["-C", oldCwd, "commit", "-qm", "init"]);
+  execFileSync("git", ["-C", oldCwd, "worktree", "add", "-q", "-b", "feat/wt", newCwd, "main"]);
   writeFileSync(join(newCwd, "AGENTS.md"), "NEW_AGENTS_BODY\n");
+  writeFileSync(join(otherCwd, "AGENTS.md"), "OTHER_PROJECT_AGENTS\n");
   const previousCwd = process.cwd(), previousAgentDir = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agentDir;
   const sessions: Awaited<ReturnType<typeof createAgentSession>>["session"][] = [];
@@ -118,4 +126,18 @@ it("real AgentSession replay keeps the leading provider payload byte-identical a
   assert.match(JSON.stringify(afterInput[changedIndex]), /NEW_AGENTS_BODY/);
   assert.doesNotMatch(JSON.stringify(afterInput[changedIndex]), /OLD_AGENTS_BODY/);
   assert.match(readFileSync(file, "utf8"), /preset\.session-cd\.baseline\.v1/);
+  second.dispose();
+
+  // Cross-project switch reloads the leading system prompt instead of pinning the old repository's rules.
+  const crossSnapshot = readSessionFile(file);
+  atomicReplaceSessionBytes(crossSnapshot, rewrittenSessionBytes(crossSnapshot, otherCwd));
+  process.chdir(otherCwd);
+  const thirdManager = SessionManager.open(file, sessionDir);
+  const third = await create(otherCwd, thirdManager);
+  await third.prompt("Third request");
+  assert.deepEqual(errors, []);
+  assert.equal(payloads.length, 3);
+  const crossInput = payloads[2]!.input ?? payloads[2]!.messages!;
+  assert.match(JSON.stringify(crossInput[0]), /OTHER_PROJECT_AGENTS/);
+  assert.doesNotMatch(JSON.stringify(crossInput[0]), /OLD_AGENTS_BODY/);
 });

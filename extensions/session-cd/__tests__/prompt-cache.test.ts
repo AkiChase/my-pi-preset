@@ -15,13 +15,13 @@ const { normalizeBuildSystemPromptOptions, buildSystemPromptSections, diffSystem
   diffSystemPromptSections(previous: Record<string, string | null>, current: Record<string, string>): Record<string, string | null> | undefined;
 };
 
-function skill(cwd: string): Skill {
-  return { name: "fixture", description: "fixture", filePath: join(cwd, ".pi", "skills", "fixture", "SKILL.md"), baseDir: join(cwd, ".pi", "skills", "fixture"),
-    sourceInfo: { path: join(cwd, ".pi", "skills", "fixture", "SKILL.md"), source: "fixture", scope: "project", origin: "top-level" }, disableModelInvocation: false };
+function skill(cwd: string, name = "fixture", description = "fixture"): Skill {
+  return { name, description, filePath: join(cwd, ".pi", "skills", name, "SKILL.md"), baseDir: join(cwd, ".pi", "skills", name),
+    sourceInfo: { path: join(cwd, ".pi", "skills", name, "SKILL.md"), source: name, scope: "project", origin: "top-level" }, disableModelInvocation: false };
 }
 
-function options(cwd: string, content = "SAME_AGENTS_CONTENT"): NormalizedBuildSystemPromptOptions {
-  return normalizeBuildSystemPromptOptions({ cwd, customPrompt: "FIXED_POLICY", contextFiles: [{ path: join(cwd, "AGENTS.md"), content }], skills: [skill(cwd)] });
+function options(cwd: string, content = "SAME_AGENTS_CONTENT", skills: Skill[] = [skill(cwd)]): NormalizedBuildSystemPromptOptions {
+  return normalizeBuildSystemPromptOptions({ cwd, customPrompt: "FIXED_POLICY", contextFiles: [{ path: join(cwd, "AGENTS.md"), content }], skills });
 }
 
 function event(opts: NormalizedBuildSystemPromptOptions) {
@@ -30,7 +30,7 @@ function event(opts: NormalizedBuildSystemPromptOptions) {
 
 it("pins cwd, contextFiles, and skills to the persisted baseline with zero system diff", async t => {
   const h = harness(t, { persisted: false });
-  registerPromptCachePreservation(h.pi);
+  registerPromptCachePreservation(h.pi, { resolveRepository: () => h.root });
   const initial = options(h.oldCwd);
   assert.equal(await h.emit("before_agent_start", event(initial), h.ctx), undefined);
   const baseline = h.manager.getBranch().find(entry => entry.type === "custom" && entry.customType === SESSION_CD_BASELINE);
@@ -58,19 +58,21 @@ it("pins cwd, contextFiles, and skills to the persisted baseline with zero syste
   assert.equal(repeated.cwd, h.oldCwd);
 });
 
-it("includes actually changed AGENTS.md content only in the trailing message", async t => {
+it("includes actually changed context files and skills only in the trailing message for small same-repo diffs", async t => {
   const h = harness(t, { persisted: false });
-  registerPromptCachePreservation(h.pi);
+  registerPromptCachePreservation(h.pi, { resolveRepository: () => h.root });
   const initial = options(h.oldCwd, "OLD_BODY");
   await h.emit("before_agent_start", event(initial), h.ctx);
   h.manager.appendMessage({ role: "system", content: "", sections: buildSystemPromptSections(initial), timestamp: Date.now() });
   const system = h.manager.getBranch().find(entry => entry.type === "message" && entry.message.role === "system");
   assert.ok(system && system.type === "message" && system.message.role === "system");
-  const next = options(h.newCwd, "NEW_AGENTS_BODY");
+  const next = options(h.newCwd, "NEW_AGENTS_BODY", [skill(h.newCwd), skill(h.newCwd, "extra-skill", "Extra helper")]);
   const result = await h.emit("before_agent_start", event(next), { ...h.ctx, cwd: h.newCwd } as ExtensionCommandContext) as { message: { content: string } };
-  assert.match(result.message.content, /Changed AGENTS\.md content/);
+  assert.match(result.message.content, /Changed context files:/);
   assert.match(result.message.content, /NEW_AGENTS_BODY/);
   assert.doesNotMatch(result.message.content, /OLD_BODY/);
+  assert.match(result.message.content, /Changed skills:/);
+  assert.match(result.message.content, /extra-skill: Extra helper/);
   assert.equal(diffSystemPromptSections(system.message.sections ?? {}, buildSystemPromptSections(next)), undefined);
 });
 
@@ -78,7 +80,7 @@ it("tracks successive transitions on the current branch and pins every one to th
   const h = harness(t, { persisted: false });
   const thirdCwd = join(h.root, "third");
   mkdirSync(thirdCwd);
-  registerPromptCachePreservation(h.pi);
+  registerPromptCachePreservation(h.pi, { resolveRepository: () => h.root });
   const initial = options(h.oldCwd);
   await h.emit("before_agent_start", event(initial), h.ctx);
   h.manager.appendMessage({ role: "system", content: "", sections: buildSystemPromptSections(initial), timestamp: Date.now() });
@@ -97,7 +99,7 @@ it("tracks successive transitions on the current branch and pins every one to th
 
 it("emits cwd-changed when returning to the baseline directory and revisiting a worktree", async t => {
   const h = harness(t, { persisted: false });
-  registerPromptCachePreservation(h.pi);
+  registerPromptCachePreservation(h.pi, { resolveRepository: () => h.root });
   const initial = options(h.oldCwd);
   await h.emit("before_agent_start", event(initial), h.ctx);
   h.manager.appendMessage({ role: "system", content: "", sections: buildSystemPromptSections(initial), timestamp: Date.now() });
@@ -115,4 +117,47 @@ it("emits cwd-changed when returning to the baseline directory and revisiting a 
     { version: 1, fromCwd: h.newCwd, toCwd: h.oldCwd },
     { version: 1, fromCwd: h.oldCwd, toCwd: h.newCwd },
   ]);
+});
+
+it("reloads system prompt and refreshes baseline on cross-project switches", async t => {
+  const h = harness(t, { persisted: false });
+  const newRepoWorktree = join(h.root, "new-wt");
+  mkdirSync(newRepoWorktree);
+  registerPromptCachePreservation(h.pi, {
+    resolveRepository: cwd => (cwd === h.oldCwd ? "/repo-a/.git" : "/repo-b/.git"),
+  });
+  const initial = options(h.oldCwd, "REPO_A_AGENTS", [skill(h.oldCwd, "skill-a", "A")]);
+  await h.emit("before_agent_start", event(initial), h.ctx);
+  h.manager.appendMessage({ role: "system", content: "", sections: buildSystemPromptSections(initial), timestamp: Date.now() });
+
+  const next = options(h.newCwd, "REPO_B_AGENTS", [skill(h.newCwd, "skill-b", "B")]);
+  const result = await h.emit("before_agent_start", event(next), { ...h.ctx, cwd: h.newCwd } as ExtensionCommandContext) as { message: { content: string } };
+  assert.equal(next.cwd, h.newCwd);
+  assert.equal(next.contextFiles[0]?.content, "REPO_B_AGENTS");
+  assert.deepEqual(next.skills.map(item => item.name), ["skill-b"]);
+  assert.match(result.message.content, /System prompt context and skills were reloaded/);
+  assert.doesNotMatch(result.message.content, /REPO_B_AGENTS/);
+
+  h.manager.appendCustomMessageEntry(SESSION_CD_CHANGED, result.message.content, false, { version: 1, fromCwd: h.oldCwd, toCwd: h.newCwd });
+  const sameNewRepo = options(newRepoWorktree, "REPO_B_AGENTS", [skill(newRepoWorktree, "skill-b", "B")]);
+  await h.emit("before_agent_start", event(sameNewRepo), { ...h.ctx, cwd: newRepoWorktree } as ExtensionCommandContext);
+  assert.equal(sameNewRepo.cwd, h.newCwd);
+});
+
+it("reloads system prompt when context files or skills are removed or diffs exceed threshold", async t => {
+  const h = harness(t, { persisted: false });
+  registerPromptCachePreservation(h.pi, { resolveRepository: () => h.root });
+  const initial = options(h.oldCwd, "BASE_AGENTS", [skill(h.oldCwd, "keep", "Keep"), skill(h.oldCwd, "drop", "Drop")]);
+  await h.emit("before_agent_start", event(initial), h.ctx);
+  h.manager.appendMessage({ role: "system", content: "", sections: buildSystemPromptSections(initial), timestamp: Date.now() });
+
+  const removedSkill = options(h.newCwd, "BASE_AGENTS", [skill(h.newCwd, "keep", "Keep")]);
+  const removedResult = await h.emit("before_agent_start", event(removedSkill), { ...h.ctx, cwd: h.newCwd } as ExtensionCommandContext) as { message: { content: string } };
+  assert.equal(removedSkill.cwd, h.newCwd);
+  assert.match(removedResult.message.content, /reloaded/);
+
+  const huge = options(h.oldCwd, "X".repeat(20 * 1024), [skill(h.oldCwd, "keep", "Keep")]);
+  const hugeResult = await h.emit("before_agent_start", event(huge), { ...h.ctx, cwd: h.oldCwd } as ExtensionCommandContext) as { message: { content: string } };
+  assert.equal(huge.cwd, h.oldCwd);
+  assert.match(hugeResult.message.content, /reloaded/);
 });

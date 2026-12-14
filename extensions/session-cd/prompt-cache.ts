@@ -1,9 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { basename, isAbsolute, relative, resolve, sep } from "node:path";
-import type { ExtensionAPI, NormalizedBuildSystemPromptOptions } from "@earendil-works/pi-coding-agent";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import type { ExtensionAPI, NormalizedBuildSystemPromptOptions, Skill } from "@earendil-works/pi-coding-agent";
 
 export const SESSION_CD_BASELINE = "preset.session-cd.baseline.v1";
 export const SESSION_CD_CHANGED = "preset.session-cd.cwd-changed.v1";
+const MAX_DIFF_ITEMS = 4;
+const MAX_DIFF_BYTES = 16 * 1024;
 
 export interface SessionCdBaseline {
   cwd: string;
@@ -35,26 +38,123 @@ function isTransition(value: unknown): value is SessionCdTransition {
   return candidate.version === 1 && typeof candidate.fromCwd === "string" && typeof candidate.toCwd === "string";
 }
 
-function contextKey(cwd: string, path: string): string {
-  const normalized = isAbsolute(path) ? relative(cwd, path) : path;
-  return normalized.split(sep).join("/");
+export interface ContextFileDiff {
+  path: string;
+  content: string;
 }
 
-function agentsFiles(files: NormalizedBuildSystemPromptOptions["contextFiles"], cwd: string): Map<string, string> {
-  const result = new Map<string, string>();
-  for (const file of files) {
-    if (basename(file.path).toLowerCase() !== "agents.md") continue;
-    result.set(contextKey(cwd, file.path), file.content);
+export interface SkillDiff {
+  name: string;
+  description: string;
+  filePath: string;
+  disableModelInvocation: boolean;
+}
+
+export type ContextRefreshDecision =
+  | { mode: "path-only" }
+  | { mode: "diff"; changedFiles: ContextFileDiff[]; changedSkills: SkillDiff[] }
+  | { mode: "reload"; reason: "cross-project" | "removed-context" | "removed-skill" | "large-diff" | "uncomparable" };
+
+export interface PromptCacheOptions {
+  resolveRepository?: (cwd: string) => string | undefined;
+}
+
+export function gitCommonDir(cwd: string): string | undefined {
+  try {
+    const output = execFileSync("git", ["-C", cwd, "rev-parse", "--git-common-dir"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    if (!output) return undefined;
+    return canonicalPath(isAbsolute(output) ? output : resolve(cwd, output));
+  } catch {
+    return undefined;
   }
+}
+
+function normalizedPath(cwd: string, path: string): string {
+  if (!isAbsolute(path)) return path.split(sep).join("/");
+  const rel = relative(cwd, path);
+  if (rel && !rel.startsWith("..") && !isAbsolute(rel)) return rel.split(sep).join("/");
+  return canonicalPath(path).split(sep).join("/");
+}
+
+function contextFileMap(files: NormalizedBuildSystemPromptOptions["contextFiles"], cwd: string): Map<string, string> {
+  const result = new Map<string, string>();
+  for (const file of files) result.set(normalizedPath(cwd, file.path), file.content);
   return result;
 }
 
-export function changedAgentsFiles(baseline: SessionCdBaseline, current: NormalizedBuildSystemPromptOptions): Array<{ path: string; content: string }> {
-  const before = agentsFiles(baseline.contextFiles, baseline.cwd);
-  const after = agentsFiles(current.contextFiles, current.cwd);
-  const changed: Array<{ path: string; content: string }> = [];
-  for (const [path, content] of after) if (before.get(path) !== content) changed.push({ path, content });
-  return changed.sort((left, right) => left.path.localeCompare(right.path));
+function skillSignature(skill: Skill, cwd: string): string {
+  return JSON.stringify({
+    name: skill.name,
+    description: skill.description,
+    filePath: normalizedPath(cwd, skill.filePath),
+    disableModelInvocation: Boolean(skill.disableModelInvocation),
+  });
+}
+
+function skillMap(skills: NormalizedBuildSystemPromptOptions["skills"], cwd: string): Map<string, { skill: Skill; sig: string }> {
+  const result = new Map<string, { skill: Skill; sig: string }>();
+  for (const skill of skills) result.set(skill.name, { skill, sig: skillSignature(skill, cwd) });
+  return result;
+}
+
+export function classifyContextRefresh(
+  baseline: SessionCdBaseline,
+  current: NormalizedBuildSystemPromptOptions,
+  resolveRepository: (cwd: string) => string | undefined = gitCommonDir,
+): ContextRefreshDecision {
+  try {
+    const baseCwd = canonicalPath(baseline.cwd);
+    const nextCwd = canonicalPath(current.cwd);
+    if (baseCwd !== nextCwd) {
+      const baseRepo = resolveRepository(baseCwd);
+      const nextRepo = resolveRepository(nextCwd);
+      if (!baseRepo || !nextRepo || baseRepo !== nextRepo) return { mode: "reload", reason: "cross-project" };
+    }
+
+    const beforeFiles = contextFileMap(baseline.contextFiles, baseCwd);
+    const afterFiles = contextFileMap(current.contextFiles, nextCwd);
+    for (const path of beforeFiles.keys()) {
+      if (!afterFiles.has(path)) return { mode: "reload", reason: "removed-context" };
+    }
+    const changedFiles: ContextFileDiff[] = [];
+    for (const [path, content] of afterFiles) {
+      if (beforeFiles.get(path) !== content) changedFiles.push({ path, content });
+    }
+    changedFiles.sort((left, right) => left.path.localeCompare(right.path));
+
+    const beforeSkills = skillMap(baseline.skills, baseCwd);
+    const afterSkills = skillMap(current.skills, nextCwd);
+    for (const name of beforeSkills.keys()) {
+      if (!afterSkills.has(name)) return { mode: "reload", reason: "removed-skill" };
+    }
+    const changedSkills: SkillDiff[] = [];
+    for (const [name, entry] of afterSkills) {
+      if (beforeSkills.get(name)?.sig !== entry.sig) {
+        changedSkills.push({
+          name,
+          description: entry.skill.description,
+          filePath: entry.skill.filePath,
+          disableModelInvocation: Boolean(entry.skill.disableModelInvocation),
+        });
+      }
+    }
+    changedSkills.sort((left, right) => left.name.localeCompare(right.name));
+
+    if (changedFiles.length === 0 && changedSkills.length === 0) return { mode: "path-only" };
+
+    const totalItems = changedFiles.length + changedSkills.length;
+    const totalBytes =
+      changedFiles.reduce((sum, file) => sum + Buffer.byteLength(file.content, "utf8"), 0) +
+      changedSkills.reduce((sum, item) => sum + Buffer.byteLength(`${item.name}\n${item.description}\n${item.filePath}`, "utf8"), 0);
+    if (totalItems > MAX_DIFF_ITEMS || totalBytes > MAX_DIFF_BYTES) return { mode: "reload", reason: "large-diff" };
+
+    return { mode: "diff", changedFiles, changedSkills };
+  } catch {
+    return { mode: "reload", reason: "uncomparable" };
+  }
 }
 
 function hasLeadingSystem(entries: readonly unknown[]): boolean {
@@ -99,24 +199,37 @@ function pin(baseline: SessionCdBaseline, options: NormalizedBuildSystemPromptOp
   options.skills = structuredClone(baseline.skills);
 }
 
-function changedMessage(baseline: SessionCdBaseline, options: NormalizedBuildSystemPromptOptions, fromCwd: string): { content: string; details: SessionCdTransition } {
-  const toCwd = canonicalPath(options.cwd);
-  const changed = changedAgentsFiles(baseline, options);
+function changedMessage(
+  fromCwd: string,
+  toCwd: string,
+  decision: ContextRefreshDecision,
+): { content: string; details: SessionCdTransition } {
   const lines = [
     "<cwd-changed>",
     `Working directory changed from ${fromCwd} to ${toCwd}.`,
     "All relative paths, file tools, and bash commands now execute in the new directory.",
   ];
-  if (changed.length > 0) {
-    lines.push("", "Changed AGENTS.md content:");
-    for (const file of changed) lines.push("", `--- ${file.path} ---`, file.content);
+  if (decision.mode === "diff") {
+    if (decision.changedFiles.length > 0) {
+      lines.push("", "Changed context files:");
+      for (const file of decision.changedFiles) lines.push("", `--- ${file.path} ---`, file.content);
+    }
+    if (decision.changedSkills.length > 0) {
+      lines.push("", "Changed skills:");
+      for (const item of decision.changedSkills) {
+        lines.push(`- ${item.name}: ${item.description} (${item.filePath})`);
+      }
+    }
+  } else if (decision.mode === "reload") {
+    lines.push("System prompt context and skills were reloaded for the new working directory.");
   }
   lines.push("</cwd-changed>");
   return { content: lines.join("\n"), details: { version: 1, fromCwd, toCwd } };
 }
 
-/** Pin only prompt construction inputs; runtime tools continue to use the fresh ctx.cwd. */
-export function registerPromptCachePreservation(pi: ExtensionAPI): void {
+/** Pin prompt construction inputs only when context stays compatible; reload system prompt on cross-project or large shifts. */
+export function registerPromptCachePreservation(pi: ExtensionAPI, cacheOptions: PromptCacheOptions = {}): void {
+  const resolveRepository = cacheOptions.resolveRepository ?? gitCommonDir;
   pi.on("before_agent_start", (event, ctx) => {
     const entries = ctx.sessionManager.getBranch();
     const established = hasLeadingSystem(entries);
@@ -132,7 +245,18 @@ export function registerPromptCachePreservation(pi: ExtensionAPI): void {
     const priorTransitions = transitionsFrom(entries);
     const fromCwd = canonicalPath(priorTransitions.at(-1)?.toCwd ?? baseline.cwd);
     const needsNotice = fromCwd !== toCwd;
-    const message = needsNotice ? changedMessage(baseline, event.systemPromptOptions, fromCwd) : undefined;
+    const decision = classifyContextRefresh(baseline, event.systemPromptOptions, resolveRepository);
+
+    if (decision.mode === "reload") {
+      const refreshed = copyBaseline(event.systemPromptOptions);
+      try { pi.appendEntry(SESSION_CD_BASELINE, refreshed); }
+      catch { /* A failed state append must not fail the model turn. */ }
+      if (!needsNotice) return;
+      const message = changedMessage(fromCwd, toCwd, decision);
+      return { message: { customType: SESSION_CD_CHANGED, content: message.content, display: false, details: message.details } };
+    }
+
+    const message = needsNotice ? changedMessage(fromCwd, toCwd, decision) : undefined;
     if (canonicalPath(baseline.cwd) !== toCwd) pin(baseline, event.systemPromptOptions);
     if (!message) return;
     return { message: { customType: SESSION_CD_CHANGED, content: message.content, display: false, details: message.details } };
