@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "runtimeReleaseId": "pi-trellis-runtime-v1-f3612d11776f59c70e991d39cbf91e848cec858d6cabd71c8634022a9d1aac2c",
+  "runtimeReleaseId": "pi-trellis-runtime-v1-4a6b86c5df4f5845f7430bc83d56451bd50b78a97e9ef0fb80759dbcc69e36fb",
   "files": {
     ".trellis/scripts/common/__init__.py": {
       "sha256": "7df06b86243fcf36e1c564db3422442006254e28bdd757be0b2f77e729ea0fcc",
@@ -148,7 +148,7 @@
       "source": "runtime/pi_trellis_worktree/cli.py"
     },
     ".trellis/scripts/pi_trellis_worktree/manager.py": {
-      "sha256": "169bc17e0809dd5170eedbfed0f551586590d291de3a1178972e43808c14acfc",
+      "sha256": "e6548128f5c7cc4517921b9c7185cdfb8beae811a2df4ca5c435b0afb2b42ebf",
       "kind": "runtime",
       "source": "runtime/pi_trellis_worktree/manager.py"
     },
@@ -195,29 +195,44 @@
       "source": "resources/templates/config.yaml"
     },
     ".trellis/.gitignore": {
-      "origin": "package-default",
-      "sha256": "039c5f993947a09975af17b7946fe5558f11221385078509fd066e69efe2cbf3",
-      "source": "resources/templates/trellis.gitignore"
+      "origin": "preserved-project",
+      "sha256": "3bc42434cbe61c937a1c26ea3c880b496bfad4e7d683750169e27ade509aa798",
+      "source": {
+        "kind": "project-snapshot",
+        "revision": null
+      }
     },
     ".trellis/spec/index.md": {
-      "origin": "package-default",
-      "sha256": "92f020e7f186a24329360c48c1fc664ebdc3dc65fdd6924a34f9bb5de9b27d25",
-      "source": "resources/templates/spec/index.md"
+      "origin": "preserved-project",
+      "sha256": "22dd8ea237243d84b4bd13959f49f226ecf4f9aaeea5772ed5cbd01fc72b055b",
+      "source": {
+        "kind": "project-snapshot",
+        "revision": null
+      }
     },
     ".trellis/spec/guides/index.md": {
-      "origin": "package-default",
-      "sha256": "61399c91a23c16817653719abd7777a258681aa862dbd2056111514127bf5a8f",
-      "source": "resources/templates/spec/guides/index.md"
+      "origin": "preserved-project",
+      "sha256": "a847d2b0e82dba15f7519064747f0c9ab5f7b643604b03d51e43421129510e5c",
+      "source": {
+        "kind": "project-snapshot",
+        "revision": null
+      }
     },
     ".trellis/spec/guides/code-reuse-thinking-guide.md": {
-      "origin": "package-default",
-      "sha256": "0a10e79c7fe87f7d4da29500372fd44fa3778c6f6ed0ac8dae8c10d1dc1b92d6",
-      "source": "resources/templates/spec/guides/code-reuse-thinking-guide.md"
+      "origin": "preserved-project",
+      "sha256": "46b912c2ef830df20cfe957574325b453d270c05b52c034f54ce716300d15aa5",
+      "source": {
+        "kind": "project-snapshot",
+        "revision": null
+      }
     },
     ".trellis/spec/guides/cross-layer-thinking-guide.md": {
-      "origin": "package-default",
-      "sha256": "3aff94cf5d8c4d0015f64e7b83d3a007c9f623657a9721cfea616341423530d8",
-      "source": "resources/templates/spec/guides/cross-layer-thinking-guide.md"
+      "origin": "preserved-project",
+      "sha256": "ea6056f4f5665b78a14bb2c6ac8be96d1836c84e2b3436756a46ed9a6d797fdd",
+      "source": {
+        "kind": "project-snapshot",
+        "revision": null
+      }
     }
   },
   "skills": {

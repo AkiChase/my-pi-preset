@@ -1,8 +1,10 @@
 """Git worktree lifecycle operations and read-only host material queries."""
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 
@@ -314,6 +316,57 @@ def _list(cwd: str) -> dict:
     }
 
 
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _check_active_source_executions(target: str) -> None:
+    """Refuse removing a worktree with active or unreadable source-execution records."""
+    executions_root = Path(target) / ".trellis/.runtime/pi-trellis/source-executions"
+    if not os.path.lexists(executions_root):
+        return
+    root_stat = os.lstat(executions_root)
+    if stat.S_ISLNK(root_stat.st_mode) or not stat.S_ISDIR(root_stat.st_mode):
+        raise ValueError("Unsafe source-executions directory in target worktree; refusing removal")
+    active: list[str] = []
+    for task_entry in sorted(os.listdir(executions_root)):
+        task_path = executions_root / task_entry
+        task_stat = os.lstat(task_path)
+        if stat.S_ISLNK(task_stat.st_mode):
+            raise ValueError(f"Unsafe symlink in target worktree source-executions: {task_entry}")
+        if not stat.S_ISDIR(task_stat.st_mode):
+            raise ValueError(f"Unexpected non-directory entry in target worktree source-executions: {task_entry}")
+        for record_entry in sorted(os.listdir(task_path)):
+            if not record_entry.endswith(".json"):
+                continue
+            record_path = task_path / record_entry
+            record_stat = os.lstat(record_path)
+            if stat.S_ISLNK(record_stat.st_mode) or not stat.S_ISREG(record_stat.st_mode):
+                raise ValueError(f"Unsafe source execution record in target worktree: {task_entry}/{record_entry}")
+            try:
+                data = json.loads(record_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError) as error:
+                raise ValueError(f"Unreadable source execution record in target worktree ({task_entry}/{record_entry}): {error}") from error
+            if not isinstance(data, dict) or not isinstance(data.get("ownerPid"), int) or isinstance(data.get("ownerPid"), bool) or data["ownerPid"] <= 0:
+                raise ValueError(f"Malformed source execution record in target worktree: {task_entry}/{record_entry}")
+            if _pid_alive(data["ownerPid"]):
+                role = data.get("role") if isinstance(data.get("role"), str) else "unknown"
+                task_dir = data.get("taskDir") if isinstance(data.get("taskDir"), str) else task_entry
+                active.append(f"{role} ({task_dir}, pid={data['ownerPid']})")
+    if active:
+        raise ValueError(
+            f"Target worktree has {len(active)} active source execution record(s) under "
+            f".trellis/.runtime/pi-trellis/source-executions/ ({', '.join(active)}); "
+            "stop running dispatches before removing worktree"
+        )
+
+
 def _remove_target(cwd: str, path: str | None, branch: str | None, integrated_into: str | None, delete_branch: bool) -> tuple[dict, dict, dict, str, str]:
     source, main, default_branch = _context(cwd)
     if path is not None:
@@ -331,6 +384,7 @@ def _remove_target(cwd: str, path: str | None, branch: str | None, integrated_in
         raise ValueError("Refusing to remove the main worktree")
     if row["path"] == source["root"]:
         raise ValueError("Refusing to remove the current checkout directory")
+    _check_active_source_executions(target)
     clean, error = _status(target)
     if clean is None:
         raise ValueError(error or "Could not inspect worktree status")
