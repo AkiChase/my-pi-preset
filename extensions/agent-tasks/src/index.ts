@@ -617,13 +617,15 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       "Use the `=` form — the space form consumes the next argument, which would swallow a following prompt.",
   });
 
-  // Read directly rather than waiting for applyAndEmitLoaded below: this decides
-  // the initial load, which happens hundreds of lines before settings are applied.
-  let strictAgentFiles = loadSettings(process.cwd()).strictAgentFiles === true;
+  // Factory-time fallback only. session_start replaces this with the actual ctx.cwd
+  // before any tool or command can execute.
+  let activeCwd = process.cwd();
+  let settingsLoadedCwd: string | undefined;
+  let strictAgentFiles = loadSettings(activeCwd).strictAgentFiles === true;
 
-  /** Reload agents from project/global custom agent dirs and merge with defaults (called on init and each subagent_run invocation). */
-  const reloadCustomAgents = (strict = false) => {
-    const userAgents = loadCustomAgents(process.cwd(), strict);
+  /** Reload agents from project/global custom agent dirs and merge with defaults. */
+  const reloadCustomAgents = (strict = false, cwd = activeCwd) => {
+    const userAgents = loadCustomAgents(cwd, strict);
     registerAgents(userAgents);
   };
 
@@ -906,7 +908,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     // back silently; a bad agent type should not be quieter. Throws become error
     // envelopes at the RPC boundary. Reload first so an agent file added mid
     // session is spawnable here too, not only through the subagent_run tool.
-    reloadCustomAgents();
+    reloadCustomAgents(false, typeof ctxRef?.cwd === "string" ? ctxRef.cwd : activeCwd);
     const dispatch = resolveSpawnType(type);
     if (!dispatch.ok) throw new Error(dispatch.message);
     // Every programmatic spawn lands here — cross-extension RPC, explicit input paths, and the `Symbol.for("pi-subagents:manager")` registry — and
@@ -998,7 +1000,37 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
   // bound session_start, so a filtered-out activation never advertises (#142).
   pi.on("session_start", async (_event, ctx) => {
     if (!active()) return;
-    currentCtx ??= ctx;
+    activeCwd = ctx.cwd;
+    currentCtx = ctx;
+    // Settings and project agent files follow the bound session cwd, including
+    // an in-place session-cd replacement. Factory-time loading above remains the
+    // no-context fallback for direct factory consumers.
+    if (settingsLoadedCwd !== ctx.cwd) {
+      applyAndEmitLoaded(
+        {
+          setMaxConcurrent: (n) => manager.setMaxConcurrent(n),
+          setMaxConcurrentForeground: (n) => manager.setMaxConcurrentForeground(n),
+          setDefaultMaxTurns,
+          setGraceTurns,
+          setDefaultJoinMode,
+          setBackgroundByDefault,
+          setScopeModels: setScopeModelsEnabled,
+          setStrictAgentFiles: (b) => { strictAgentFiles = b; },
+          setDisableDefaultAgents: setDisableDefaultAgents,
+          setOutputTranscript: setOutputTranscriptDefault,
+          setWorktreeIsolation: setWorktreeIsolationEnabled,
+          setWorkflowsEnabled: setWorkflowsEnabled,
+          setMaxSubagentDepth: setMaxSubagentDepth,
+          setFallbackSubagent: setFallbackSubagent,
+          setReportUsage,
+          setShowCost,
+        },
+        (event, payload) => pi.events.emit(event, payload),
+        ctx.cwd,
+      );
+      settingsLoadedCwd = ctx.cwd;
+    }
+    reloadCustomAgents(strictAgentFiles, ctx.cwd);
     // Restart recovery deliberately projects only root-owned entries here. A
     // restored child loads its own direct entries when its nested tool is used;
     // no session start walks or revives descendants automatically.
@@ -1102,7 +1134,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     const input = parseAgentInput(event.text);
     if (!input) return { action: "continue" as const };
     if (input.operation === "create") {
-      reloadCustomAgents();
+      reloadCustomAgents(false, ctx.cwd);
       const dispatch = resolveSpawnType(input.target);
       if (!dispatch.ok || dispatch.fellBackFrom !== undefined) {
         ctx.ui.notify(`Unknown or disabled agent type: ${input.target}`, "warning");
@@ -1382,9 +1414,8 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     return name.replace(/-\d{8}$/, "");
   }
 
-  // Apply persisted settings on startup and emit `subagents:settings_loaded`.
-  // Global + project merged; missing → defaults; corrupt file emits a warning
-  // to stderr and falls back to defaults.
+  // Factory-time fallback for direct consumers that inspect registrations before
+  // session_start. Bound sessions re-read when their actual cwd differs.
   applyAndEmitLoaded(
     {
       setMaxConcurrent: (n) => manager.setMaxConcurrent(n),
@@ -1405,7 +1436,9 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       setShowCost,
     },
     (event, payload) => pi.events.emit(event, payload),
+    activeCwd,
   );
+  settingsLoadedCwd = activeCwd;
 
   // ---- subagent_run tool ----
 
@@ -1462,7 +1495,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       let params;
       try { params = parseAgentToolArguments(input, { nested: false, isolation: isWorktreeIsolationEnabled() }); }
       catch (err) { return errorResult(err instanceof Error ? err.message : String(err)); }
-      reloadCustomAgents();
+      reloadCustomAgents(false, ctx.cwd);
       const resumeTarget = params.resume === undefined ? undefined : manager.getRecord(params.resume);
       if (params.resume !== undefined) {
         if (!resumeTarget || !isTopLevelAgent(resumeTarget)) return errorResult(`Agent not found: "${params.resume}".`);
@@ -2734,7 +2767,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       return;
     }
 
-    const file = locateAgentFile(name, cfg.sourcePath);
+    const file = locateAgentFile(name, cfg.sourcePath, ctx.cwd);
     const isDefault = cfg.isDefault === true;
     const disabled = cfg.enabled === false;
 
@@ -2809,7 +2842,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     assertActive();
     if (!location) return;
 
-    const targetDir = location.startsWith("Project") ? projectAgentsDir() : personalAgentsDir();
+    const targetDir = location.startsWith("Project") ? projectAgentsDir(ctx.cwd) : personalAgentsDir();
     mkdirSync(targetDir, { recursive: true });
 
     const targetPath = join(targetDir, `${name}.md`);
@@ -2830,7 +2863,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
 
   /** Disable an agent: set enabled: false in its .md file, or create a stub for built-in defaults. */
   async function disableAgent(ctx: ExtensionCommandContext, name: string) {
-    const file = locateAgentFile(name, getAgentConfig(name)?.sourcePath);
+    const file = locateAgentFile(name, getAgentConfig(name)?.sourcePath, ctx.cwd);
     if (file) {
       // Existing file — set enabled: false in frontmatter (idempotent)
       const content = readFileSync(file.path, "utf-8");
@@ -2861,7 +2894,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     assertActive();
     if (!location) return;
 
-    const targetDir = location.startsWith("Project") ? projectAgentsDir() : personalAgentsDir();
+    const targetDir = location.startsWith("Project") ? projectAgentsDir(ctx.cwd) : personalAgentsDir();
     mkdirSync(targetDir, { recursive: true });
 
     const targetPath = join(targetDir, `${name}.md`);
@@ -2874,7 +2907,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
 
   /** Enable a disabled agent by removing enabled: false from its frontmatter. */
   async function enableAgent(ctx: ExtensionCommandContext, name: string) {
-    const file = locateAgentFile(name, getAgentConfig(name)?.sourcePath);
+    const file = locateAgentFile(name, getAgentConfig(name)?.sourcePath, ctx.cwd);
     if (!file) return;
 
     const content = readFileSync(file.path, "utf-8");
@@ -2908,7 +2941,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     assertActive();
     if (!location) return;
 
-    const targetDir = location.startsWith("Project") ? projectAgentsDir() : personalAgentsDir();
+    const targetDir = location.startsWith("Project") ? projectAgentsDir(ctx.cwd) : personalAgentsDir();
 
     const method = await ctx.ui.select("Creation method", [
       "Generate with Claude (recommended)",
@@ -3524,6 +3557,7 @@ Write the file using the write tool. Only write the file, nothing else.`;
       snapshotSettings(),
       changeMsg,
       (event, payload) => pi.events.emit(event, payload),
+      ctx?.cwd ?? activeCwd,
     );
     // `ctx` is absent only on the fleet path between sessions, where
     // `currentCtx` has been cleared and there is no UI to carry the warning to.
@@ -3536,6 +3570,7 @@ Write the file using the write tool. Only write the file, nothing else.`;
       snapshotSettings(),
       successMsg,
       (event, payload) => pi.events.emit(event, payload),
+      ctx.cwd,
     );
     ctx.ui.notify(message, level);
   }

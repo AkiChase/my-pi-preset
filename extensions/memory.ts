@@ -23,6 +23,7 @@ export default function memory(pi: ExtensionAPI): void {
       origin.initializing = (async () => {
         const identity = await projectIdentity(origin.cwd);
         check(origin, signal);
+        origin.key = createHash("sha256").update(`${origin.agentDir}\0${identity.id}`).digest("hex");
         const store = new MemoryStore(origin.agentDir, identity);
         store.initialize(() => check(origin, signal));
         check(origin, signal);
@@ -57,11 +58,14 @@ export default function memory(pi: ExtensionAPI): void {
     if (retired) return;
     commands.close();
     const agentDir = getAgentDir();
-    const origin: State = { epoch: ++epoch, cwd: ctx.cwd, agentDir, unconfirmed: new Set(),
-      key: createHash("sha256").update(`${agentDir}\0${ctx.cwd}`).digest("hex") };
+    const origin: State = { epoch: ++epoch, cwd: ctx.cwd, agentDir, unconfirmed: new Set(), key: "" };
     state = origin;
     try { await initialize(origin); }
-    catch (error) { check(origin); origin.diagnostic = memoryDiagnostic(error); }
+    catch (error) {
+      check(origin);
+      if (!origin.key) origin.key = createHash("sha256").update(`${agentDir}\0${ctx.cwd}`).digest("hex");
+      origin.diagnostic = memoryDiagnostic(error);
+    }
   });
   pi.on("before_agent_start", (event, ctx) => {
     const origin = state;

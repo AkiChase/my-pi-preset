@@ -136,6 +136,7 @@ export function registerRpcHandlers(deps: RpcDeps): RpcHandle {
       const override = normalizedOptions.model;
       if (override != null) {
         const { modelRegistry, cwd } = ctx as { modelRegistry?: ModelRegistry; cwd?: string };
+        if (typeof cwd !== "string" || !cwd) throw new Error("Active session cwd is unavailable");
         // Names the override the same way in both messages below; an object
         // override would otherwise interpolate as "[object Object]".
         if (typeof override !== "string" && (typeof override !== "object" ||
@@ -168,7 +169,7 @@ export function registerRpcHandlers(deps: RpcDeps): RpcHandle {
         // resolved later, in agent-runner, and keep warn-and-proceed.
         const verdict = checkModelScope({
           model,
-          cwd: cwd ?? process.cwd(),
+          cwd,
           modelRegistry,
           callerSupplied: true,
           agentLabel: type,

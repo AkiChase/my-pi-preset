@@ -25,27 +25,15 @@ export function getOutputTranscriptDefault(): boolean { return outputTranscriptD
 export function setOutputTranscriptDefault(b: boolean): void { outputTranscriptDefault = b; }
 
 /**
- * Encode a cwd path as a filesystem-safe directory name. Handles:
- *   - POSIX:   "/home/user/project"        → "home-user-project"
- *   - Windows: "C:\Users\foo\project"      → "Users-foo-project"
- *   - UNC:     "\\\\server\\share\\project"  → "server-share-project"
- */
-export function encodeCwd(cwd: string): string {
-  return cwd
-    .replace(/[/\\]/g, "-")        // both separators → dash
-    .replace(/^[A-Za-z]:-/, "")    // strip Windows drive prefix ("C:-")
-    .replace(/^-+/, "");           // strip leading dashes (POSIX root, UNC)
-}
-
-/**
  * The per-session scratch directory, created if missing.
- * Mirrors Claude Code's layout: /tmp/{prefix}-{uid}/{encoded-cwd}/{sessionId}/tasks
+ * Layout: /tmp/{prefix}-{uid}/{sessionId}/tasks
  *
- * Shared with the workflow tool, which persists each invocation's script here so
- * iterating on one is edit-file-then-rerun — the same convention, one directory.
+ * The cwd argument remains at this boundary for caller compatibility, but the
+ * session id is the only directory identity: an in-place cd must keep old and
+ * new child transcripts together. Shared with the workflow tool, which persists
+ * each invocation's script here so iterating on one is edit-file-then-rerun.
  */
-export function sessionTaskDir(cwd: string, sessionId: string): string {
-  const encoded = encodeCwd(cwd);
+export function sessionTaskDir(_cwd: string, sessionId: string): string {
   const root = join(tmpdir(), `pi-subagents-${process.getuid?.() ?? 0}`);
   mkdirSync(root, { recursive: true, mode: 0o700 });
   // chmod is a no-op on Windows and throws on some Windows filesystems.
@@ -55,7 +43,7 @@ export function sessionTaskDir(cwd: string, sessionId: string): string {
   } catch (err) {
     if (process.platform !== "win32") throw err;
   }
-  const dir = join(root, encoded, sessionId, "tasks");
+  const dir = join(root, sessionId, "tasks");
   mkdirSync(dir, { recursive: true });
   return dir;
 }

@@ -96,6 +96,12 @@ describe("package.json pi.extensions", () => {
     assert.equal(Object.hasOwn(preset.files, "pi-recap.json"), false);
   });
 
+  it("loads Session CD once without its helper modules", () => {
+    assert.equal(declaredExtensions().filter(path => path === "extensions/session-cd.ts").length, 1);
+    assert.equal(declaredExtensions().some(path => path.startsWith("extensions/session-cd/")), false);
+    assert.ok(existsSync(join(root, "extensions/session-cd", "controller.ts")));
+  });
+
   it("loads Memory as a built-in extension and removes the external pi-memory package", () => {
     assert.equal(declaredExtensions().filter(path => path === "extensions/memory.ts").length, 1);
     assert.ok(preset.conflicts.includes("npm:pi-memory"));

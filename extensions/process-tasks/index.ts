@@ -59,7 +59,8 @@ export default function (pi: ExtensionAPI, options: ProcessTasksOptions = {}) {
     // ── Tool registration ─────────────────────────────────────────
     // Use the unwrapped tool *definition* so the override inherits Pi's native
     // bash renderCall/renderResult (createBashTool returns a wrapped AgentTool
-    // that drops them).
+    // that drops them). Its cwd is only the inherited execute fallback; the
+    // override always spawns with the current tool context's ctx.cwd.
     const originalBash = createBashToolDefinition(process.cwd());
     registerBashTool(pi, reg, originalBash);
     registerMonitorTool(pi, reg);

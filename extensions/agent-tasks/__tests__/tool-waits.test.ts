@@ -5,7 +5,7 @@ import { createRuntimeTaskFacade, type RuntimeTaskCapability } from "../../runti
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { it, type TestContext } from "node:test";
 import type { AgentSession, ExtensionAPI, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { observeWorkflowControl } from "./source-loader.mjs";
@@ -29,7 +29,7 @@ const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve();
 const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 
 async function factory(settings: Record<string, unknown> = {}, extra: AgentManagerDependencies = {}, host: { send?: (message: { customType: string; content: unknown; details?: NotificationDetails }) => void; exec?: ExtensionAPI["exec"]; flag?: string; localLifecycle?: boolean; onEvent?: (name: string) => void; customAgent?: boolean; ui?: ExtensionToolContext["ui"]; beforeStart?: (coordinator: TaskCoordinator, lifecycle: TaskLifecycle, rootSessionFile: string) => void; onSource?: (source: import("../../task-ui/types.ts").TaskSource, lifecycle: TaskLifecycle) => void } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "agent-tool-waits-")), cwd = join(root, "cwd"), config = join(root, "agent"), rootSessionFile = join(root, "root.jsonl");
+  const root = mkdtempSync(join(tmpdir(), "agent-tool-waits-")), sessionId = basename(root), cwd = join(root, "cwd"), config = join(root, "agent"), rootSessionFile = join(root, "root.jsonl");
   mkdirSync(cwd); mkdirSync(config); writeFileSync(rootSessionFile, "");
   writeFileSync(join(config, "agent-tasks.json"), JSON.stringify({ outputTranscript: true, defaultJoinMode: "async", ...settings }));
   if (host.customAgent) {
@@ -102,7 +102,7 @@ async function factory(settings: Record<string, unknown> = {}, extra: AgentManag
   lifecycle.onClose(management.close);
   if (!host.localLifecycle) pi.on("session_shutdown", async () => { await lifecycle.shutdown(); });
   const ctx = { cwd, hasUI: false, mode: "print", ui: { setWidget() { throw new Error("widget sink failed"); }, setStatus() { throw new Error("status sink failed"); }, notify() { throw new Error("notify sink failed"); } },
-    sessionManager: { getSessionId: () => "offline-test", getBranch: () => [], getSessionFile: () => rootSessionFile }, modelRegistry: {},
+    sessionManager: { getSessionId: () => sessionId, getBranch: () => [], getSessionFile: () => rootSessionFile }, modelRegistry: {},
   } as unknown as ExtensionToolContext;
   if (host.ui) { ctx.ui = host.ui; ctx.hasUI = true; }
   host.beforeStart?.(coordinator, lifecycle, rootSessionFile);
@@ -112,21 +112,22 @@ async function factory(settings: Record<string, unknown> = {}, extra: AgentManag
     hasRunning(): boolean; getRecord(id: string): AgentRecord | undefined;
   };
   const execute = (name: string, params: Record<string, unknown>, signal?: AbortSignal, call: { id: string | undefined } = { id: "offline-call" }) => tools.get(name)!.execute(call.id!, completeToolCall(tools.get(name)!.parameters, params), signal, () => { throw new Error("inline renderer failed"); }, ctx);
+  const artifactDir = sessionTaskDir(cwd, sessionId);
   return { coordinator, lifecycle, source, calls, events, rpcReplies, entries, commands,
     rpc: (value: unknown) => events.emit("subagents:rpc:spawn", value),
     shutdownHandlers: () => handlers.get("session_shutdown")!.length, tools, resumes, notices, execute, ctx, registry, root,
     input: (text: string) => handlers.get("input")![0]!({ text, source: "interactive" }, ctx),
     repeatStart: () => handlers.get("session_start")![0]!(undefined, ctx),
-    artifactDir: sessionTaskDir(cwd, "offline-test"),
+    startIn: (cwd: string) => { ctx.cwd = cwd; return handlers.get("session_start")![0]!(undefined, ctx); },
+    artifactDir,
     start(background = false, extra: Record<string, unknown> = {}, signal?: AbortSignal, call?: { id: string | undefined }) {
       const defaults = Object.hasOwn(extra, "resume") ? { prompt: "test", execution: background ? "background" : "foreground" } : { subagent_type: "general-purpose", description: "offline", prompt: "test", execution: background ? "background" : "foreground" };
       return execute("subagent_run", { ...defaults, ...extra }, signal, call);
     },
     async close() {
-      const artifactDirs = new Set(coordinator.list().flatMap(row => row.artifacts.filter(artifact => artifact.kind === "conversation" && artifact.path.includes(root.split("/").pop()!)).map(artifact => dirname(artifact.path))));
       await handlers.get("session_shutdown")![0]!(); coordinator.dispose();
       if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previous;
-      for (const directory of artifactDirs) rmSync(directory, { recursive: true, force: true });
+      rmSync(dirname(artifactDir), { recursive: true, force: true });
       rmSync(root, { recursive: true, force: true });
     },
   };
@@ -134,6 +135,31 @@ async function factory(settings: Record<string, unknown> = {}, extra: AgentManag
 function text(result: Awaited<ReturnType<Parameters<ExtensionAPI["registerTool"]>[0]["execute"]>>): string {
   return result.content.filter(block => block.type === "text").map(block => block.text).join("\n");
 }
+
+void it("session_start reloads project agents from the explicit replacement cwd", async () => {
+  const f = await factory();
+  try {
+    const original = f.ctx.cwd;
+    const next = join(f.root, "next");
+    mkdirSync(join(next, ".pi", "agents"), { recursive: true });
+    writeFileSync(join(next, ".pi", "agents", "fresh.md"), "---\nname: cwd-fresh-agent\ndescription: Fresh cwd agent\n---\nDo fresh work.\n");
+    await f.startIn(next);
+    const running = f.start(true, { subagent_type: "cwd-fresh-agent" });
+    await tick();
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.registry.getRecord(f.calls[0]!.options.agentId!)?.type, "cwd-fresh-agent");
+    f.calls[0]!.finish();
+    assert.equal((await running).isError, undefined);
+    await f.startIn(original);
+    const refused = await f.start(true, { subagent_type: "cwd-fresh-agent" });
+    await tick();
+    assert.equal(f.calls.length, 2);
+    assert.equal(f.registry.getRecord(f.calls[1]!.options.agentId!)?.type, "general-purpose");
+    assert.match(text(refused), /Unknown agent type/);
+    f.calls[1]!.finish();
+    await refused;
+  } finally { await f.close(); }
+});
 
 void it("model Agent schema omits turn limits at root and nested boundaries", async () => {
   const f = await factory();
