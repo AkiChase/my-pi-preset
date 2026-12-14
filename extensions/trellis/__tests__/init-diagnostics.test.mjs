@@ -114,6 +114,14 @@ test('older release may lack package-added rows; current-release gaps and unknow
  assert.doesNotMatch(older.summary,/Incomplete or unknown managed resource entries/);assert.match(older.summary,/Unsupported project runtime release/);
  assert.match(check(m=>{delete m.files[added];}).summary,/Incomplete or unknown managed resource entries/);
  assert.match(check(m=>{m.runtimeReleaseId='pi-trellis-runtime-v1-'+'a'.repeat(64);m.files['.trellis/scripts/unknown.py']=m.files['.trellis/scripts/task.py'];}).summary,/Incomplete or unknown managed resource entries/);
+ const retired=check(m=>{
+  m.runtimeReleaseId='pi-trellis-runtime-v1-'+'a'.repeat(64);
+  m.files['.trellis/scripts/task.py'].sha256='b'.repeat(64);
+  m.files['.trellis/scripts/add_session.py']={kind:'runtime',sha256:'c'.repeat(64),source:'runtime/add_session.py'};
+  m.templates['.trellis/workspace/index.md']={origin:'package-default',sha256:'d'.repeat(64),source:'templates/workspace-index.md'};
+ });
+ assert.doesNotMatch(retired.summary,/Incomplete or unknown managed resource entries|Malformed project resource provenance/);
+ assert.match(retired.summary,/Unsupported project runtime release/);
 });
 
 test('FIFO and descriptor replacement cannot hang or authorize reads',t=>{

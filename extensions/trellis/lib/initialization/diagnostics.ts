@@ -6,6 +6,7 @@ import { discoverProject } from "../project-state.ts";
 import { containsPath } from "../config.ts";
 import { binarySkillFile, checkedPath, digest, packageRoot, validateUsername, packageProvenance, normalizeManifest, validateOperationEnvelope, type PackageProvenance, type InstalledManifest } from "./engine.ts";
 import { reviewSkills } from "./skills.ts";
+import { RETIRED_MANAGED_FILES, RETIRED_TEMPLATES } from "./resources.ts";
 import { PRESERVED_ROOT_BLOCK_STATES, ROOT_BLOCKS, reviewRootBlocks, skipRootBlockForTemplate } from "./root-blocks.ts";
 
 /** Deployment-check scope: the project directory only. No session/task identity. */
@@ -134,15 +135,29 @@ function manifestEnvelope(value: unknown): InstalledManifest {
 function manifestSnapshot(value: unknown, pkg: PackageSnapshot): InstalledManifest {
  const manifest = manifestEnvelope(value), older = manifest.runtimeReleaseId !== pkg.release;
  for (const [path, row] of Object.entries(manifest.skills ?? {})) if (!Object.hasOwn(pkg.skills, path) || row.source !== pkg.skills[path].source) throw Error(`Unknown or invalid skill provenance: ${path}`);
- if (Object.keys(manifest.files).some(path => !Object.hasOwn(pkg.files, path)) || !older && Object.keys(manifest.files).length !== Object.keys(pkg.files).length || Object.keys(manifest.templates).length !== Object.keys(pkg.templates).length) throw Error("Incomplete or unknown managed resource entries");
+ const unknownFile = Object.keys(manifest.files).some(path => !Object.hasOwn(pkg.files, path) && !(older && Object.hasOwn(RETIRED_MANAGED_FILES, path)));
+ const missingCurrentFile = !older && Object.keys(pkg.files).some(path => !Object.hasOwn(manifest.files, path));
+ const missingTemplate = Object.keys(pkg.templates).some(path => !Object.hasOwn(manifest.templates, path));
+ const unknownTemplate = Object.keys(manifest.templates).some(path => !Object.hasOwn(pkg.templates, path) && !(older && Object.hasOwn(RETIRED_TEMPLATES, path)));
+ if (unknownFile || missingCurrentFile || missingTemplate || unknownTemplate) throw Error("Incomplete or unknown managed resource entries");
  for (const [path, expected] of Object.entries(pkg.files)) {
   if (older && !Object.hasOwn(manifest.files, path)) continue;
   const row = manifest.files[path];
-  if (!row || row.source !== expected.source || row.kind !== expected.kind || expected.kind === "runtime" && row.sha256 !== expected.sha256) throw Error(`Malformed project resource provenance: ${path}`);
+  if (!row || row.source !== expected.source || row.kind !== expected.kind || (!older && expected.kind === "runtime" && row.sha256 !== expected.sha256)) throw Error(`Malformed project resource provenance: ${path}`);
+ }
+ for (const [path, row] of Object.entries(manifest.files)) {
+  if (Object.hasOwn(pkg.files, path)) continue;
+  const retired = RETIRED_MANAGED_FILES[path];
+  if (!retired || row.source !== retired.source || row.kind !== retired.kind) throw Error(`Malformed project resource provenance: ${path}`);
  }
  for (const [path, expected] of Object.entries(pkg.templates)) {
   const row = manifest.templates[path];
   if (!row || row.origin === "package-default" && row.source !== expected.source) throw Error(`Malformed package template provenance: ${path}`);
+ }
+ for (const [path, row] of Object.entries(manifest.templates)) {
+  if (Object.hasOwn(pkg.templates, path)) continue;
+  const retired = RETIRED_TEMPLATES[path];
+  if (!retired || row.origin === "package-default" && row.source !== retired.source) throw Error(`Malformed package template provenance: ${path}`);
  }
  return manifest;
 }
