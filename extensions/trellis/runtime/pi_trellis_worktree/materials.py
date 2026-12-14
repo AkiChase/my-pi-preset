@@ -11,7 +11,7 @@ from pathlib import Path
 import stat
 
 from .diagnostics import DiagnosticError
-from .records import canonical, contains, json_value, require_ignored, runtime, task_slug
+from .records import canonical, contains, json_value, task_slug
 
 MAX_RECORD = 1024 * 1024
 MAX_MATERIAL = 16 * MAX_RECORD
@@ -282,39 +282,3 @@ def source_materials(root, task, role, approved=False):
 
 def references(root, task, role):
     return [ref["label"] for ref in source_materials(root, task, role)["references"]]
-
-
-def require_target_cli(root):
-    # Presence/type checks only: never execute any target CLI or hook. The host
-    # separately validates the supported release and persistent role/adapter config.
-    names = ["worktree.py", "task.py"] + ["pi_trellis_worktree/" + name for name in ("__init__.py", "cli.py", "records.py", "materials.py", "manager.py", "diagnostics.py")]
-    for name in names:
-        file = root / ".trellis/scripts" / name
-        if not os.path.lexists(file) or not contains(root, canonical(file)) or not stat.S_ISREG(file.lstat().st_mode):
-            raise DiagnosticError("runtime_invalid", f"Target base lacks local Trellis/native CLI files: {name}; explicitly update the target before preparing (no automatic deployment)", path=str(file))
-
-
-def local_target(b):
-    root = Path(b["worktreePath"])
-    require_ignored(root, runtime(root))
-    sessions = root / ".trellis/.runtime/sessions"
-    if not contains(root, canonical(sessions)):
-        raise DiagnosticError("runtime_invalid", "Target sessions runtime cannot symlink outside worktree", path=str(sessions))
-    require_ignored(root, sessions)
-    return root
-
-
-def prepare(b, role="implement"):
-    role_name(role)
-    source = Path(b["sourceRoot"])
-    require_execution_status(role, task_record(source, b["taskDir"]).get("status"), str(source / b["taskDir"] / "task.json"))
-    try:
-        require_target_cli(local_target(b))
-        return source_materials(source, b["taskDir"], role, approved=True)
-    except DiagnosticError as error:
-        error.issue.setdefault("role", role)
-        raise
-
-
-def validate_ready(b, role):
-    return prepare(b, role)

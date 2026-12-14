@@ -55,13 +55,13 @@ class NativeContracts(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
     def test_parser_values_and_removed_operations(self):
-        args = parser().parse_args(["create", "--task", self.task, "--base", " HEAD "])
+        args = parser().parse_args(["create", "--branch", "feat/x", "--base", " HEAD "])
         self.assertEqual(args.base, " HEAD ")
-        self.assertEqual(parser().parse_args(["prepare", "--task", self.task, "--role", "research"]).role, "research")
+        self.assertEqual(parser().parse_args(["init", "--path", "target"]).path, "target")
         for raw in ("", "  ", "a\t", "a\x7f"):
             with self.assertRaises(ValueError):
                 text(raw, "value")
-        for action in ("refresh", "collect"):
+        for action in ("prepare", "adopt", "recover", "bind", "status", "refresh", "collect"):
             with self.assertRaises(SystemExit):
                 parser().parse_args([action, "--task", self.task])
 

@@ -12,11 +12,12 @@ one parser cannot drift from another. Returns an empty dict on
 missing/malformed files so callers stay simple.
 
 Supported subset: ``key: value`` scalars (everything is a string), nested
-mappings by indentation, ``- `` lists of scalars, ``#`` comments (whole-line
-and inline outside quotes), and one layer of matching surrounding quotes.
-Constructs outside that subset — block scalars, anchors, aliases, merge keys,
-flow collections, and mappings nested inside a list — are reported on stderr
-and skipped rather than parsed into a plausible-looking wrong value.
+mappings by indentation, ``- `` lists of scalars, the empty flow sequence
+``[]``, ``#`` comments (whole-line and inline outside quotes), and one layer of
+matching surrounding quotes. Constructs outside that subset — block scalars,
+anchors, aliases, merge keys, non-empty flow collections, and mappings nested
+inside a list — are reported on stderr and skipped rather than parsed into a
+plausible-looking wrong value.
 """
 
 from __future__ import annotations
@@ -160,6 +161,12 @@ def _parse_yaml_block(
             value = _strip_inline_comment(value).strip()
             was_quoted = len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'")
 
+            if not was_quoted and value == "[]":
+                target[key] = []
+                current_list = None
+                i += 1
+                continue
+
             if not was_quoted:
                 reason = _unsupported_value(key, value)
                 if reason is not None:
@@ -208,6 +215,7 @@ def parse_simple_yaml(content: str, source: str = "config.yaml", *, issues: list
 
     Supports:
         - key: value (string)
+        - key: [] (empty list)
         - key: (followed by list items)
             - item1
             - item2

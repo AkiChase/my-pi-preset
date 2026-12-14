@@ -52,7 +52,7 @@ for(const state of ['absent manifest','mismatched bytes','corrupt manifest','inc
    'env X=1 python3 ".trellis/scripts/init_developer.py" Dev','env -u TRELLIS_CONTEXT_ID python3 .trellis/scripts/task.py deactivate',
    '/usr/bin/env python3 .trellis/scripts/task.py deactivate','/usr/bin/env -u TRELLIS_CONTEXT_ID python3 .trellis/scripts/get_context.py --json',
    '"/usr/bin/env" X=1 python3 .trellis/scripts/task.py current --json','/usr/bin/nohup python3 .trellis/scripts/task.py deactivate',
-   'bash -c \'python3 .trellis/scripts/worktree.py prepare --task task\'',
+   'bash -c \'python3 .trellis/scripts/worktree.py create --branch feat/x\'',
    'python3 -c "from common.active_task import set_active_task"','python3 -c "from common import active_task"','trellis task finish',
   ]){
    const result=await f.call(command,tool);assert.equal(result?.block,true,`${tool}: ${command}`);assert.match(result.reason,/trellis-init/);

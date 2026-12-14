@@ -11,6 +11,7 @@ Reads settings from .trellis/config.yaml with sensible defaults.
 from __future__ import annotations
 
 import fnmatch
+import re
 import sys
 from pathlib import Path
 
@@ -24,6 +25,7 @@ from .trellis_config import parse_simple_yaml
 
 # Defaults
 DEFAULT_SESSION_AUTO_COMMIT = True
+DEFAULT_WORKTREE_DIR = ".worktree"
 
 CONFIG_FILE = "config.yaml"
 
@@ -111,6 +113,30 @@ def get_session_auto_commit(repo_root: Path | None = None, *, snapshot: dict | N
     raw = config.get("archive_auto_commit", config.get("session_auto_commit", DEFAULT_SESSION_AUTO_COMMIT))
     label = "archive_auto_commit" if "archive_auto_commit" in config else "session_auto_commit"
     return coerce_config_bool(raw, DEFAULT_SESSION_AUTO_COMMIT, label)
+
+
+def get_worktree_config(repo_root: Path | None = None, *, snapshot: dict | None = None) -> dict[str, object]:
+    """Return validated worktree lifecycle configuration.
+
+    Unlike cosmetic settings, malformed lifecycle commands fail closed: silently
+    dropping a declared ``post_create`` command would leave a partially
+    initialized checkout while reporting success.
+    """
+    config = _load_config(repo_root) if snapshot is None else snapshot
+    section = config.get("worktree", {})
+    if section is None:
+        section = {}
+    if not isinstance(section, dict):
+        raise ValueError("worktree config must be a mapping")
+    directory = section.get("dir", DEFAULT_WORKTREE_DIR)
+    if not isinstance(directory, str) or not directory.strip() or re.search(r"[\x00-\x1f\x7f]", directory):
+        raise ValueError("worktree.dir must be a non-empty path without control characters")
+    commands = section.get("post_create", [])
+    if commands is None:
+        commands = []
+    if not isinstance(commands, list) or any(not isinstance(command, str) or not command.strip() or "\0" in command for command in commands):
+        raise ValueError("worktree.post_create must be a list of non-empty shell commands without NUL")
+    return {"dir": directory, "post_create": list(commands)}
 
 
 def get_protect_default_branch(repo_root: Path | None = None, *, snapshot: dict | None = None) -> bool:

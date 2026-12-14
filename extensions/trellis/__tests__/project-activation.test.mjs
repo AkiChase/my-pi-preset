@@ -46,9 +46,9 @@ test('factory and fresh startup register only init, no RPC subscription, Python,
  assert.equal(h.display.widget,undefined);assert.equal(h.display.status,undefined);assert.deepEqual(h.messages,[]);assert.deepEqual(calls,[]);assert.equal(existsSync(join(root,'.trellis')),false);assert.equal(h.tools.size,0);
 });
 
-test('supported startup registers viewer command and dispatch tool once; invalidation clears UI without state injection',async t=>{
+test('supported startup registers viewer, dispatch and worktree tools once; invalidation clears UI without state injection',async t=>{
  const root=fixture(t,true);const h=harness(root);
- await h.handlers.get('session_start')({},h.ctx);assert.deepEqual([...h.commands.keys()].sort(),['trellis-init','trellis-task-viewer']);assert.deepEqual([...h.tools.keys()],['trellis_dispatch']);assert.equal(h.subscriptions,2);assert.deepEqual(h.display.widget,['▸ trellis(0)']);
+ await h.handlers.get('session_start')({},h.ctx);assert.deepEqual([...h.commands.keys()].sort(),['trellis-init','trellis-task-viewer']);assert.deepEqual([...h.tools.keys()],['trellis_dispatch','trellis_worktree_enter']);assert.equal(h.subscriptions,2);assert.deepEqual(h.display.widget,['▸ trellis(0)']);
  await h.handlers.get('session_start')({},h.ctx);assert.equal(h.subscriptions,2);assert.equal(h.rawInputs.size,1);
  rmSync(join(root,'.trellis/scripts/task.py'));await h.handlers.get('agent_end')({},h.ctx);assert.equal(h.display.widget,undefined);assert.equal(h.display.status,undefined);
  await h.handlers.get('before_agent_start')({prompt:'inspect',systemPromptOptions:{sections:{}}},h.ctx);assert.deepEqual(h.messages,[]);

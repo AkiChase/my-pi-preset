@@ -7,7 +7,7 @@
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     },
     "config.yaml": {
-      "sha256": "f04dba7ba1983d920aca894d96befdd4b933359b68d727afa17481ff043f503c",
+      "sha256": "e8ebd82ec89b8a7efefc69f1123f8350fc3e9823962c6e095f64564f43a18b07",
       "license": "AGPL-3.0-only",
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     },
@@ -57,7 +57,7 @@
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     },
     "config-reference-block.yaml": {
-      "sha256": "d259d209b27ebdd539b864b1edd93ad456565dbdc6a9f8dbd315f61c682e8a14",
+      "sha256": "9fde9ddae6622c65180ff9bf9f1e3ce257efdacb68fec94c8a6e1cac7b19be12",
       "license": "AGPL-3.0-only",
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     }

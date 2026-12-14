@@ -1,4 +1,4 @@
-"""Repository, strict v2 bindings and source lock shared with the Pi host."""
+"""Repository helpers, strict legacy-v2 validation and source locking."""
 import hashlib
 import json
 import os
@@ -118,43 +118,12 @@ def require_ignored(root, path):
         raise ValueError(f"Runtime/managed directory contains tracked files: {path}")
 
 
-def worktree_directory(root):
-    file = Path(root) / ".pi/pi-trellis.json"
-    if not os.path.lexists(file):
-        return canonical(Path(root) / ".worktree")
-    config = read_json(file, 1024 * 1024)
-    if not isinstance(config, dict):
-        raise ValueError("pi-trellis.json must contain an object")
-    section = config.get("worktree", {})
-    if not isinstance(section, dict):
-        raise ValueError("worktree config must be an object")
-    directory = section.get("directory", ".worktree")
-    text(directory, "worktree.directory")
-    managed = canonical(Path(root) / directory)
-    if contains(managed, root):
-        raise ValueError("worktree.directory cannot equal or contain the source root")
-    return managed
-
-
 def runtime(root):
     root = canonical(root)
     path = root / ".trellis/.runtime/pi-trellis"
     if not contains(root, canonical(path)):
         raise ValueError("pi-trellis runtime cannot symlink outside the project")
     return path
-
-
-def binding_file(root, task):
-    task_slug(task)
-    directory = runtime(root)
-    file = directory / "bindings" / (hashlib.sha256(task.encode()).hexdigest() + ".json")
-    if not contains(directory, canonical(file)):
-        raise ValueError("Binding file cannot symlink outside pi-trellis runtime")
-    return file
-
-
-def marker_file(root):
-    return runtime(root) / "binding.json"
 
 
 IDENTITY = ("version", "bindingId", "taskDir", "sourceRoot", "worktreePath", "repositoryIdentity", "branch", "baseCommit", "contextId", "createdAt")
@@ -204,38 +173,6 @@ def read_json(file, limit):
     return value
 
 
-def read_binding(root, task):
-    b = read_json(binding_file(root, task), 1024 * 1024)
-    return parse_binding(b) if b is not None else None
-
-
-def read_marker(root):
-    b = read_json(marker_file(root), 1024 * 1024)
-    return parse_binding(b) if b is not None else None
-
-
-def same_identity(a, b):
-    return all(a.get(key) == b.get(key) for key in IDENTITY)
-
-
-def atomic_json(file, value):
-    # All callers supply contained runtime paths; refuse final-file symlinks too.
-    if os.path.lexists(file) and not stat.S_ISREG(file.lstat().st_mode):
-        raise ValueError(f"Record must be a regular file: {file}")
-    file.parent.mkdir(parents=True, exist_ok=True)
-    temp = file.parent / f".binding-{uuid.uuid4()}.tmp"
-    try:
-        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(value, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-        if file.is_symlink():
-            raise ValueError(f"Record changed to symlink: {file}")
-        os.replace(temp, file)
-    finally:
-        temp.unlink(missing_ok=True)
-
-
 @contextmanager
 def source_lock(root):
     directory = runtime(root)
@@ -244,7 +181,7 @@ def source_lock(root):
     try:
         fd = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
-        raise DiagnosticError("operation_locked", f"Worktree operation already locked; inspect {file} before explicitly recovering a stale lock", path=str(file)) from None
+        raise DiagnosticError("operation_locked", f"Worktree operation already locked; inspect {file} and remove it only after verifying no operation is active", path=str(file)) from None
     try:
         os.write(fd, (json.dumps(dict(pid=os.getpid(), token=str(uuid.uuid4()), createdAt=now())) + "\n").encode())
         yield
@@ -281,39 +218,6 @@ def list_records(directory, parse):
             raise ValueError("Execution record name mismatch")
         records.append((file, r))
     return records
-
-
-def execution_dir(b):
-    directory = runtime(b["sourceRoot"])
-    if not re.fullmatch(r"[A-Za-z0-9-]+", b["bindingId"]):
-        raise ValueError("Invalid execution binding id")
-    path = directory / "executions" / b["bindingId"]
-    for item in (directory / "executions", path):
-        if item.is_symlink() or not contains(directory, canonical(item)):
-            raise ValueError("Execution records escape runtime")
-    return path
-
-
-def parse_execution(b, r):
-    if not isinstance(r, dict) or r.get("bindingId") != b["bindingId"] or not isinstance(r.get("requestId"), str) or not isinstance(r.get("ownerToken"), str) or r.get("state") not in ACTIVE_STATES or type(r.get("ownerPid")) is not int or abs(r["ownerPid"]) > 9007199254740991:
-        raise ValueError("Invalid execution record")
-    for key in ('materialRevision', 'sourceFingerprint'):
-        if key in r and (not isinstance(r[key], str) or not re.fullmatch(r'[A-Za-z0-9-]{1,80}' if key == 'materialRevision' else r'[a-f0-9]{64}', r[key])):
-            raise ValueError('Invalid execution material facts')
-    return r
-
-
-def list_executions(b):
-    return list_records(execution_dir(b), lambda r: parse_execution(b, r))
-
-
-def running_executions(b):
-    """Records whose owner may still run a child; dead owners cannot (children run in-process)."""
-    return [r for _, r in list_executions(b) if r["state"] in ACTIVE_STATES and owner_alive(r)]
-
-
-def active_execution(b):
-    return bool(running_executions(b))
 
 
 def active_source_execution(source, task):
@@ -357,24 +261,6 @@ def owner_alive(record):
         return False
     except (OSError, OverflowError, ValueError):
         return True  # Unknown/unsupported PID is not proof of death.
-
-
-def binding_problems(b, source, target=None):
-    try:
-        if b["sourceRoot"] != source["root"] or b["repositoryIdentity"] != source["commonDir"]:
-            raise ValueError("Source repository identity does not match binding")
-        target = target or repository(b["worktreePath"])
-        row = next((r for r in source["worktrees"] if r["path"] == b["worktreePath"]), None)
-        if not row or row["bare"] or target["root"] != b["worktreePath"] or target["commonDir"] != source["commonDir"]:
-            raise ValueError("Target is not this repository's registered worktree")
-        if row["branch"] != b["branch"]:
-            raise ValueError("Target branch differs from binding")
-        marker = read_marker(b["worktreePath"])
-        if not marker or not same_identity(marker, b):
-            raise ValueError("Target marker and source binding differ or marker is missing")
-    except (ValueError, OSError, subprocess.SubprocessError) as error:
-        return [str(error)]
-    return []
 
 
 def legacy_runtime_paths(root):
@@ -436,11 +322,3 @@ def source_for(cwd):
     """Every checkout is its own authoritative Trellis source root."""
     local_identity = repository_identity(cwd)
     return repository(local_identity["root"], local_identity), None
-
-
-def assert_destination(source, destination, rows):
-    if contains(destination, source):
-        raise ValueError("Worktree destination cannot equal the source or contain it")
-    for row in rows:
-        if row["path"] != source and (contains(destination, row["path"]) or contains(row["path"], destination)):
-            raise ValueError(f"Destination overlaps registered worktree {row['path']}")

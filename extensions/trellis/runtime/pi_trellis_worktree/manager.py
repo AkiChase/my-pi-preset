@@ -1,49 +1,392 @@
-"""Management transitions. Only confirmed operations acquire the source lock."""
+"""Git worktree lifecycle operations and read-only host material queries."""
+from __future__ import annotations
+
 import os
 from pathlib import Path
-import uuid
+import subprocess
+import sys
 
-from .records import (
-    active_execution, active_source_execution, assert_destination, atomic_json, binding_file, binding_problems,
-    canonical, contains, execution_dir, git, list_executions, marker_file, now,
-    read_binding, read_marker, repository, require_ignored, running_executions,
-    resolve_base, runtime, same_identity, source_for, source_lock, task_slug,
-    validate_branch, worktree_directory,
-)
-from .materials import prepare, task_record, validate_ready, source_materials, role_name, ROLES
+from common.config import get_worktree_config
+from common.tasks import iter_active_tasks
+
 from .diagnostics import DiagnosticError, issues_for
+from .records import (
+    canonical,
+    cleanup_legacy,
+    contains,
+    git,
+    resolve_base,
+    source_for,
+    source_lock,
+    validate_branch,
+)
 
 
-
-def checked_binding(source, task):
-    b = read_binding(source["root"], task)
-    if b and (b["sourceRoot"] != source["root"] or b["repositoryIdentity"] != source["commonDir"] or b["taskDir"] != task):
-        raise DiagnosticError("binding_identity_invalid", "Authoritative binding identity does not match source/task")
-    return b
-
-
-def require_identity(b, source):
-    problems = binding_problems(b, source)
-    if problems:
-        raise DiagnosticError("binding_identity_invalid", "; ".join(problems))
+def _default_branch(root: str) -> str | None:
+    code, output, _ = _git_result(root, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
+    if code != 0:
+        return None
+    prefix = "refs/remotes/origin/"
+    return output[len(prefix):] if output.startswith(prefix) and output != prefix else None
 
 
-def query(cwd, task=None, ready=False, role=None):
-    # Read-only, including when called while the host already holds the lock.
+def _git_result(root: str, args: list[str], *, timeout: int = 30) -> tuple[int, str, str]:
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    result = subprocess.run(
+        ["git", "-C", str(root), *args],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=timeout,
+    )
+    return result.returncode, result.stdout.strip(), result.stderr.strip()
+
+
+def _context(cwd: str) -> tuple[dict, dict, str | None]:
+    source, _ = source_for(cwd)
+    rows = source["worktrees"]
+    main = next((row for row in rows if not row["bare"]), None)
+    if main is None:
+        raise ValueError("Repository has no main worktree checkout")
+    return source, main, _default_branch(source["root"])
+
+
+def _main_root(main: dict) -> str:
+    return main["path"]
+
+
+def _worktree_config(main: dict) -> dict[str, object]:
+    return get_worktree_config(Path(_main_root(main)))
+
+
+def _path_from(base: str, raw: str) -> str:
+    path = Path(raw)
+    if not path.is_absolute():
+        path = Path(base) / path
+    return str(canonical(path))
+
+
+def _branch_exists(root: str, branch: str) -> bool:
+    code, _, _ = _git_result(root, ["show-ref", "--verify", "--quiet", f"refs/heads/{branch}"])
+    if code not in (0, 1):
+        raise ValueError(f"Could not inspect branch {branch}")
+    return code == 0
+
+
+def _upstream(root: str, branch: str) -> str | None:
+    output = git(root, ["for-each-ref", "--format=%(upstream)", f"refs/heads/{branch}"])
+    return output or None
+
+
+def _post_create_environment(target: str, main: str, branch: str, base_ref: str) -> dict[str, str]:
+    env = dict(os.environ)
+    env.update(
+        WORKTREE_PATH=target,
+        MAIN_WORKTREE_PATH=main,
+        BRANCH=branch,
+        BASE_REF=base_ref,
+        PYTHONDONTWRITEBYTECODE="1",
+    )
+    return env
+
+
+def _run_post_create(commands: list[str], *, target: str, main: str, branch: str, base_ref: str) -> None:
+    env = _post_create_environment(target, main, branch, base_ref)
+    for command in commands:
+        result = subprocess.run(command, shell=True, cwd=target, env=env)
+        if result.returncode != 0:
+            raise ValueError(
+                f"worktree.post_create command failed with exit code {result.returncode}: {command}\n"
+                f"The worktree was retained at {target}. Fix the command or environment, then run "
+                f"python3 .trellis/scripts/worktree.py init --path {target} --confirm"
+            )
+
+
+def _create_task(target: str, title: str, slug: str | None, default_branch: str | None, base_ref: str) -> str:
+    if not default_branch and base_ref.startswith("refs/remotes/origin/"):
+        default_branch = base_ref.removeprefix("refs/remotes/origin/")
+    if not default_branch and base_ref.startswith("origin/"):
+        default_branch = base_ref.removeprefix("origin/")
+    if not default_branch:
+        raise ValueError("--task requires the remote default branch; restore refs/remotes/origin/HEAD or use --base origin/<branch>")
+    args = [
+        sys.executable,
+        str(Path(target) / ".trellis/scripts/task.py"),
+        "create",
+        title,
+        "--description",
+        title,
+        "--no-start",
+        "--base-branch",
+        default_branch,
+    ]
+    if slug:
+        args.extend(["--slug", slug])
+    result = subprocess.run(args, cwd=target, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip() or "no diagnostic output"
+        raise ValueError(f"task.py create failed with exit code {result.returncode}: {detail}")
+    return result.stdout.strip()
+
+
+def _assert_destination(main: str, destination: str, rows: list[dict]) -> None:
+    if contains(destination, main):
+        raise ValueError("Worktree destination cannot equal or contain the main worktree")
+    for row in rows:
+        if row["path"] == destination:
+            raise ValueError(f"Worktree destination overlaps registered worktree: {row['path']}")
+        if row["path"] != main and (contains(destination, row["path"]) or contains(row["path"], destination)):
+            raise ValueError(f"Worktree destination overlaps registered worktree: {row['path']}")
+    for metadata in (".git", ".trellis", ".pi"):
+        if contains(str(Path(main) / metadata), destination):
+            raise ValueError(f"Worktree destination cannot be inside {metadata}")
+
+
+def _create_plan(cwd: str, branch: str, base: str | None, path: str | None, task: str | None, slug: str | None) -> tuple[dict, dict, dict, str | None, str, str]:
+    source, main, default_branch = _context(cwd)
+    root = _main_root(main)
+    validate_branch(root, branch)
+    if _branch_exists(root, branch):
+        raise ValueError(f"Branch already exists: {branch}")
+    if slug and not task:
+        raise ValueError("--slug requires --task")
+    base_ref = base or (f"origin/{default_branch}" if default_branch else None)
+    if not base_ref:
+        raise ValueError("Remote default branch is unavailable (refs/remotes/origin/HEAD is missing); pass --base <ref> explicitly")
+    base_commit = resolve_base(root, base_ref)
+    config = _worktree_config(main)
+    directory = str(config["dir"])
+    raw_path = path if path is not None else str(Path(directory) / branch.replace("/", "->"))
+    destination = _path_from(root, raw_path)
+    _assert_destination(root, destination, source["worktrees"])
+    if os.path.lexists(destination):
+        raise ValueError(f"Destination already exists: {destination}; nothing will be overwritten")
+    commands = list(config["post_create"])
+    plan = {
+        "action": "create",
+        "branch": branch,
+        "baseRef": base_ref,
+        "baseCommit": base_commit,
+        "worktreePath": destination,
+        "mainWorktreePath": root,
+        "postCreate": commands,
+        "task": task,
+        "slug": slug,
+    }
+    return plan, source, main, default_branch, base_ref, base_commit
+
+
+def _create(cwd: str, branch: str, base: str | None, path: str | None, task: str | None, slug: str | None, confirm: bool) -> dict:
+    plan, source, main, default_branch, base_ref, base_commit = _create_plan(cwd, branch, base, path, task, slug)
+    if not confirm:
+        return {**plan, "preview": True, "note": "Creation preview. Repeat with --confirm only after user authorization."}
+    root = _main_root(main)
+    with source_lock(root):
+        plan, source, main, default_branch, base_ref, base_commit = _create_plan(cwd, branch, base, path, task, slug)
+        destination = plan["worktreePath"]
+        Path(destination).parent.mkdir(parents=True, exist_ok=True)
+        git(root, ["worktree", "add", "--no-track", "-b", branch, "--", destination, base_ref])
+        try:
+            fresh = source_for(destination)[0]
+            row = next((item for item in fresh["worktrees"] if item["path"] == destination), None)
+            if not row or row["branch"] != branch or row["head"] != base_commit:
+                raise ValueError("Created worktree identity does not match the confirmed plan")
+            if _upstream(destination, branch):
+                raise ValueError("Created branch unexpectedly has an upstream; --no-track was not honored")
+            _run_post_create(plan["postCreate"], target=destination, main=root, branch=branch, base_ref=base_ref)
+            task_output = _create_task(destination, task, slug, default_branch, base_ref) if task else None
+        except Exception as error:
+            raise ValueError(f"{error}. Worktree and branch were retained at {destination}; no cleanup was attempted.") from error
+    return {
+        **plan,
+        "preview": False,
+        "taskOutput": task_output,
+        "note": "Worktree created without an upstream. Initialization commands completed.",
+    }
+
+
+def _linked_target(cwd: str, path: str | None) -> tuple[dict, dict, dict, str]:
+    source, main, default_branch = _context(cwd)
+    target = _path_from(cwd, path) if path is not None else source["root"]
+    row = next((item for item in source["worktrees"] if item["path"] == target), None)
+    if row is None or row["bare"] or not row["branch"]:
+        raise ValueError("init requires an existing branch-backed linked Git worktree")
+    if target == _main_root(main):
+        raise ValueError("init targets a linked worktree, not the main worktree")
+    target_source = source_for(target)[0]
+    if target_source["commonDir"] != source["commonDir"] or target_source["root"] != target:
+        raise ValueError("Target is not a linked worktree of this repository")
+    return source, main, row, target
+
+
+def _init_plan(cwd: str, path: str | None) -> tuple[dict, dict, dict, str, str | None, str | None, list[str]]:
+    source, main, row, target = _linked_target(cwd, path)
+    default_branch = _default_branch(source["root"])
+    default_ref = f"origin/{default_branch}" if default_branch else None
+    upstream = _upstream(target, row["branch"])
+    unset = bool(default_ref and upstream in (default_ref, f"refs/remotes/{default_ref}"))
+    base_ref = default_ref or "HEAD"
+    commands = list(_worktree_config(main)["post_create"])
+    plan = {
+        "action": "init",
+        "worktreePath": target,
+        "mainWorktreePath": _main_root(main),
+        "branch": row["branch"],
+        "upstream": upstream,
+        "unsetUpstream": unset,
+        "baseRef": base_ref,
+        "postCreate": commands,
+    }
+    return plan, source, main, target, default_branch, upstream, commands
+
+
+def _init(cwd: str, path: str | None, confirm: bool) -> dict:
+    plan, source, main, target, default_branch, upstream, commands = _init_plan(cwd, path)
+    if not confirm:
+        return {**plan, "preview": True, "note": "Initialization preview. Repeat with --confirm only after user authorization."}
+    with source_lock(_main_root(main)):
+        plan, source, main, target, default_branch, upstream, commands = _init_plan(cwd, path)
+        branch = plan["branch"]
+        if plan["unsetUpstream"]:
+            git(target, ["branch", "--unset-upstream", branch])
+        _run_post_create(commands, target=target, main=_main_root(main), branch=branch, base_ref=str(plan["baseRef"]))
+    return {**plan, "preview": False, "note": "Linked worktree initialized."}
+
+
+def _active_tasks(root: str) -> list[dict[str, str]]:
+    store = Path(root) / ".trellis/tasks"
+    if not store.is_dir():
+        return []
+    return [
+        {"dir": item.dir_name, "title": item.title, "status": item.status}
+        for item in iter_active_tasks(store)
+    ]
+
+
+def _status(root: str) -> tuple[bool | None, str | None]:
+    code, output, error = _git_result(root, ["status", "--porcelain"])
+    if code != 0:
+        return None, error or "git status failed"
+    return not bool(output), None
+
+
+def _divergence(root: str, default_ref: str | None) -> tuple[int | None, int | None, bool | None]:
+    if not default_ref:
+        return None, None, None
+    code, output, _ = _git_result(root, ["rev-list", "--left-right", "--count", f"{default_ref}...HEAD"])
+    if code == 0:
+        behind, ahead = (int(value) for value in output.split())
+    else:
+        ahead = behind = None
+    code, _, _ = _git_result(root, ["merge-base", "--is-ancestor", "HEAD", default_ref])
+    merged = True if code == 0 else False if code == 1 else None
+    return ahead, behind, merged
+
+
+def _list(cwd: str) -> dict:
+    source, main, default_branch = _context(cwd)
+    default_ref = f"origin/{default_branch}" if default_branch else None
+    worktrees = []
+    for row in source["worktrees"]:
+        clean, error = _status(row["path"]) if not row["bare"] else (None, None)
+        ahead, behind, merged = _divergence(row["path"], default_ref) if not row["bare"] else (None, None, None)
+        worktrees.append({
+            "path": row["path"],
+            "branch": row["branch"],
+            "detached": not row["bare"] and row["branch"] is None,
+            "main": row["path"] == _main_root(main),
+            "bare": row["bare"],
+            "clean": clean,
+            "ahead": ahead,
+            "behind": behind,
+            "merged": merged,
+            "activeTasks": _active_tasks(row["path"]) if not row["bare"] else [],
+            "error": error,
+        })
+    return {
+        "defaultBranch": default_branch,
+        "defaultRef": default_ref,
+        "worktrees": worktrees,
+        "note": "Worktree status is relative to the local remote default branch; no network access was used.",
+    }
+
+
+def _remove_target(cwd: str, path: str | None, branch: str | None, integrated_into: str | None, delete_branch: bool) -> tuple[dict, dict, dict, str, str]:
+    source, main, default_branch = _context(cwd)
+    if path is not None:
+        target = _path_from(cwd, path)
+        row = next((item for item in source["worktrees"] if item["path"] == target), None)
+    else:
+        matches = [item for item in source["worktrees"] if item["branch"] == branch]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one worktree for branch {branch}, found {len(matches)}")
+        row = matches[0]
+        target = row["path"]
+    if row is None or row["bare"] or not row["branch"]:
+        raise ValueError("remove requires an existing branch-backed linked worktree")
+    if row["path"] == _main_root(main) or row["path"] == source["worktrees"][0]["path"]:
+        raise ValueError("Refusing to remove the main worktree")
+    if row["path"] == source["root"]:
+        raise ValueError("Refusing to remove the current checkout directory")
+    clean, error = _status(target)
+    if clean is None:
+        raise ValueError(error or "Could not inspect worktree status")
+    if not clean:
+        raise ValueError("Worktree has staged/unstaged/untracked changes; refusing removal")
+    integrated_ref = integrated_into or (f"origin/{default_branch}" if default_branch else None)
+    if not integrated_ref:
+        raise ValueError("Remote default branch is unavailable; pass --integrated-into <ref> explicitly")
+    integrated_commit = resolve_base(source["root"], integrated_ref)
+    code, _, merge_error = _git_result(target, ["merge-base", "--is-ancestor", "HEAD", integrated_commit])
+    if code == 1:
+        raise ValueError(f"Worktree HEAD is not integrated into {integrated_ref}; refusing removal")
+    if code != 0:
+        raise ValueError(merge_error or f"Could not verify integration into {integrated_ref}")
+    plan = {
+        "action": "remove",
+        "worktreePath": target,
+        "branch": row["branch"],
+        "integratedInto": integrated_ref,
+        "integratedCommit": integrated_commit,
+        "deleteBranch": delete_branch,
+    }
+    return plan, source, main, target, integrated_ref
+
+
+def _remove(cwd: str, path: str | None, branch: str | None, integrated_into: str | None, delete_branch: bool, confirm: bool) -> dict:
+    plan, source, main, target, integrated_ref = _remove_target(cwd, path, branch, integrated_into, delete_branch)
+    if not confirm:
+        return {**plan, "preview": True, "note": "Removal preview. Repeat with --confirm only after user authorization."}
+    with source_lock(_main_root(main)):
+        plan, source, main, target, integrated_ref = _remove_target(cwd, path, branch, integrated_into, delete_branch)
+        git(source["root"], ["worktree", "remove", "--", target])
+        if delete_branch:
+            try:
+                git(source["root"], ["branch", "-d", plan["branch"]])
+            except ValueError as error:
+                raise ValueError(f"Worktree was removed, but branch deletion was refused: {error}") from error
+    return {**plan, "preview": False, "note": "Worktree removed without force." + (" Branch deleted with git branch -d." if delete_branch else " Branch retained.")}
+
+
+def query(cwd: str, task=None, ready: bool = False, role: str | None = None) -> dict:
+    """Read-only host query used by query-worktree.py."""
     if ready and task is None:
         raise DiagnosticError("invalid_task", "Ready query requires an explicit task")
     if ready and role is None:
         raise DiagnosticError("invalid_role", "Ready query requires an explicit role")
     if role is not None:
+        from .materials import role_name
         role_name(role)
     source, local = source_for(cwd)
     result = dict(source=source, local=local, issues=[])
     if task is not None:
-        # Runtime queries never interpret legacy bindings. The old management
-        # CLI retains its own explicitly invoked inspection/lifecycle paths.
         result["binding"] = None
         if role is not None:
             try:
+                from .materials import source_materials
                 result["materials"] = source_materials(source["root"], task, role, approved=True)
             except (ValueError, OSError, UnicodeError) as error:
                 if ready:
@@ -53,242 +396,18 @@ def query(cwd, task=None, ready=False, role=None):
     return result
 
 
-def publish(b):
-    atomic_json(binding_file(b["sourceRoot"], b["taskDir"]), b)
-    atomic_json(marker_file(b["worktreePath"]), b)
-
-
-def fresh_binding(source, task, expected):
-    b = checked_binding(repository(source["root"]), task)
-    if not b or not same_identity(b, expected):
-        raise ValueError("Binding changed before operation; inspect and retry")
-    return b
-
-
-def remove(b, cwd, integrated_into, confirm):
-    if active_execution(b):
-        raise ValueError("Cannot remove a running/unknown execution; stop or explicitly recover it first")
-    if any(contains(b["worktreePath"], canonical(directory)) for directory in (cwd, os.getcwd())):
-        raise ValueError("Cannot remove the current working directory")
-    stale = not os.path.lexists(b["worktreePath"])
-    ignored = ""
-    saved = None
-    if not stale:
-        if git(b["worktreePath"], ["status", "--porcelain"]):
-            raise ValueError("Worktree has staged/unstaged/untracked changes; refusing removal")
-        if not integrated_into:
-            raise ValueError("Specify --integrated-into: the user-approved reference preserving worktree commits")
-        tip = git(b["worktreePath"], ["rev-parse", "HEAD"])
-        saved = resolve_base(b["sourceRoot"], integrated_into)
-        git(b["sourceRoot"], ["merge-base", "--is-ancestor", tip, saved])
-        ignored = git(b["worktreePath"], ["ls-files", "--others", "--ignored", "--exclude-standard"])
-    if confirm:
-        if not stale:
-            if active_execution(b) or git(b["worktreePath"], ["status", "--porcelain"]):
-                raise ValueError("Worktree changed before removal")
-            tip = git(b["worktreePath"], ["rev-parse", "HEAD"])
-            git(b["sourceRoot"], ["merge-base", "--is-ancestor", tip, saved])
-            git(b["sourceRoot"], ["worktree", "remove", "--", b["worktreePath"]])
-        for file, _ in list_executions(b):
-            file.unlink(missing_ok=True)
-        try:
-            execution_dir(b).rmdir()
-        except OSError:
-            pass  # Absent, or holds unrelated files that are preserved.
-        binding_file(b["sourceRoot"], b["taskDir"]).unlink(missing_ok=True)
-    return dict(binding=b, preview=not confirm, ignored=ignored, note=f"{'Removed/unbound' if confirm else 'Removal preview'}. Ignored files at risk:\n{ignored or '(none)'}. No branch deleted.")
-
-
-def manage(action, cwd, task=None, confirm=False, path=None, branch=None, base=None, integrated_into=None, role=None):
+def manage(action: str, cwd: str, confirm: bool = False, path: str | None = None, branch: str | None = None,
+           base: str | None = None, integrated_into: str | None = None, task: str | None = None,
+           slug: str | None = None, delete_branch: bool = False) -> dict:
     if action == "cleanup-legacy":
-        from .records import cleanup_legacy, source_for
         source, _ = source_for(cwd)
         return cleanup_legacy(Path(source["root"]), confirm)
-    source, local = source_for(cwd)
-    task_slug(task)
-    b = checked_binding(source, task)
-    if action == "status":
-        if not b:
-            return dict(note="No worktree binding for this task.")
-        problems = binding_problems(b, source)
-        status = git(b["worktreePath"], ["status", "--short"]) if not problems else None
-        executions = [r for _, r in list_executions(b)]
-        execution = max(executions, key=lambda r: r.get("createdAt", "")) if executions else None
-        running = running_executions(b)
-        materials = {}
-        if not problems:
-            for selected_role in ROLES:
-                try:
-                    materials[selected_role] = prepare(b, selected_role)
-                except (ValueError, OSError, UnicodeError) as error:
-                    materials[selected_role] = dict(state="invalid", role=selected_role, issues=issues_for(error))
-        summary = ", ".join(f"{r['role']} {r['state']}" for r in running) or "none"
-        return dict(binding=b, problems=problems, gitStatus=status, execution=execution, executions=executions, materials=materials, issues=[item for value in materials.values() for item in value.get("issues", [])], note=f"Preparation: {b['preparationState']}. Execution: {summary}.")
-    if action in ("prepare", "remove", "recover"):
-        if not b:
-            raise ValueError("Task has no worktree binding; create or adopt first")
-        if action == "remove":
-            if os.path.lexists(b["worktreePath"]):
-                require_identity(b, source)
-            if not confirm:
-                return remove(b, cwd, integrated_into, False)
-            with source_lock(source["root"]):
-                b = fresh_binding(source, task, b)
-                if os.path.lexists(b["worktreePath"]):
-                    require_identity(b, repository(source["root"]))
-                return remove(b, cwd, integrated_into, True)
-        if action == "recover":
-            # Recovery may repair a failed marker publication, but not changed Git identity.
-            target = repository(b["worktreePath"])
-            if target["root"] != b["worktreePath"] or target["commonDir"] != b["repositoryIdentity"] or not any(r["path"] == b["worktreePath"] and r["branch"] == b["branch"] for r in target["worktrees"]):
-                raise ValueError("Cannot recover a missing or changed worktree identity")
-            if active_execution(b):
-                raise ValueError("Execution owner process is still alive; stop through the provider instead of releasing its lease")
-            if not confirm:
-                return dict(binding=b, preview=True, note="Recovery resets preparation to unprepared and removes only dead-owner execution records; no files are overwritten.")
-            with source_lock(source["root"]):
-                b = fresh_binding(source, task, b)
-                if active_execution(b):
-                    raise ValueError("Execution owner is alive; cannot recover lease")
-                for file, _ in list_executions(b):
-                    file.unlink(missing_ok=True)
-                b["preparationState"] = "unprepared"
-                b.pop("lastError", None)
-                publish(b)
-                return dict(binding=b, note="Recovered to unprepared; run prepare before dispatch.")
-        require_identity(b, source)
-        if active_execution(b):
-            raise DiagnosticError("execution_active", "Task worktree has an active/unknown execution")
-        selected_role = role_name(role or "implement")
-        if b["preparationState"] == "ready":
-            materials = validate_ready(b, selected_role)
-            return dict(binding=b, reused=True, materials=materials, issues=[], note="Already prepared; current source role materials validated without synchronization or target lifecycle writes.")
-        if b["preparationState"] in ("error", "creating", "preparing"):
-            raise DiagnosticError("preparation_invalid", "Preparation state requires explicit recover first")
-        preview = prepare(b, selected_role)
-        if not confirm:
-            return dict(binding=b, preview=True, materials=preview, issues=[], note="Validate source-authoritative role materials and target execution configuration; writes ignored runtime records only. No task copies, target start/hooks or agents.")
-        with source_lock(source["root"]):
-            b = fresh_binding(source, task, b)
-            require_identity(b, repository(source["root"]))
-            if active_execution(b) or b["preparationState"] != "unprepared":
-                raise DiagnosticError("preparation_changed", "Execution/preparation state changed before preparation")
-            delivered = prepare(b, selected_role)
-            if delivered["sourceFingerprint"] != preview["sourceFingerprint"]:
-                raise DiagnosticError("material_changed", "Source role materials changed since preview; retry", role=selected_role)
-            b["preparationState"] = "preparing"
-            atomic_json(binding_file(source["root"], task), b)
-            try:
-                materials = prepare(b, selected_role)
-                if materials["sourceFingerprint"] != delivered["sourceFingerprint"]:
-                    raise DiagnosticError("material_changed", "Source materials changed during preparation", role=selected_role)
-                require_identity(b, repository(source["root"]))
-                b["preparationState"] = "ready"
-                b.pop("lastError", None)
-            except Exception as error:
-                b["preparationState"] = "error"
-                b["lastError"] = str(error)[:4096].replace("\0", "")
-                raise
-            finally:
-                publish(b)
-            return dict(binding=b, materials=materials, issues=[], note="Ready: source role materials and target execution configuration validated. No target task/start/hooks or agent dispatched.")
-    if action not in ("create", "adopt"):
-        raise ValueError("Unsupported worktree action")
-    if active_source_execution(source, task):
-        raise ValueError("Task has running/unknown source execution; stop and verify it before create/adopt")
-    if b:
-        require_identity(b, source)
-        if path is not None and str(canonical(Path(source["root"]) / path)) != b["worktreePath"]:
-            raise ValueError("Task already bound to a different path")
-        if branch is not None and branch != b["branch"]:
-            raise ValueError("Task already bound to a different branch")
-        if base is not None and resolve_base(source["root"], base) != b["baseCommit"]:
-            raise ValueError("Task already bound to a different base commit")
-        if b["preparationState"] in ("error", "creating", "preparing"):
-            raise ValueError("Binding requires explicit recover before reuse")
-        return dict(binding=b, reused=True, note=f"Existing worktree reused after identity validation; {b['preparationState']}.")
-    task_record(source["root"], task)
-    root = source["root"]
-    if action == "adopt":
-        if not path or not os.path.lexists(Path(root) / path):
-            raise ValueError("Worktree to adopt does not exist")
-        destination = canonical(Path(root) / path)
-    else:
-        directory = worktree_directory(root)
-        if contains(directory, root):
-            raise ValueError("Managed directory cannot equal or contain source root")
-        destination = canonical(directory / task_slug(task))
-    if contains(destination, root):
-        raise ValueError("Destination cannot equal the source or contain it")
-    if any(contains(directory, destination) for directory in (source["commonDir"], Path(root) / ".trellis", Path(root) / ".pi")):
-        raise ValueError("Worktree destination cannot be inside Git/Trellis/Pi metadata directories")
-    row = next((r for r in source["worktrees"] if r["path"] == str(destination)), None)
-    if action == "adopt":
-        target = repository(destination)
-        if not row or target["root"] != str(destination) or target["commonDir"] != source["commonDir"] or row["bare"] or not row["branch"]:
-            raise ValueError("Adopt requires a branch-backed registered Git worktree of this repository")
-        if read_marker(destination):
-            raise ValueError("Destination already contains a binding marker")
-        assert_destination(root, destination, [r for r in source["worktrees"] if r != row])
-    else:
-        assert_destination(root, destination, source["worktrees"])
-        if os.path.lexists(destination):
-            raise ValueError(f"Destination already exists: {destination}; nothing will be overwritten")
-    branch = branch if branch is not None else row["branch"] if action == "adopt" else "trellis/" + task_slug(task)
-    validate_branch(root, branch)
-    if action == "adopt" and branch != row["branch"]:
-        raise ValueError("Requested branch does not match existing worktree")
-    if action == "create" and f"refs/heads/{branch}" in git(root, ["for-each-ref", "--format=%(refname)", f"refs/heads/{branch}"]).splitlines():
-        raise ValueError(f"Branch already exists: {branch}; adopt its existing worktree explicitly")
-    base_commit = resolve_base(root, base if base is not None else row["head"] if action == "adopt" else "HEAD")
-    plan = dict(action=action, taskDir=task, sourceRoot=root, worktreePath=str(destination), branch=branch, baseCommit=base_commit, note="No staged, unstaged or untracked source changes are copied. Leaves unprepared; no task/agent is started.")
-    require_ignored(root, runtime(root))
-    if contains(root, destination):
-        require_ignored(root, destination)
-    if action == "adopt":
-        require_ignored(destination, runtime(destination))
-    if not confirm:
-        return dict(plan=plan, preview=True, note="Creation preview. Repeat with --confirm only after user authorization.")
-    with source_lock(root):
-        if active_source_execution(source, task):
-            raise ValueError("Task has running/unknown source execution; cannot create/adopt")
-        if read_binding(root, task):
-            raise ValueError("Task was bound by another operation; query status and retry")
-        task_record(root, task)
-        if canonical(destination) != destination:
-            raise ValueError("Destination parent changed through a symlink; inspect and retry")
-        require_ignored(root, runtime(root))
-        if contains(root, destination):
-            require_ignored(root, destination)
-        fresh = repository(root)
-        if action == "create":
-            assert_destination(root, destination, fresh["worktrees"])
-            if os.path.lexists(destination):
-                raise ValueError("Destination appeared before creation; refusing to overwrite")
-        elif not any(r["path"] == str(destination) and r["branch"] == branch for r in fresh["worktrees"]):
-            raise ValueError("Worktree changed before adoption")
-        id = str(uuid.uuid4())
-        b = dict(version=2, bindingId=id, taskDir=task, sourceRoot=root, worktreePath=str(destination), repositoryIdentity=source["commonDir"], branch=branch, baseCommit=base_commit, contextId="pi-wt-" + id, preparationState="creating", createdAt=now())
-        atomic_json(binding_file(root, task), b)
-        try:
-            if action == "create":
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                git(root, ["worktree", "add", "-b", branch, "--", str(destination), base_commit])
-            target = repository(destination)
-            actual = next((r for r in target["worktrees"] if r["path"] == str(destination)), None)
-            if target["root"] != str(destination) or target["commonDir"] != source["commonDir"] or not actual or actual["branch"] != branch:
-                raise ValueError("Created/adopted worktree identity does not match plan")
-            if action == "create" and actual["head"] != base_commit:
-                raise ValueError("Created worktree is not at the pinned base commit")
-            require_ignored(destination, runtime(destination))
-            if read_marker(destination):
-                raise ValueError("Target marker appeared during creation/adoption")
-            b["preparationState"] = "unprepared"
-            atomic_json(marker_file(destination), b)
-            atomic_json(binding_file(root, task), b)
-        except Exception as error:
-            b["preparationState"] = "error"
-            b["lastError"] = str(error)
-            atomic_json(binding_file(root, task), b)
-            raise ValueError(f"{error}. Directory/branch and error record were retained; no cleanup was attempted.") from error
-        return dict(plan=plan, binding=b, note="Directory created/adopted, not prepared. Use prepare, then trellis_dispatch.")
+    if action == "create":
+        return _create(cwd, branch, base, path, task, slug, confirm)
+    if action == "init":
+        return _init(cwd, path, confirm)
+    if action == "list":
+        return _list(cwd)
+    if action == "remove":
+        return _remove(cwd, path, branch, integrated_into, delete_branch, confirm)
+    raise ValueError(f"Unsupported worktree action: {action}")

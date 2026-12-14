@@ -29,6 +29,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { assembleDispatchPrompt, dispatchAuthority, stripDispatchClaims, isTrellisRole, parseDispatchFacts, readTaskRecord, resolveTaskPath, type DispatchFacts } from "./lib/task-context.ts";
 import { queryWorktree, requireMaterials, requireSourcePath, type MaterialRole, type SourceMaterials } from "./lib/worktree-query.ts";
 import { registerDispatchTool } from "./lib/subagent-rpc.ts";
+import { registerWorktreeEnterTool } from "./lib/worktree-enter.ts";
 import { canonicalPath, containsPath } from "./lib/config.ts";
 import { registerInitCommand } from "./lib/initialization/command.ts";
 import { runDiagnostics } from "./lib/initialization/diagnostic-runtime.ts";
@@ -959,6 +960,7 @@ export default function (pi: ExtensionAPI): void {
 			const current = session(ctx);
 			return current ? (await sessionTask(current))?.dir : undefined;
 		});
+		registerWorktreeEnterTool(guardedPi);
 	};
 
 	// ---- M1 / M4 / M2: session bootstrap -----------------------------------

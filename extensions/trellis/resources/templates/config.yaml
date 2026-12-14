@@ -9,6 +9,10 @@ session_auto_commit: false
 # session_auto_commit: true  # backward-compatible alias for archive_auto_commit
 # protect_default_branch: false  # true: no Trellis auto-commit on the local origin/HEAD branch
 # protected_branches: []       # extra branch names or fnmatch patterns, e.g. release/*
+# worktree:
+#   dir: .worktree              # relative to the main worktree root, or absolute
+#   post_create: []             # ordered shell commands after create/init
+#     - echo "$WORKTREE_PATH"   # WORKTREE_PATH, MAIN_WORKTREE_PATH, BRANCH, BASE_REF are set
 # hooks:                       # shell commands after task events; TASK_JSON_PATH is set
 #   after_create: []           # also after_start, after_deactivate, after_archive
 # packages:                    # monorepo packages; path defaults to the package name

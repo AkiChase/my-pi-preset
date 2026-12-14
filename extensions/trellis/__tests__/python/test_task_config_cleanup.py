@@ -92,7 +92,7 @@ session:
         getters = (
             config.get_session_auto_commit, config.get_protect_default_branch,
             config.get_protected_branches, config.get_default_package,
-            config.get_packages, config.get_spec_scope,
+            config.get_packages, config.get_spec_scope, config.get_worktree_config,
         )
         for text in (plain, plain + "\n" + block):
             snapshot = parse_simple_yaml(text)
@@ -107,6 +107,14 @@ session:
             [config.get_hooks(event, self.root, snapshot=parse_simple_yaml(plain + "\n" + block)) for event in
              ("after_create", "after_start", "after_deactivate", "after_archive")],
         )
+
+    def test_worktree_config_defaults_and_rejects_malformed_lifecycle_commands(self):
+        self.assertEqual(config.get_worktree_config(self.root, snapshot={}), {"dir": ".worktree", "post_create": []})
+        self.assertEqual(parse_simple_yaml("worktree:\n  post_create: []\n"), {"worktree": {"post_create": []}})
+        self.assertEqual(config.get_worktree_config(self.root, snapshot={"worktree": {"dir": "/tmp/trees", "post_create": ["echo ready"]}}), {"dir": "/tmp/trees", "post_create": ["echo ready"]})
+        for section in ("bad", {"dir": ""}, {"post_create": "echo bad"}, {"post_create": [""]}, {"post_create": ["echo bad\0"]}):
+            with self.subTest(section=section), self.assertRaises(ValueError):
+                config.get_worktree_config(self.root, snapshot={"worktree": section})
 
     def test_archive_auto_commit_precedes_legacy_alias(self):
         self.assertTrue(config.get_session_auto_commit(self.root, snapshot={}))

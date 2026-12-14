@@ -30,11 +30,13 @@ test('config template is exactly the package defaults with the comment-only effe
  assert.ok(configBlock.split('\n').every(line => line.startsWith('#')));
  assert.deepEqual([...configBlock.matchAll(/^# ([a-z_]+):/gm)].map(match => match[1]), [
   'archive_auto_commit', 'session_auto_commit', 'protect_default_branch',
-  'protected_branches', 'hooks', 'packages', 'default_package', 'session',
+  'protected_branches', 'worktree', 'hooks', 'packages', 'default_package', 'session',
  ]);
  for (const event of ['after_create', 'after_start', 'after_deactivate', 'after_archive']) assert.ok(configBlock.includes(event));
  assert.match(configBlock, /session_auto_commit: true/);
  assert.match(configBlock, /protect_default_branch: false/);
+ assert.match(configBlock, /dir: \.worktree/);
+ assert.match(configBlock, /post_create: \[\]/);
  assert.match(configBlock, /spec_scope:\s+# unset: scan all packages/);
  assert.doesNotMatch(configBlock, /context_injection|codex|prompt_injection|channel/);
 });
