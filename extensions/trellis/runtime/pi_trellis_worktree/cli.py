@@ -48,7 +48,7 @@ def parser():
     _common(create, confirm=True, machine=True)
     create.add_argument("--branch", required=True, type=value, action=Once)
     create.add_argument("--base", type=value, action=Once, help="Base ref (default refs/remotes/origin/HEAD resolved to origin/<branch>)")
-    create.add_argument("--path", type=value, action=Once, help="Target directory (default <worktree.dir>/<branch with / replaced by ->)")
+    create.add_argument("--path", type=value, action=Once, help="Target directory (default <worktree.dir>/<branch with '/' replaced by '-'>)")
     create.add_argument("--task", type=value, action=Once, help="Optional task title to create inside the new worktree")
     create.add_argument("--slug", type=value, action=Once, help="Optional task slug used with --task")
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 4,
-  "runtimeReleaseId": "pi-trellis-runtime-v1-32c7d02cd2e26cac5eedecbfce961c5fd13b60839c35fb5558131265c6c343a3",
+  "runtimeReleaseId": "pi-trellis-runtime-v1-f3612d11776f59c70e991d39cbf91e848cec858d6cabd71c8634022a9d1aac2c",
   "files": {
     ".trellis/scripts/common/__init__.py": {
       "sha256": "7df06b86243fcf36e1c564db3422442006254e28bdd757be0b2f77e729ea0fcc",
@@ -143,12 +143,12 @@
       "source": "runtime/pi_trellis_worktree/__init__.py"
     },
     ".trellis/scripts/pi_trellis_worktree/cli.py": {
-      "sha256": "a788c7f101c9ec7c5ca8d9c024318b8c7129b3660983200af8a935f6dcea3d83",
+      "sha256": "4e45a50053440495841414952572a66e3ad8ec5bfb9d5ad5ccceee576ef2cfff",
       "kind": "runtime",
       "source": "runtime/pi_trellis_worktree/cli.py"
     },
     ".trellis/scripts/pi_trellis_worktree/manager.py": {
-      "sha256": "3b158b610d96a6847ebb731a2ad06217887ff018835e4a6a049d28cc94ff779c",
+      "sha256": "169bc17e0809dd5170eedbfed0f551586590d291de3a1178972e43808c14acfc",
       "kind": "runtime",
       "source": "runtime/pi_trellis_worktree/manager.py"
     },

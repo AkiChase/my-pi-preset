@@ -138,7 +138,7 @@ export function registerWorktreeEnterTool(pi: ExtensionAPI): void {
       action: Type.String({ enum: ["create", "enter"], description: '"create" makes and enters a new worktree; "enter" resolves an existing worktree.' }),
       branch: Type.Optional(Type.String({ description: "Required for create: new branch name." })),
       base: Type.Optional(Type.String({ description: "Create only: base ref; defaults to origin/<default-branch>." })),
-      path: Type.Optional(Type.String({ description: "Create only: target directory; defaults to worktree.dir/<branch with / replaced by ->." })),
+      path: Type.Optional(Type.String({ description: "Create only: target directory; defaults to worktree.dir/<branch with '/' replaced by '-'>." })),
       task: Type.Optional(Type.String({ description: "Create only: optional task title to create inside the new worktree." })),
       slug: Type.Optional(Type.String({ description: "Create only: optional task slug used with task." })),
       target: Type.Optional(Type.String({ description: "Enter only: registered worktree path or branch, including the main worktree." })),

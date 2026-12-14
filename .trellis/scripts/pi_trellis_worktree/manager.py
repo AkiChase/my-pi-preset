@@ -159,7 +159,7 @@ def _create_plan(cwd: str, branch: str, base: str | None, path: str | None, task
     base_commit = resolve_base(root, base_ref)
     config = _worktree_config(main)
     directory = str(config["dir"])
-    raw_path = path if path is not None else str(Path(directory) / branch.replace("/", "->"))
+    raw_path = path if path is not None else str(Path(directory) / branch.replace("/", "-"))
     destination = _path_from(root, raw_path)
     _assert_destination(root, destination, source["worktrees"])
     if os.path.lexists(destination):

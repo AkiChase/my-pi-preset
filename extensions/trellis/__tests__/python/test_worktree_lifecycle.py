@@ -96,7 +96,7 @@ class WorktreeLifecycleTests(unittest.TestCase):
         self.git(self.root, "push", "-q", "origin", "main")
 
     def create_manual(self, branch, path=None, track=False):
-        target = Path(path or (self.root / ".worktree" / branch.replace("/", "->")))
+        target = Path(path or (self.root / ".worktree" / branch.replace("/", "-")))
         args = ["worktree", "add"]
         if track:
             args.append("--track")
@@ -116,8 +116,8 @@ class WorktreeLifecycleTests(unittest.TestCase):
         self.assertTrue(plan["preview"])
         self.assertEqual(plan["baseRef"], "origin/main")
         self.assertEqual(plan["baseCommit"], self.git(self.root, "rev-parse", "origin/main").stdout.strip())
-        self.assertEqual(plan["worktreePath"], str(self.root / ".worktree/feat->login"))
-        self.assertFalse((self.root / ".worktree/feat->login").exists())
+        self.assertEqual(plan["worktreePath"], str(self.root / ".worktree/feat-login"))
+        self.assertFalse((self.root / ".worktree/feat-login").exists())
         self.assertEqual(self.git(self.root, "show-ref", "--verify", "--quiet", "refs/heads/feat/login", check=False).returncode, 1)
 
         created = self.run_cli("create", "--branch", "feat/login", "--confirm", "--json")
@@ -159,7 +159,7 @@ class WorktreeLifecycleTests(unittest.TestCase):
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("exit code 7", failed.stderr + failed.stdout)
         self.assertIn("worktree.py init", failed.stderr + failed.stdout)
-        self.assertTrue((self.root / ".worktree/feat->failed").is_dir())
+        self.assertTrue((self.root / ".worktree/feat-failed").is_dir())
         self.assertEqual(self.git(self.root, "show-ref", "--verify", "--quiet", "refs/heads/feat/failed", check=False).returncode, 0)
 
     def test_init_unsets_default_upstream_and_runs_commands_for_manual_worktree(self):
