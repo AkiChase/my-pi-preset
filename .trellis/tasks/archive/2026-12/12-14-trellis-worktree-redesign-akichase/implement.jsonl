@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/development/index.md", "reason": "Project development guidelines, extension lifecycle/state ownership, startup/prefix and tool guidance contracts"}
+{"file": ".trellis/spec/development/sdk-compatibility.md", "reason": "SDK public import boundaries and host compatibility constraints for session switching and extensions"}
+{"file": ".trellis/spec/testing/index.md", "reason": "Testing commands, isolation rules, Trellis fake-pi/Python testing conventions, and onPayload prefix verification"}
+{"file": ".trellis/spec/testing/tmux.md", "reason": "Authorized isolated CLI/TUI verification procedures for interactive cd testing"}
