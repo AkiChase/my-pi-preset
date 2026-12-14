@@ -7,7 +7,6 @@ This project is managed by Pi Trellis. The working knowledge you need lives unde
 
 - `.trellis/workflow.md` — development phases, request triage, when to create tasks, skill routing
 - `.trellis/spec/` — coding guidelines (read the relevant index before writing code)
-- `.trellis/workspace/` — per-developer journals
 - `.trellis/tasks/` — active and archived tasks (PRDs, design, implementation records, context manifests)
 
 Trellis skills live in `.pi/skills/`; Trellis roles live in `.pi/agents/`.

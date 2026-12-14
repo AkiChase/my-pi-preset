@@ -18,7 +18,7 @@ import diagnostics
 
 class DiagnosticsTests(unittest.TestCase):
     def test_snapshot_getters_match_actual_default_getters_without_reopen(self):
-        text = '''max_journal_lines: -9
+        text = '''archive_auto_commit: false
 packages:
   good:
     path: src
@@ -36,7 +36,7 @@ session:
             (root / '.trellis').mkdir()
             (root / '.trellis/config.yaml').write_text(text)
             snapshot = parse_simple_yaml(text)
-            for getter in (config.get_max_journal_lines, config.get_session_auto_commit,
+            for getter in (config.get_session_auto_commit,
                            config.get_packages, config.get_default_package, config.get_spec_scope):
                 with contextlib.redirect_stderr(io.StringIO()):
                     ordinary = getter(root)
@@ -61,7 +61,7 @@ session:
     def test_consumer_runs_no_disk_subprocess_hook_history_or_material_read(self):
         row = lambda value: {'text': value, 'error': None}
         snapshots = {'config': row('hooks:\n  after_start:\n    - SECRET\nunknown: harmless\n'), 'identity': row('name=Fixture\n'),
-                     'workflow': row('## Phase Index\nPlan\n## Phase 1: Plan\n'), 'workspace': row('index')}
+                     'workflow': row('## Phase Index\nPlan\n## Phase 1: Plan\n')}
         with patch.object(Path, 'open', side_effect=AssertionError('no file opens')), patch.object(Path, 'read_text', side_effect=AssertionError('no reopen')), patch('subprocess.run', side_effect=AssertionError('no subprocess')), patch('tempfile.TemporaryFile', side_effect=AssertionError('no tempfile')):
             value = diagnostics.collect(snapshots, None)
         self.assertNotIn('current', value)

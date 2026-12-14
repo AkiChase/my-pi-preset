@@ -38,17 +38,9 @@ try {
 		if (!source || source.sha256 !== expected.sha256) throw Error(`Captured deployment source changed: ${path}`);
 		captured[name] = { data: source.data.toString("base64"), sha256: source.sha256, origin: join(root, deployed), package: path.endsWith("/__init__.py") };
 	}
-	let workspace = text(root, `.trellis/workspace/${result.facts.developer}/index.md`, currentError("workspace"));
-	if (workerData.developer) {
-		try {
-			const name = validateUsername(workerData.developer.trim());
-			const file = reader.file(root, `.trellis/workspace/${name}/index.md`);
-			workspace = { text: file?.text ?? null, error: file?.bytes ? null : "Effective developer workspace index is missing" };
-		} catch { workspace = { text: null, error: "Effective developer workspace cannot be safely read" }; }
-	}
 	const consumerSnapshots = {
 		config: text(root, ".trellis/config.yaml", currentError(`config:${root}:.trellis/config.yaml`)),
-		identity: text(root, ".trellis/.developer", currentError("developer")), workflow: text(root, ".trellis/workflow.md", currentError("documents")), workspace,
+		identity: text(root, ".trellis/.developer", currentError("developer")), workflow: text(root, ".trellis/workflow.md", currentError("documents")),
 	};
 	parentPort!.postMessage({ type: "capture", root, sources: captured, snapshots: consumerSnapshots, usage: { text: reader.textBytes, inventory: reader.inventoryBytes } });
 	parentPort!.on("message", message => {

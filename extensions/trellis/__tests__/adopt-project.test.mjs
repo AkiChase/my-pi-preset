@@ -69,7 +69,7 @@ test('an existing root file without a managed block is appended, not replaced',t
  assert.equal(applyAdoptPlan(p).state,'ready');
  const ignore=readFileSync(join(f.root,'.gitignore'),'utf8'),attributes=readFileSync(join(f.root,'.gitattributes'),'utf8');
  assert.ok(ignore.startsWith('node_modules\n'));assert.match(ignore,/# pi-trellis:ignore:start[\s\S]*# pi-trellis:ignore:end/);
- assert.ok(attributes.startsWith('*.png binary\n'));assert.match(attributes,/journal-\*\.md merge=union/);
+ assert.equal(attributes,'*.png binary\n');
 });
 test('forged/stale plans and symlink targets reject without modifying legacy runtime',t=>{
  const f=fixture(t),p=adoptPlan(f.root);p.changes[0].data=Buffer.from('arbitrary');assert.throws(()=>applyAdoptPlan(p),/changed since/);const q=adoptPlan(f.root);f.put('.trellis/workflow.md','new edits');assert.throws(()=>applyAdoptPlan(q),/changed since/);assert.equal(readFileSync(join(f.root,'.trellis/scripts/task.py'),'utf8'),'legacy runtime');
@@ -91,7 +91,7 @@ test('unmanaged bytes appearing in a planned skill folder after the preview bloc
 test('counted adoption confirmation retains scope/preservation/destructive warnings without a full-list Check promise',t=>{
  const f=fixture(t),value=adoptPlan(f.root),dialog=adoptionDialog(value);
  assert.match(dialog,/^Confirm · Adopt project\nProject:/);assert.match(dialog,/Replace \d+/);assert.match(dialog,/Preserve \d+/);
- assert.match(dialog,/Backup: +none — runtime scripts, roles and managed root blocks are replaced; nothing is deleted/);assert.match(dialog,/Keeps: +workflow, config, spec, tasks, journals and identity/);
+ assert.match(dialog,/Backup: +none — runtime scripts, roles and managed root blocks are replaced; nothing is deleted/);assert.match(dialog,/Keeps: +workflow, config, spec, tasks and identity/);
  assert.doesNotMatch(dialog,/--check|Full per-path list/);assert.ok(dialog.split('\n').length<=14);
  const large=adoptionDialog({...value,rows:Array.from({length:1000},(_,i)=>({state:i%2?'Replace':'Install',path:`path-${i}`})),legacy:Array.from({length:300},(_,i)=>`legacy-${i}`)});
  assert.match(large,/Install 500 · Replace 500/);assert.match(large,/Legacy: +300 paths left in place/);assert.match(large,/Backup: +none/);assert.ok(large.split('\n').length<=14);
@@ -99,5 +99,5 @@ test('counted adoption confirmation retains scope/preservation/destructive warni
 
 test('adoption dialog renders multiline/control roots on one line without hiding no-backup warning',t=>{
  const f=fixture(t),value=adoptPlan(f.root);value.root+="\n".repeat(40)+'\x1b[31m';const dialog=adoptionDialog(value);
- assert.ok(dialog.split('\n').length<=14);assert.match(dialog,/Backup: +none/);assert.match(dialog,/Keeps: +workflow, config, spec, tasks, journals and identity/);assert.doesNotMatch(dialog,/\x1b/);
+ assert.ok(dialog.split('\n').length<=14);assert.match(dialog,/Backup: +none/);assert.match(dialog,/Keeps: +workflow, config, spec, tasks and identity/);assert.doesNotMatch(dialog,/\x1b/);
 });

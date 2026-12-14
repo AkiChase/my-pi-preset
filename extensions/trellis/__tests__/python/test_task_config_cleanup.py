@@ -70,8 +70,7 @@ class RemovedConfigCleanupTests(unittest.TestCase):
 
     def test_config_reference_block_is_parse_and_getter_neutral(self):
         block = (Path(__file__).resolve().parents[2] / "resources/templates/config-reference-block.yaml").read_text()
-        plain = '''session_commit_message: "custom journal"
-max_journal_lines: 42
+        plain = '''archive_auto_commit: false
 session_auto_commit: false
 protect_default_branch: true
 protected_branches:
@@ -91,7 +90,6 @@ session:
 '''
         self.assertEqual(parse_simple_yaml(plain + "\n" + block), parse_simple_yaml(plain))
         getters = (
-            config.get_session_commit_message, config.get_max_journal_lines,
             config.get_session_auto_commit, config.get_protect_default_branch,
             config.get_protected_branches, config.get_default_package,
             config.get_packages, config.get_spec_scope,
@@ -109,6 +107,13 @@ session:
             [config.get_hooks(event, self.root, snapshot=parse_simple_yaml(plain + "\n" + block)) for event in
              ("after_create", "after_start", "after_deactivate", "after_archive")],
         )
+
+    def test_archive_auto_commit_precedes_legacy_alias(self):
+        self.assertTrue(config.get_session_auto_commit(self.root, snapshot={}))
+        self.assertFalse(config.get_session_auto_commit(self.root, snapshot={"session_auto_commit": "false"}))
+        self.assertTrue(config.get_session_auto_commit(self.root, snapshot={"session_auto_commit": False, "archive_auto_commit": True}))
+        self.assertFalse(hasattr(config, "get_max_journal_lines"))
+        self.assertFalse(hasattr(config, "get_session_commit_message"))
 
     def test_codex_platform_label_never_reads_config(self):
         class UnreadableConfig(dict):

@@ -6,7 +6,7 @@
     "license": "AGPL-3.0-only",
     "repository": "https://github.com/mindfold-ai/Trellis",
     "revision": null,
-    "evidence": "All 28 project Python sources byte-match installed 0.6.16 npm templates; no verified git revision asserted.",
+    "evidence": "All 27 project Python sources byte-match installed 0.6.16 npm templates; no verified git revision asserted.",
     "sourceHashes": {
       "task.py": "b415e0a2dbc9e8cba1ada0c7997999aaaaea0eec96d3419db640830e88e84cfe",
       "get_developer.py": "84c27076323c3e0f2c9c8ed16e8aa865e225d902a187c37e20ee1a46e7142d8f",
@@ -41,27 +41,18 @@
   "entrypoints": [
     "task.py",
     "get_context.py",
-    "add_session.py",
     "init_developer.py",
     "get_developer.py",
     "worktree.py"
   ],
   "pythonMinimum": "3.10",
   "files": {
-    "add_session.py": {
-      "origin": "trellis-0.6.16",
-      "sourcePath": "dist/templates/trellis/scripts/add_session.py",
-      "sourceSha256": "f61a452ec5f7eece8d7e0f0dd56ce5851166cbc83ca4822e30acbb36eeb5896f",
-      "license": "AGPL-3.0-only",
-      "sha256": "4f5c78d334084f3f5fd331c2f28a8359037ace4a94562c32f19dfd8033f5be3e",
-      "modified": true
-    },
     "common/__init__.py": {
       "origin": "trellis-0.6.16",
       "sourcePath": "dist/templates/trellis/scripts/common/__init__.py",
       "sourceSha256": "f258cd873681dc5a4d71db0dd71d10fd78656de55bec96418d6702503c16e87d",
       "license": "AGPL-3.0-only",
-      "sha256": "9f5fa711f818cbbfa9bf4c2419b28f64d44a8a6937a88f856afe04dcb870b6e4",
+      "sha256": "7df06b86243fcf36e1c564db3422442006254e28bdd757be0b2f77e729ea0fcc",
       "modified": true
     },
     "common/active_task.py": {
@@ -77,7 +68,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/config.py",
       "sourceSha256": "9a042d6f0e25a33a567510760e87c1e389af14a41faf1daeb1190a00f3df7f5e",
       "license": "AGPL-3.0-only",
-      "sha256": "060c484f9f486bfa0e1d82b39a070f5a0f59c6a3129b46ee12fe698a40245475",
+      "sha256": "8929e2868bc1f3a7ff08c85c973f775c8363fb7132aaf4051a2c95f5f6d6d9ca",
       "modified": true
     },
     "common/developer.py": {
@@ -85,7 +76,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/developer.py",
       "sourceSha256": "a0f61bb58063e2f4cb357bcb2c22fd5a6f1241286398beaa7130b2a8994a4afa",
       "license": "AGPL-3.0-only",
-      "sha256": "1f0b22891166da83b1e213dcc1ce91d51182b7d475751bf91bc4d487c30fc836",
+      "sha256": "5a3fbbe2933c3bf4a3e0538085fc65f589aac066ec76d27af0e428f1002944da",
       "modified": true
     },
     "common/git.py": {
@@ -109,7 +100,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/io.py",
       "sourceSha256": "5dd8b9e297125ff58543a9bd4790c03ae1aca1d37b9e2ca60c4ffb47601c1cbb",
       "license": "AGPL-3.0-only",
-      "sha256": "02cb0e5cd00711b9c66484bbde30cda11abe034fa7415140cd5c3006b481dde0",
+      "sha256": "872d1696b5e41461b6e94aadefe4a6e5adde1f8d52212df5ad5bcf664e3d94e5",
       "modified": true
     },
     "common/log.py": {
@@ -133,7 +124,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/paths.py",
       "sourceSha256": "d8586d4d3f9bb2dd46b7f11b0f038b5340d283f41b6fa2c76bb8235c13bbb0b7",
       "license": "AGPL-3.0-only",
-      "sha256": "618b89cdc0a73811a453681c998195ef5dc20aa5345b10f913c81e70643814cc",
+      "sha256": "91ba57915f95f4d1927c79be2109270dfd6e10984c5e65b1c403b9fd0a75d43c",
       "modified": true
     },
     "common/safe_commit.py": {
@@ -141,7 +132,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/safe_commit.py",
       "sourceSha256": "262ad740552279fe6ec6a2a9865b2965ce2448577cf973a4d702dfe2f5f91f04",
       "license": "AGPL-3.0-only",
-      "sha256": "117627f50d2abaa2f011a0724e78ca7b90abd4847c036d695cc56ed28f284dfd",
+      "sha256": "8547c22e98689581a40ee5fd45cfd7015984a9228bc8de0990f90442628a48e3",
       "modified": true
     },
     "common/session_context.py": {
@@ -149,7 +140,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/session_context.py",
       "sourceSha256": "3379ef1766e4e5ca77cbb7c040dbba3883fcca2548580299e3b38dbf22f4f7d5",
       "license": "AGPL-3.0-only",
-      "sha256": "1095bbd8e3e9fce6e8eca56e50ecd24e511282d26ec696ff305d3d82f29ba752",
+      "sha256": "3b8f268e58297fe60cf6bb5658e58600ed11c431c8655bdf0e247b8e62882e19",
       "modified": true
     },
     "common/task_context.py": {
@@ -165,7 +156,7 @@
       "sourcePath": "dist/templates/trellis/scripts/common/task_store.py",
       "sourceSha256": "5712b0405e1fd0c2b7be5e5fbd420fa6eec2c49c8e4cf2b8fc69b7d2e4aeb016",
       "license": "AGPL-3.0-only",
-      "sha256": "017f4a569d4d390e92a6a04d58c6fadeb1dcf213fb924f9d83071e90930a808c",
+      "sha256": "b0518f6bbcb84c03eca4b31c99cfd9ca7f4ec24126a08ec6c5d91f39fc514771",
       "modified": true
     },
     "common/task_utils.py": {
@@ -229,7 +220,7 @@
       "sourcePath": "dist/templates/trellis/scripts/init_developer.py",
       "sourceSha256": "f9e6c0d882406e81c8cd6b1c5abb204b0befc0069ff89cf650cd536a80f8c60e",
       "license": "AGPL-3.0-only",
-      "sha256": "3e044c5788dbb583c86c0963847d756b8a66483d1440aee17473fd1577dee6ad",
+      "sha256": "cfcca98283b84179ff136b10ab9b27b9e2f1b85d9736fbebee6acecc8d0622f0",
       "modified": true
     },
     "task.py": {
@@ -237,7 +228,7 @@
       "sourcePath": "dist/templates/trellis/scripts/task.py",
       "sourceSha256": "b415e0a2dbc9e8cba1ada0c7997999aaaaea0eec96d3419db640830e88e84cfe",
       "license": "AGPL-3.0-only",
-      "sha256": "9246113afa939caa2a58efd6c5439ee20989f0822351bcdac8711cb4b13dd336",
+      "sha256": "80af20c1c8c0c7b61a1568021feb7a1fbdc99200e31b1d939f945a23b56b50c2",
       "modified": true
     },
     "query-worktree.py": {
@@ -317,17 +308,17 @@
       "sourceSha256": null,
       "license": "MIT",
       "sha256": "64ccac1d23a324fb61c49add575c29648700460144e52dc4f018d84fb9d7d42e",
-      "modified": false
+      "modified": true
     },
     "diagnostics.py": {
       "origin": "pi-trellis-trellis-adaptation",
       "sourcePath": null,
       "sourceSha256": null,
       "license": "AGPL-3.0-only",
-      "sha256": "49e57b2ba3c43650e769e9134023793fabe46a20ee4a28fbc667dd0390a1aba1",
+      "sha256": "072ac3439a582f1d1d1882195bdbcf0c0a5c80be0806883fb8ee3495be04f00a",
       "modified": true
     }
   },
-  "releaseId": "pi-trellis-runtime-v1-e427dacba1e4bff111e061b86e57544b30aaa49726d237c79332bb8f2d337ae5",
+  "releaseId": "pi-trellis-runtime-v1-449d378daa2388a86b633d1b0bb430c19c0fe960aa76fe96aa3cc68a26434d83",
   "projectSourceRevision": "9af75d2f52f78ee932bb31563cc29fe7ce5a9b73"
 }

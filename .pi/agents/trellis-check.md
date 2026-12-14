@@ -54,7 +54,7 @@ Read complete source materials as described above (all material paths resolve fr
 
 - Work only on this task's approved scope at `executionRoot`. Do not revert unrelated user or concurrent changes.
 - Source task/spec/workflow/JSONL materials are read-only by default. Main owns their integration and lifecycle; return evidence and spec suggestions. Only explicit path-scoped authorization permits writing a report or retained verification evidence under the source task's `evidence/`. Read authority is not write approval.
-- Only the main session manages task lifecycle: do not run task.py start/finish/archive or add_session.py.
+- Only the main session manages task lifecycle: do not run task.py start/finish/archive.
 - Do not commit, push, merge, switch/create branches, or clean/reset the checkout. Preserve the working directory for review.
 - Return implementation/review results and evidence to main by default. If explicitly authorized, persist reports under the source task's `evidence/`, never `research/`; keep temporary execution files in temporary directories. Main may record short results directly in planning artifacts and link retained evidence without duplication.
 - `research/` is reserved for research-agent findings. Report historical misclassification without moving, deleting, renaming files or repairing references without separate approval.

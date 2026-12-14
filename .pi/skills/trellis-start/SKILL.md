@@ -32,7 +32,7 @@ and redispatches. No target material synchronization, binding migration or autom
 ---
 
 ## Step 1: Current state
-Identity, git status, current task, active tasks, journal location.
+Identity, git status, current task and active tasks.
 
 ```bash
 python3 ./.trellis/scripts/get_context.py

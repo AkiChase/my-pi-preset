@@ -10,7 +10,7 @@
       "adapted": true
     },
     "trellis-start/SKILL.md": {
-      "sha256": "0d9941d0a8d472139be55fcd0461a340c3b9ef1042768f1251a7c11220a3274a",
+      "sha256": "182a4ad833e7b06e47376bdc5ef02d8553516215bd5cb6237721c1a9c1ea66df",
       "sourcePath": ".agents/skills/trellis-start/SKILL.md",
       "sourceSha256": "79a5ba7a2aff3c72e06d7f4cd6942dc4f4f4092dd40f9c8e94f1838024a81e4d",
       "license": "AGPL-3.0-only",
@@ -31,7 +31,7 @@
       "adapted": true
     },
     "trellis-finish-work/SKILL.md": {
-      "sha256": "5443ed42ecd5a259db7d50be7e22586b57af629661d831ea98bc0cd8934c5126",
+      "sha256": "269ce2e08e3f600d88392f796447b417acac330d8692c6a3ad82482ad17c6ce7",
       "sourcePath": ".agents/skills/trellis-finish-work/SKILL.md",
       "sourceSha256": "161060fbcd44f787440d3a5c297a9f5223ea7774bb3021a50e376875a9ac5b2d",
       "license": "AGPL-3.0-only",
@@ -157,7 +157,7 @@
       "adapted": true
     },
     "trellis-meta/references/platform-files/hooks-and-settings.md": {
-      "sha256": "dcba25a93ba1cf90da2c3c6a4d8ea68c29dcda1a469e374f3ec7cd9ba97694e0",
+      "sha256": "ea77f14bbdbf7953512a25d087f740029c1016c24ce54f6b9ae2b8535ae02937",
       "sourcePath": ".agents/skills/trellis-meta/references/platform-files/hooks-and-settings.md",
       "sourceSha256": "91e9855e418673bcd7770411e24e28390738b123532eef000beba0a29cf154e1",
       "license": "AGPL-3.0-only",
@@ -199,7 +199,7 @@
       "adapted": true
     },
     "trellis-meta/references/local-architecture/workspace-memory.md": {
-      "sha256": "da2eca5ab0914ef15f03f40234731b2eff6bd27d3ba927c1dda12a78bf290791",
+      "sha256": "7ccad88c6602140a0d9e584adef060c850a4ddbb8ac0783ab04e9c05df6120a6",
       "sourcePath": ".agents/skills/trellis-meta/references/local-architecture/workspace-memory.md",
       "sourceSha256": "e6427b46aba744563c2444b30df4043cd856561b7709ec2dece26095416421fd",
       "license": "AGPL-3.0-only",
@@ -213,7 +213,7 @@
       "adapted": true
     },
     "trellis-meta/references/local-architecture/task-system.md": {
-      "sha256": "39c4b2515f8e906d3c263797ba457f3de883d3dafe80c8a3c2fd03121657fed1",
+      "sha256": "c6121f103b6daf6c49662750ffd8b97bb13bb685a7c532536f63736e1e235479",
       "sourcePath": ".agents/skills/trellis-meta/references/local-architecture/task-system.md",
       "sourceSha256": "b154568e74f1c738a51633df9f2503f416b3afa5f309325224422162e0b707e4",
       "license": "AGPL-3.0-only",

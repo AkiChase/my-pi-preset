@@ -23,7 +23,7 @@ export const INIT_HELP = [
 		[INITIALIZE, "New directory: install runtime, roles, skills, templates, developer identity and onboarding task."],
 		[ADOPT, "Existing .trellis without manifest: take over runtime and roles, add missing skills; your documents and skill folders are kept."],
 		[RESUME, "Continue an interrupted initialization."],
-		[IDENTITY, "Fresh clone: create developer identity and workspace."],
+		[IDENTITY, "Fresh clone: create developer identity."],
 		[UPDATE, "Refresh unmodified managed files and skills, restore missing ones; modified files are never overwritten."],
 		[TEMPLATE, "Replace Workflow/Spec documents with package defaults; backups are kept."],
 		[CHECK, "Read-only diagnosis of this project's Trellis deployment; never writes."],
@@ -84,9 +84,9 @@ export function planSummary(value: InitPlan): string {
 	const action = value.operation === "initialize" ? INITIALIZE : IDENTITY;
 	return confirmation(action, [
 		["Project", dialogPath(value.root)],
-		["Developer", `${value.user} (workspace ${value.workspaceReused ? "reused" : "created"})`],
+		["Developer", `${value.user} (identity only)`],
 		["Changes", counts(value.actions.map(a => ({ state: a.original ? "Update block" : "Create" })))],
-		["Keeps", value.operation === "initialize" ? "existing files, tasks and journals" : "runtime, config, spec, workflow, tasks and journals"],
+		["Keeps", value.operation === "initialize" ? "existing files and tasks" : "runtime, config, spec, workflow and tasks"],
 		["Backup", "none (no automatic rollback)"],
 	], value.actions.map(a => `${a.original ? "Update block" : "Create"}: ${dialogPath(a.path)}`));
 }
@@ -135,7 +135,7 @@ function menuSnapshot(cwd: string): MenuSnapshot {
 			const names = identity.toString("utf8").split(/\r?\n/).filter(line => line.startsWith("name="));
 			if (names.length !== 1) throw new Error("Developer identity (.trellis/.developer) is malformed");
 			state.developer = validateUsername(names[0].slice(5));
-			checkedPath(root, `.trellis/workspace/${state.developer}`);
+			checkedPath(root, ".trellis/workspace");
 		}
 		if (!runtimeError) {
 			state.state = state.developer ? "ready" : "supported";
@@ -171,7 +171,7 @@ export function checkProject(cwd: string, scope: Omit<DiagnosticScope, "cwd"> = 
 }
 
 async function chooseUsername(action: string, state: Inspection, ctx: ExtensionCommandContext): Promise<string | undefined> {
-	const candidates = new Map(state.workspaces.map(name => [`${name} — Existing workspace`, name]));
+	const candidates = new Map(state.workspaces.map(name => [`${name} — Existing identity`, name]));
 	if (state.gitSuggestion) candidates.set(`${state.gitSuggestion} — Suggested from Git`, state.gitSuggestion);
 	const custom = "Enter a different username";
 	const choice = await ctx.ui.select(`${action} · Choose developer`, [...candidates.keys(), custom, CANCEL]);
@@ -191,7 +191,7 @@ async function applyTemplates(ctx: ExtensionCommandContext, root: string, notify
 	const value = templatePlan(root, scopes[choice]);
 	const dialog = confirmation(TEMPLATE, [
 		["Project", dialogPath(root)], ["Scope", choice], ["Changes", counts(value.rows)],
-		["Keeps", "other project files, identity, tasks and journals"],
+		["Keeps", "other project files, identity and tasks"],
 		["Backup", ".trellis/.runtime/template-backups/ (replaced files only)"],
 	], value.rows.map(row => `${row.state}: ${dialogPath(row.path)}`));
 	if (!await confirm(ctx, TEMPLATE, dialog)) return false;
@@ -253,14 +253,14 @@ export function registerInitCommand(pi: ExtensionAPI, refresh: (ctx: ExtensionCo
 				if (choice === UPDATE) {
 					const update = resourcePlan(state.root, "update");
 					if (update.report.conflicts.length) throw new Error(`Modified or unmanaged files are preserved: ${update.report.conflicts.join(", ")}`);
-					if (update.unchanged) { notify(result(UPDATE, "Up to date", [["Changed", "0 files"]])); return; }
+					if (update.unchanged) { const legacy = state.diagnostics.find(d => d.includes("Session journals have been removed")); notify(result(UPDATE, legacy ? "Up to date (notice)" : "Up to date", [["Changed", "0 files"], ...(legacy ? [["Notice", legacy] as [string, string]] : [])])); return; }
 					const added = new Set(update.report.rows.filter(row => row.state === "New — will install").map(row => row.path));
 					const label = (change: (typeof update.changes)[number]) => change.backup ? "Update block" : change.before ? "Update" : added.has(change.path) ? "Install" : "Restore";
 					const backups = update.changes.some(c => c.backup);
 					const dialog = confirmation(UPDATE, [
 						["Project", dialogPath(state.root)],
 						["Changes", counts(update.changes.map(c => ({ state: label(c) })))],
-						["Keeps", "identity, tasks, journals, modified documents and content outside Trellis blocks"],
+						["Keeps", "identity, tasks, modified documents and content outside Trellis blocks"],
 						["Backup", backups ? ".trellis/.runtime/resource-backups/ (files with Trellis blocks only)" : "none (no automatic rollback)"],
 					], update.changes.map(c => `${label(c)}: ${dialogPath(c.path)}`));
 					if (!await confirm(ctx, UPDATE, dialog)) return;

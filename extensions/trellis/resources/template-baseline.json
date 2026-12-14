@@ -2,17 +2,12 @@
   "schemaVersion": 1,
   "files": {
     "agents-block.md": {
-      "sha256": "8197f245798f20bab59646b0aef55b94ff10607d6cb03b8932bbe2a72bc561c9",
+      "sha256": "48962f1c68385e860298b89d00a05dc633943d324dbf61c455f374841a10380b",
       "license": "AGPL-3.0-only",
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     },
     "config.yaml": {
-      "sha256": "7003b454ddd67324472f393f0cce72acf54f122c48ac203e8095d47eecd496bb",
-      "license": "AGPL-3.0-only",
-      "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
-    },
-    "journal.gitattributes": {
-      "sha256": "fbf06fcfa02307006a6676e2279507adba5a24a3606eee74be5343df49446d1d",
+      "sha256": "f04dba7ba1983d920aca894d96befdd4b933359b68d727afa17481ff043f503c",
       "license": "AGPL-3.0-only",
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     },
@@ -57,17 +52,12 @@
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     },
     "workflow.md": {
-      "sha256": "69c829d707e44feffe9f8df0c8d53b4cc6e3219b777b29932419cceed91cc476",
-      "license": "AGPL-3.0-only",
-      "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
-    },
-    "workspace-index.md": {
-      "sha256": "00b569c959ab54052d931b9a56c6573f6b57b7be4af0b07907902f8665ba2771",
+      "sha256": "62c5468c1fb569c8b7d35dbd12735b91bac1920c0bf5734e58c6c0bd6256a617",
       "license": "AGPL-3.0-only",
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     },
     "config-reference-block.yaml": {
-      "sha256": "6af10fbb309461b3942107ff0e41a4527044fb45e3ab619d228eb643ad456f03",
+      "sha256": "d259d209b27ebdd539b864b1edd93ad456565dbdc6a9f8dbd315f61c682e8a14",
       "license": "AGPL-3.0-only",
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     }

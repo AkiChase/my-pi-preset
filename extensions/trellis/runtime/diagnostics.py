@@ -17,7 +17,7 @@ class _DiscardWarnings:
 
 def collect(snapshots: dict, env_developer: str | None) -> dict:
     """Safely captured text is passed to the actual production leaf consumers."""
-    if set(snapshots) != {'config', 'identity', 'workflow', 'workspace'}:
+    if set(snapshots) != {'config', 'identity', 'workflow'}:
         raise ValueError('Invalid consumer snapshot schema')
     def text(name):
         row = snapshots[name]
@@ -31,13 +31,12 @@ def collect(snapshots: dict, env_developer: str | None) -> dict:
     cfg_text, cfg_error = text('config')
     parser_issues = []
     # Existing parser/getters warn with raw values. Diagnostics retains only shape/line metadata,
-    # never stderr text, hook bodies, journal messages or arbitrary config values.
+    # never stderr text, hook bodies or arbitrary config values.
     with contextlib.redirect_stderr(_DiscardWarnings()):
         try:
             cfg = parse_simple_yaml(cfg_text or '', issues=parser_issues)
         except Exception:
             cfg, cfg_error = {}, 'YAML subset parse failed; defaults used'
-        journal = consumer.get_max_journal_lines(snapshot=cfg)
         auto_commit = consumer.get_session_auto_commit(snapshot=cfg)
         packages = consumer.get_packages(snapshot=cfg)
         default_package = consumer.get_default_package(snapshot=cfg)
@@ -66,12 +65,11 @@ def collect(snapshots: dict, env_developer: str | None) -> dict:
         except ValueError: identity_error = 'Invalid developer identity'
     workflow_text, workflow_error = text('workflow')
     phase = filter_platform(phase_index_from_text(workflow_text or ''), 'pi')
-    workspace_text, workspace_error = text('workspace')
     return {
         'configuration': {'readError': cfg_error, 'parserIssues': parser_issues[:64], 'ignored': ignored[:64],
-                          'journalLines': journal, 'autoCommit': auto_commit, 'packageCount': len(packages or {}),
+                          'autoCommit': auto_commit, 'packageCount': len(packages or {}),
                           'specScopeKind': 'list' if isinstance(spec_scope, list) else 'string' if isinstance(spec_scope, str) else 'default', 'hooks': hooks},
         'identity': {'developer': developer, 'source': 'environment' if env_developer else 'local' if developer else 'unresolved',
-                     'error': identity_error, 'workspace': bool(workspace_text), 'workspaceError': workspace_error},
+                     'error': identity_error},
         'workflow': {'phaseBytes': len(phase.encode('utf-8')) if phase_index_from_text(workflow_text or '') else 0, 'error': workflow_error},
     }

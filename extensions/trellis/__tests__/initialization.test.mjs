@@ -8,6 +8,7 @@ import nativeTest from 'node:test';
 import trellis, { __internals } from '../index.ts';
 import { copyRuntimeFixture } from './runtime-fixture.mjs';
 import { inspect, plan, apply, validateUsername, usernameSlug, runtimeBaseline, verifyRuntime, digest } from '../lib/initialization/engine.ts';
+import { collectDiagnostics } from '../lib/initialization/diagnostics.ts';
 
 // Register resource/recovery safety regressions; unrelated host routing remains outside this task.
 const test=(name,fn,options)=>/task_error|unsupported deployed release/.test(name)?undefined:nativeTest(name,fn,options);
@@ -22,7 +23,7 @@ export function fixture(t, initialized=false) {
 
 test('fresh inspect and complete plan are read-only; apply publishes exact release/default permissions and canonical task without binding/hooks/Git',t=>{
  const f=fixture(t),before=f.snapshot();assert.equal(inspect(f.root).state,'fresh');const p=plan(f.root,'李 小明');assert.deepEqual(f.snapshot(),before);assert.equal(p.operation,'initialize');assert.equal(apply(p).developer,'李 小明');
- const manifest=verifyRuntime(f.root);assert.equal(manifest.schemaVersion,4);assert.equal(manifest.runtimeReleaseId,runtimeBaseline().releaseId);assert.equal(Object.keys(manifest.files).length,Object.keys(runtimeBaseline().files).length+3);assert.equal(Object.keys(manifest.templates).length,8);
+ const manifest=verifyRuntime(f.root);assert.equal(manifest.schemaVersion,4);assert.equal(manifest.runtimeReleaseId,runtimeBaseline().releaseId);assert.equal(Object.keys(manifest.files).length,Object.keys(runtimeBaseline().files).length+3);assert.equal(Object.keys(manifest.templates).length,7);
  assert.equal(Object.keys(manifest.skills).length,Object.keys(JSON.parse(readFileSync(new URL('../resources/skill-baseline.json',import.meta.url))).files).length);
  for(const [path,record] of Object.entries({...manifest.files,...manifest.templates,...manifest.skills})){assert.equal(digest(readFileSync(join(f.root,path))),record.sha256,path);assert.equal(lstatSync(join(f.root,path)).mode&0o777,0o644);assert.equal(Object.hasOwn(record,"mode"),false);}
  assert.ok(Object.values(manifest.templates).every(record=>record.origin==='package-default'));
@@ -33,9 +34,9 @@ test('fresh inspect and complete plan are read-only; apply publishes exact relea
  const ready=f.snapshot();assert.equal(plan(f.root,'李 小明'),undefined);assert.deepEqual(f.snapshot(),ready);assert.throws(()=>plan(f.root,'Other'),/conflict.*李 小明.*Other/);assert.deepEqual(f.snapshot(),ready);
 });
 
-test('supported clone restores historical workspace and creates join without rewriting runtime or user content; repeat no-op',t=>{
+test('supported clone preserves legacy workspace and creates join without rewriting runtime or user content; repeat no-op',t=>{
  const f=fixture(t);apply(plan(f.root,'Returning User'));rmSync(join(f.root,'.trellis/.developer'));f.put('.trellis/workspace/Returning User/journal-1.md','history\r\n');f.put('.trellis/workspace/Returning User/index.md','custom index');f.put('.trellis/config.yaml','custom config');f.put('.trellis/workflow.md','custom workflow');
- const before=f.snapshot(),p=plan(f.root,'Returning User');assert.equal(p.operation,'identity');assert.ok(p.workspaceReused);assert.match(p.task,/00-join-returning-user$/);assert.ok(p.actions.every(a=>['identity','workspace','task'].includes(a.kind)));apply(p);
+ const before=f.snapshot(),p=plan(f.root,'Returning User');assert.equal(p.operation,'identity');assert.equal(p.workspaceReused,false);assert.match(p.task,/00-join-returning-user$/);assert.ok(p.actions.every(a=>['identity','task'].includes(a.kind)));apply(p);
  const after=f.snapshot();for(const [path,value] of Object.entries(before))if(path!=='.trellis/.runtime/init-operation.json')assert.equal(after[path],value,path);
  assert.equal(plan(f.root,'Returning User'),undefined);
  rmSync(join(f.root,'.trellis/.developer'));const reused=plan(f.root,'Returning User');assert.ok(reused.taskReused);apply(reused);
@@ -53,11 +54,11 @@ test('onboarding slug collisions and malformed/half existing tasks conflict with
 });
 
 for(const [path,content] of [
- ['AGENTS.md','<!-- TRELLIS:START -->\ncustom\n<!-- TRELLIS:END -->'],['AGENTS.md','<!-- TRELLIS:START -->'],['.gitignore','# pi-trellis:ignore:start\nx\n# pi-trellis:ignore:end'],['.gitattributes','.trellis/workspace/*/journal-*.md merge=ours'],['.gitattributes','*.md merge=ours'],['.pi/agents/trellis-check.md','custom role']]){
+ ['AGENTS.md','<!-- TRELLIS:START -->\ncustom\n<!-- TRELLIS:END -->'],['AGENTS.md','<!-- TRELLIS:START -->'],['.gitignore','# pi-trellis:ignore:start\nx\n# pi-trellis:ignore:end'],['.pi/agents/trellis-check.md','custom role']]){
  test(`unknown/customized root or agent collision ${path}: no writes`,t=>{const f=fixture(t);f.put(path,content);const before=f.snapshot();assert.throws(()=>plan(f.root,'Dev'));assert.deepEqual(f.snapshot(),before);});
 }
 
-for(const path of ['.trellis','.pi','.pi/agents','AGENTS.md','.gitignore','.gitattributes']){
+for(const path of ['.trellis','.pi','.pi/agents','AGENTS.md','.gitignore']){
  test(`symlink/dangling managed target ${path} is rejected without victim writes`,t=>{
  const f=fixture(t),victim=mkdtempSync(join(tmpdir(),'pi-init-victim-'));t.after(()=>rmSync(victim,{recursive:true,force:true}));mkdirSync(dirname(join(f.root,path)),{recursive:true});symlinkSync(join(victim,'missing'),join(f.root,path));const before=f.snapshot();assert.throws(()=>plan(f.root,'Dev'));assert.deepEqual(f.snapshot(),before);assert.deepEqual(readdirSync(victim),[]);
  });
@@ -111,11 +112,19 @@ test('fresh init works with no global trellis in PATH and sanitized Git suggesti
  const f=fixture(t),bin=join(f.root,'bin');mkdirSync(bin);const python=spawnSync('which',[process.env.TRELLIS_PYTHON||'python3'],{encoding:'utf8'}).stdout.trim();symlinkSync(python,join(bin,'python3'));
  const old={PATH:process.env.PATH,TRELLIS_PYTHON:process.env.TRELLIS_PYTHON,GIT_CONFIG_COUNT:process.env.GIT_CONFIG_COUNT,GIT_CONFIG_KEY_0:process.env.GIT_CONFIG_KEY_0,GIT_CONFIG_VALUE_0:process.env.GIT_CONFIG_VALUE_0};
  process.env.PATH=bin;process.env.TRELLIS_PYTHON=python;process.env.GIT_CONFIG_COUNT='1';process.env.GIT_CONFIG_KEY_0='user.name';process.env.GIT_CONFIG_VALUE_0='redirected identity';
- try {assert.equal(inspect(f.root).gitSuggestion,undefined);assert.equal(apply(plan(f.root,'Offline Dev')).state,'ready');for(const [entry,args] of [['task.py',['--help']],['get_context.py',['--help']],['add_session.py',['--help']],['worktree.py',['--help']]])assert.equal(f.run(entry,args).status,0,entry);assert.ok(!Object.keys(f.snapshot()).some(p=>p.includes('__pycache__')));}finally{for(const [key,value] of Object.entries(old))if(value===undefined)delete process.env[key];else process.env[key]=value;}
+ try {assert.equal(inspect(f.root).gitSuggestion,undefined);assert.equal(apply(plan(f.root,'Offline Dev')).state,'ready');for(const [entry,args] of [['task.py',['--help']],['get_context.py',['--help']],['worktree.py',['--help']]])assert.equal(f.run(entry,args).status,0,entry);assert.ok(!Object.keys(f.snapshot()).some(p=>p.includes('__pycache__')));}finally{for(const [key,value] of Object.entries(old))if(value===undefined)delete process.env[key];else process.env[key]=value;}
 });
 
-test('duplicate managed blocks conflict, exact preexisting blocks preserve surrounding bytes, task and workspace symlinks conflict',t=>{
+test('duplicate managed blocks conflict, exact preexisting blocks preserve surrounding bytes, task symlinks conflict',t=>{
  const f=fixture(t),block=readFileSync(new URL('../resources/templates/agents-block.md',import.meta.url));f.put('AGENTS.md',Buffer.concat([Buffer.from('prefix\r\n'),block,Buffer.from('suffix\r\n')]).toString());const original=readFileSync(join(f.root,'AGENTS.md'));apply(plan(f.root,'Dev'));assert.deepEqual(readFileSync(join(f.root,'AGENTS.md')),original);
  const g=fixture(t);g.put('AGENTS.md',block.toString()+block.toString());const before=g.snapshot();assert.throws(()=>plan(g.root,'Dev'),/repeated/);assert.deepEqual(g.snapshot(),before);
- const h=fixture(t);apply(plan(h.root,'Dev'));rmSync(join(h.root,'.trellis/.developer'));const victim=mkdtempSync(join(tmpdir(),'pi-init-history-victim-'));t.after(()=>rmSync(victim,{recursive:true,force:true}));rmSync(join(h.root,'.trellis/workspace/Dev'),{recursive:true});symlinkSync(victim,join(h.root,'.trellis/workspace/Dev'));const snapshot=h.snapshot();assert.throws(()=>plan(h.root,'Dev'));assert.deepEqual(h.snapshot(),snapshot);assert.deepEqual(readdirSync(victim),[]);
+});
+
+
+test('legacy workspace gets a read-only notice and is never deleted by initialization or Check',t=>{
+ const f=fixture(t);apply(plan(f.root,'Dev'));f.put('.trellis/workspace/Dev/journal-1.md','legacy history');const before=f.snapshot();
+ const inspection=inspect(f.root);assert.ok(inspection.diagnostics.some(d=>/Session journals have been removed/.test(d)));
+ const result=collectDiagnostics({cwd:f.root}),notice=result.items.find(i=>i.id==='legacy-workspace');assert.equal(notice.status,'pass');assert.match(notice.summary,/no longer used/);assert.match(notice.impact,/preserved/);assert.deepEqual(f.snapshot(),before);
+ assert.equal(plan(f.root,'Dev'),undefined);assert.deepEqual(f.snapshot(),before);
+ rmSync(join(f.root,'.trellis/.developer'));apply(plan(f.root,'Dev'));assert.equal(readFileSync(join(f.root,'.trellis/workspace/Dev/journal-1.md'),'utf8'),'legacy history');assert.ok(!existsSync(join(f.root,'.trellis/workspace/Dev/index.md')));
 });

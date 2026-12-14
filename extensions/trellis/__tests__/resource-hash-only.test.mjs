@@ -120,7 +120,7 @@ test('valid Unicode private-use developer paths initialize and diagnose consiste
  const value=plan(root,user);assert.equal(apply(value).state,'ready');
  assert.equal(inspect(root).developer,user);assert.ok(verifyRuntime(root));
  const result=collectDiagnostics({cwd:root});
- for(const id of ['operation','developer','workspace'])assert.equal(item(result,id).status,'pass',id);
+ for(const id of ['operation','developer'])assert.equal(item(result,id).status,'pass',id);
  assert.equal(resourcePlan(root,'update').unchanged,true);
 });
 

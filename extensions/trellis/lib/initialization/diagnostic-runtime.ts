@@ -15,16 +15,16 @@ function validatePayload(v: unknown, mode: "environment" | "context"): asserts v
 		return;
 	}
 	exact(v, ["configuration", "identity", "workflow"]);
-	exact(v.configuration, ["readError", "parserIssues", "ignored", "journalLines", "autoCommit", "packageCount", "specScopeKind", "hooks"]);
+	exact(v.configuration, ["readError", "parserIssues", "ignored", "autoCommit", "packageCount", "specScopeKind", "hooks"]);
 	const cfg = v.configuration;
 	const nullableText = (n: unknown) => n === null || typeof n === "string" && n.length <= 8192;
 	if (!nullableText(cfg.readError) || !Array.isArray(cfg.parserIssues) || cfg.parserIssues.length > 64 || !Array.isArray(cfg.ignored) || cfg.ignored.length > 64 || cfg.ignored.some((n: unknown) => typeof n !== "string" || n.length > 500)) throw Error("Invalid configuration facts");
 	for (const n of cfg.parserIssues) { exact(n, ["line", "reason"]); if (!Number.isSafeInteger(n.line) || n.line < 1 || typeof n.reason !== "string" || n.reason.length > 500) throw Error("Invalid parser issue"); }
-	if (typeof cfg.journalLines !== "number" || !Number.isFinite(cfg.journalLines) || typeof cfg.autoCommit !== "boolean" || !Number.isSafeInteger(cfg.packageCount) || cfg.packageCount < 0 || !["list", "string", "default"].includes(cfg.specScopeKind)) throw Error("Invalid effective configuration values");
+	if (typeof cfg.autoCommit !== "boolean" || !Number.isSafeInteger(cfg.packageCount) || cfg.packageCount < 0 || !["list", "string", "default"].includes(cfg.specScopeKind)) throw Error("Invalid effective configuration values");
 	exact(cfg.hooks, ["after_create", "after_start", "after_deactivate", "after_archive"]);
 	for (const n of Object.values(cfg.hooks)) if (!Number.isSafeInteger(n) || (n as number) < 0) throw Error("Invalid hook shape/count");
-	exact(v.identity, ["developer", "source", "error", "workspace", "workspaceError"]);
-	if (!nullableText(v.identity.developer) || !nullableText(v.identity.error) || !nullableText(v.identity.workspaceError) || !["environment", "local", "unresolved"].includes(v.identity.source) || typeof v.identity.workspace !== "boolean") throw Error("Invalid identity facts");
+	exact(v.identity, ["developer", "source", "error"]);
+	if (!nullableText(v.identity.developer) || !nullableText(v.identity.error) || !["environment", "local", "unresolved"].includes(v.identity.source)) throw Error("Invalid identity facts");
 	exact(v.workflow, ["phaseBytes", "error"]);
 	if (!Number.isSafeInteger(v.workflow.phaseBytes) || v.workflow.phaseBytes < 0 || !nullableText(v.workflow.error)) throw Error("Invalid workflow facts");
 }
@@ -93,14 +93,14 @@ export async function runDiagnostics(scope: DiagnosticScope, options: { signal?:
 				if (!checked.valid) throw Error(checked.reason ?? "Snapshot consistency unverified");
 				add("runtime-probe", "runtime", "pass", "Verified deployed runtime config/identity/workflow consumers completed");
 				const cfg = v.configuration, warnings = [...cfg.ignored, ...cfg.parserIssues.map((i: any) => `Line ${i.line}: ${i.reason}`), ...(cfg.readError ? [cfg.readError] : [])];
-				add("effective-config", "configuration", warnings.length ? "issue" : "pass", warnings.length ? "Configuration has ignored/fallback declarations" : "Shared Python configuration consumers completed", warnings, `Journal lines: ${cfg.journalLines}; auto-commit: ${cfg.autoCommit}. Hooks parsed/counts only; none executed.`, warnings.length ? "Review the indicated declarations; unknown fields are benign." : "");
+				add("effective-config", "configuration", warnings.length ? "issue" : "pass", warnings.length ? "Configuration has ignored/fallback declarations" : "Shared Python configuration consumers completed", warnings, `Archive auto-commit: ${cfg.autoCommit}. Hooks parsed/counts only; none executed.`, warnings.length ? "Review the indicated declarations; unknown fields are benign." : "");
 				for (const row of result.items) {
 					if (row.id === "developer") row.impact = "Local identity only; effective consumer result is reported separately.";
 					if (row.id.startsWith("config:")) row.impact = "Safely read static snapshot; shared consumer result is reported separately.";
 					if (row.id === "documents") row.impact = "Customized document bytes preserved; shared Phase Index consumer reported separately.";
 				}
 				const id = v.identity;
-				add("effective-identity", "identity", id.error || id.developer && (!id.workspace || id.workspaceError) ? "issue" : id.developer ? "pass" : "blocked", id.developer ? `Effective developer: ${id.developer} (${id.source})` : "Effective developer unresolved; main-checkout fallback not proved", [id.error, id.workspaceError].filter(Boolean), id.developer ? "Only the effective workspace index was read; no history enumeration." : "Set up developer identity via /trellis-init.");
+				add("effective-identity", "identity", id.error ? "issue" : id.developer ? "pass" : "blocked", id.developer ? `Effective developer: ${id.developer} (${id.source})` : "Effective developer unresolved; main-checkout fallback not proved", [id.error].filter(Boolean), id.developer ? "No journal/workspace data was read." : "Set up developer identity via /trellis-init.");
 				add("phase-consumer", "context", v.workflow.error || !v.workflow.phaseBytes ? "issue" : "pass", v.workflow.phaseBytes ? "Shared Pi Phase Index consumer completed" : "Workflow Phase Index unavailable", v.workflow.error ? [v.workflow.error] : []);
 			} catch (error) { add("runtime-probe", "runtime", options.signal?.aborted ? "cancelled" : "blocked", error instanceof Error ? error.message : "Consumer probe failed", [], "Runtime completion/snapshot proof unavailable; not a passed capability.", "Review this bounded probe failure without changing project state."); }
 		}

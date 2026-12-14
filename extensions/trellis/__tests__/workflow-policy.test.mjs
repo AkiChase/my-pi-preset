@@ -64,14 +64,14 @@ test('retention separates temporary execution output from selected permanent evi
  assert.match(commit, /tracked and\s+untracked new materials/);
  assert.match(commit, /minimum useful retained set/);
  const wrap = workflow.slice(workflow.indexOf('#### 3.5'), workflow.indexOf('## Breadcrumbs'));
- assert.match(wrap, /retention review before\s+journal or archive, including untracked files/);
+ assert.match(wrap, /retention review before\s+archive, including untracked files/);
  assert.match(check, /outside the repository, not task `evidence\/`/);
  assert.match(check, /checked before discarding diagnostic materials/);
  assert.match(check, /Separate reports are optional, not required per role or stage/);
  assert.match(check, /only reports worth retaining use `evidence\/`, never `research\/`/);
  assert.match(check, /without duplicate reports or reliance only on temporary links/);
  assert.match(check, /tracked and untracked new materials have passed retention review/);
- assert.match(finish, /Before journal or archive/);
+ assert.match(finish, /Before archive/);
  assert.match(finish, /reports are optional/);
  assert.match(finish, /Within existing execution or wrap-up authorization, clean only this run's owned repository-external temporary directory after main has checked the materials and confirmed no active process still uses it/);
  assert.match(finish, /no active process still uses it/);
@@ -127,7 +127,7 @@ test('finish-work authorization includes configured wrap-up commits without sepa
  const wrap = workflow.slice(workflow.indexOf('#### 3.5'), workflow.indexOf('## Breadcrumbs'));
  for (const text of [finish, wrap]) {
   assert.match(text, /Authorization to run `trellis-finish-work`/);
-  assert.match(text, /archive, deactivation, journal recording and\s+local commits/);
+  assert.match(text, /archive, deactivation and local commits/);
   assert.match(text, /do not ask for each action separately/);
   assert.match(text, /explicit\s+user restrictions/);
   assert.match(text, /session_auto_commit/);
@@ -140,13 +140,12 @@ test('finish-work authorization includes configured wrap-up commits without sepa
   assert.doesNotMatch(text, /With (?:archive|journal) authorization|finish\/archive\/journal authorization/);
  }
  const commands = finish.split('\n').filter(line => /^\d+\./.test(line) && line.includes('python3'));
- assert.equal(commands.length, 3);
+ assert.equal(commands.length, 2);
  for (const command of commands) assert.doesNotMatch(command, /--no-commit/, 'ordinary commands retain configured auto-commit');
  assert.match(finish, /Use `--no-commit` only when the user explicitly forbids commits or/);
  assert.match(finish, /If `session_auto_commit: false`, do not bypass it with manual commits/);
  assert.match(wrap, /Do not bypass disabled auto-commit\nconfiguration with manual commits/);
- assert.match(finish, /current developer's journal files\/index and current bound task/);
- assert.match(finish, /source\/destination and affected child task paths/);
+  assert.match(finish, /source\/destination and affected child task paths/);
  assert.match(finish, /Scoped paths protect unrelated staged files, not parallel changes within those paths/);
  assert.match(finish, /report the blocker if safe separation is uncertain/);
  assert.match(finish, /An auto-commit failure is not successful submission/);

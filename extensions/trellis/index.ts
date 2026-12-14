@@ -139,7 +139,6 @@ interface TrellisContext {
 	developer?: string;
 	git?: { isRepo?: boolean; branch?: string; isClean?: boolean; uncommittedChanges?: number };
 	tasks?: { active?: TrellisTaskNode[]; directory?: string };
-	journal?: { file?: string; lines?: number; nearLimit?: boolean };
 }
 
 interface ActiveTask {
@@ -193,12 +192,12 @@ function invokesRuntime(command: string): boolean {
 			} else break;
 		}
 		const executable = basename(words[0] ?? "");
-		const script = /^(?:task|get_context|init_developer|get_developer|add_session|worktree)\.py$/;
+		const script = /^(?:task|get_context|init_developer|get_developer|worktree)\.py$/;
 		if (script.test(executable)) return true;
 		if (/^python(?:\d+(?:\.\d+)*)?$/.test(executable)) {
 			return words.slice(1).some(word => script.test(basename(word))) || words.some(word => /\b(?:common\.(?:active_task|paths|session_context|packages_context|developer|task_store)|pi_trellis_worktree)\b|\bfrom\s+common\s+import\s+(?:active_task|paths|session_context|packages_context|developer|task_store)\b/.test(word));
 		}
-		if (executable === "trellis" && words.slice(1).some(word => /^(?:task|context|journal|init|worktree)$/.test(word))) return true;
+		if (executable === "trellis" && words.slice(1).some(word => /^(?:task|context|init|worktree)$/.test(word))) return true;
 		if (["bash", "sh", "zsh", "fish"].includes(executable)) {
 			const index = words.findIndex(word => /^-[a-z]*c[a-z]*$/.test(word));
 			return index >= 0 && !!words[index + 1] && invokesRuntime(words[index + 1]);
@@ -596,12 +595,6 @@ function renderOverview(root: string, key: string, context: TrellisContext | und
 		`Execution root (product code/tests): ${executionRoot}`,
 		`Trellis context id: ${key}`,
 	];
-
-	const journal = context?.journal;
-	if (journal?.file) {
-		const near = journal.nearLimit ? ", near line limit — consider rotating" : "";
-		lines.push(`Journal: ${journal.file} (${journal.lines ?? "?"} lines${near})`);
-	}
 
 	const active = context?.tasks?.active ?? [];
 	if (active.length > 0) {
@@ -1211,7 +1204,7 @@ export default function (pi: ExtensionAPI): void {
 					if (command.startsWith(open) && command.endsWith("\n)")) command = command.slice(open.length, -2);
 					if (/[\r\n;&|()<>`$]/.test(command)) return { block: true, reason: "Mixed runtime/product shell cannot be retargeted to source safely. Run the Trellis CLI as a separate single invocation; product commands retain execution cwd." };
 					const words = (command.match(/"[^"\n]*"|'[^'\n]*'|[^\s]+/g) ?? []).map(word => word.replace(/^(["'])(.*)\1$/s, "$2"));
-					const scripts = words.filter(word => /^(?:task|get_context|init_developer|get_developer|add_session|worktree)\.py$/.test(basename(word)));
+					const scripts = words.filter(word => /^(?:task|get_context|init_developer|get_developer|worktree)\.py$/.test(basename(word)));
 					if (scripts.length !== 1 || ![`.trellis/scripts/${basename(scripts[0])}`, `./.trellis/scripts/${basename(scripts[0])}`, scriptPath(current.root, basename(scripts[0]))].includes(scripts[0]) || words.some(word => /^(?:--cwd|--chdir|--directory)(?:=|$)|^-C/.test(word))) return { block: true, reason: "Managed runtime invocation must use the source .trellis/scripts CLI without cwd overrides. Absolute target/foreign scripts, inline runtime code and global CLI commands are not source-authoritative; split or correct the invocation." };
 					command = `${open}${command}\n)`;
 				}
@@ -1265,7 +1258,7 @@ export default function (pi: ExtensionAPI): void {
 		try {
 			if (!["bash", "monitor"].includes(event.toolName)) return;
 			const command = (event.input as { command?: unknown }).command;
-			if (typeof command !== "string" || !/(?:task|get_context|init_developer|add_session)\.py/.test(command)) return;
+			if (typeof command !== "string" || !/(?:task|get_context|init_developer)\.py/.test(command)) return;
 			const current = session(ctx);
 			if (current) {
 				invalidateTask(current.root, current.key);

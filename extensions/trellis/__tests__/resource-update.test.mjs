@@ -7,11 +7,11 @@ import { resourcePlan, applyResourcePlan, resourceStatus } from '../lib/initiali
 import { copyRuntimeFixture } from './runtime-fixture.mjs';
 function fixture(t){return copyRuntimeFixture(t,{user:'Dev'});}
 test('resource status describes files and repair restores missing runtime without changing history',t=>{
- const root=fixture(t),identity=readFileSync(join(root,'.trellis/.developer')),history=readFileSync(join(root,'.trellis/workspace/Dev/index.md'));
+ const root=fixture(t),identity=readFileSync(join(root,'.trellis/.developer'));
  unlinkSync(join(root,'.trellis/scripts/task.py'));
  assert.match(resourceStatus(root),/Missing — will restore: .trellis\/scripts\/task.py/);
  applyResourcePlan(resourcePlan(root,'repair'));assert.ok(verifyRuntime(root));
- assert.deepEqual(readFileSync(join(root,'.trellis/.developer')),identity);assert.deepEqual(readFileSync(join(root,'.trellis/workspace/Dev/index.md')),history);
+ assert.deepEqual(readFileSync(join(root,'.trellis/.developer')),identity);
 });
 test('modified executable conflicts and custom template preserved while missing default template repaired',t=>{
  const root=fixture(t);writeFileSync(join(root,'.trellis/scripts/task.py'),'custom');

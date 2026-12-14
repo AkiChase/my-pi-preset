@@ -310,7 +310,7 @@ def cmd_start(args: argparse.Namespace) -> int:
 
 
 def cmd_deactivate(args: argparse.Namespace) -> int:
-    """Clear this session's binding without completing, archiving or journaling."""
+    """Clear this session's binding without completing or archiving the task."""
     repo_root = get_repo_root()
     try:
         active = clear_active_task(repo_root)
@@ -718,7 +718,7 @@ def main() -> int:
     subparsers.add_parser(
         "deactivate",
         help="Clear only this session's task binding (not task completion)",
-        description="Clear only this session's task binding. Does not complete or archive the task, or record a journal.",
+        description="Clear only this session's task binding. Does not complete or archive the task.",
     )
 
     # set-branch

@@ -29,12 +29,10 @@ test('config template is exactly the package defaults with the comment-only effe
  assert.equal(configTemplate, appendBlock(Buffer.from(defaults), blockBytes, '# pi-trellis:config-reference:start', '# pi-trellis:config-reference:end').toString());
  assert.ok(configBlock.split('\n').every(line => line.startsWith('#')));
  assert.deepEqual([...configBlock.matchAll(/^# ([a-z_]+):/gm)].map(match => match[1]), [
-  'session_commit_message', 'max_journal_lines', 'session_auto_commit', 'protect_default_branch',
+  'archive_auto_commit', 'session_auto_commit', 'protect_default_branch',
   'protected_branches', 'hooks', 'packages', 'default_package', 'session',
  ]);
  for (const event of ['after_create', 'after_start', 'after_deactivate', 'after_archive']) assert.ok(configBlock.includes(event));
- assert.match(configBlock, /session_commit_message: "chore: record journal"/);
- assert.match(configBlock, /max_journal_lines: 2000/);
  assert.match(configBlock, /session_auto_commit: true/);
  assert.match(configBlock, /protect_default_branch: false/);
  assert.match(configBlock, /spec_scope:\s+# unset: scan all packages/);

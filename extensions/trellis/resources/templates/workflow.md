@@ -86,7 +86,7 @@ materials but no implement/check manifest. Bound tasks retain managed preparatio
 
 1. Plan: 1.0 orientation, 1.1 requirements, 1.2 design, 1.3 context, 1.4 review/start.
 2. Execute: repeat 2.1 implement → 2.2 check (self-review or independent review) for each implementation stage; commit verified stages unless the user opted out.
-3. Finish: 3.1 review, 3.2 verify, 3.3 assess spec updates, 3.4 final Git review/conditional remaining commit, 3.5 approved archive/journal.
+3. Finish: 3.1 review, 3.2 verify, 3.3 assess spec updates, 3.4 final Git review/conditional remaining commit, 3.5 approved archive.
 Pull details on demand: `python3 .trellis/scripts/get_context.py --mode phase --step X.Y`.
 
 ### Request Triage
@@ -228,12 +228,12 @@ If the user requested no commits, leave changes uncommitted and report their sta
 Use `/skill:trellis-finish-work` for approved lifecycle actions. Only main performs finish/archive/session recording.
 Unfinished tasks stay active; deactivation alone does not complete status. Archive only accepted completed work.
 Session end does not imply task completion or lifecycle approval. Authorization to run `trellis-finish-work`
-covers applicable archive, deactivation, journal recording and local commits of those wrap-up changes;
+covers applicable archive, deactivation and local commits of those wrap-up changes;
 do not ask for each action separately or repeat already-granted finish-work authorization. Respect explicit
 user restrictions; archive only after acceptance. Journal records deliberate summaries, respecting configuration.
 Lifecycle commands may include the whole task directory: perform the same retention review before
-journal or archive, including untracked files, and authorized cleanup of owned temporary output.
-Lifecycle commands auto-commit according to `session_auto_commit` by default; never implicitly commit product
+archive, including untracked files, and authorized cleanup of owned temporary output.
+Lifecycle commands auto-commit according to `archive_auto_commit` (or the compatible `session_auto_commit` alias) by default; never implicitly commit product
 code or unrelated changes. Use `--no-commit` for an explicit no-commit instruction or an unsafe mixed parallel
 scope; safely separate authorized wrap-up changes or report the blocker. Do not bypass disabled auto-commit
 configuration with manual commits. Inspect complete command commit scopes before execution and verify resulting
@@ -260,5 +260,5 @@ Work within approved scope. Choose implementation and review executors separatel
 [/workflow-state:in_progress]
 
 [workflow-state:completed]
-Review acceptance and remaining scoped changes; honor no-commit instructions. Finish-work authorization covers applicable archive/deactivation/journal and their configured local commits; do not ask for each action separately or repeat granted authorization. Preserve unfinished work and parallel changes; verify commits or report pending paths. No implicit push or history rewriting.
+Review acceptance and remaining scoped changes; honor no-commit instructions. Finish-work authorization covers applicable archive/deactivation and their configured local commits; do not ask for each action separately or repeat granted authorization. Preserve unfinished work and parallel changes; verify commits or report pending paths. No implicit push or history rewriting.
 [/workflow-state:completed]

@@ -811,7 +811,7 @@ def _plan_reported_refs(
 ) -> list[tuple[Path, int]]:
     """Find remaining mentions of the old task name elsewhere under .trellis/.
 
-    These are reported, never rewritten: journal entries and workflow prose
+    These are reported, never rewritten: historical task files and workflow prose
     cite tasks in free text, and a blind substitution there is how a rename
     turns into a diff nobody asked for. The boundary-anchored pattern keeps a
     longer task name that merely contains this one out.

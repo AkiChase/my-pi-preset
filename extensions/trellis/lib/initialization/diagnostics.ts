@@ -46,7 +46,7 @@ export interface DiagnosticResult {
 export const DIAGNOSTIC_LIMITS = Object.freeze({ file: 4 * 1024 * 1024, record: 1024 * 1024, text: 8 * 1024 * 1024, inventory: 64 * 1024 * 1024, entries: 512, items: 64, report: 16 * 1024 });
 const MANIFEST = ".trellis/.pi-trellis.json", OPERATION = ".trellis/.runtime/init-operation.json", LOCK = ".trellis/.runtime/init.lock";
 const TEMPLATE_TARGETS: Record<string, string> = {
-	"workflow.md": ".trellis/workflow.md", "config.yaml": ".trellis/config.yaml", "trellis.gitignore": ".trellis/.gitignore", "workspace-index.md": ".trellis/workspace/index.md",
+	"workflow.md": ".trellis/workflow.md", "config.yaml": ".trellis/config.yaml", "trellis.gitignore": ".trellis/.gitignore",
 	"spec/index.md": ".trellis/spec/index.md", "spec/guides/index.md": ".trellis/spec/guides/index.md", "spec/guides/code-reuse-thinking-guide.md": ".trellis/spec/guides/code-reuse-thinking-guide.md", "spec/guides/cross-layer-thinking-guide.md": ".trellis/spec/guides/cross-layer-thinking-guide.md",
 };
 function object(value: unknown): value is Record<string, any> { return value !== null && typeof value === "object" && !Array.isArray(value); }
@@ -223,12 +223,8 @@ export function collectDiagnostics(scope: DiagnosticScope, options: { signal?: A
 			const names = file.text!.split(/\r?\n/).filter(line => line.startsWith("name=")); if (names.length !== 1) throw Error("Developer identity is malformed");
 			const name = validateUsername(names[0].slice(5)); result.facts.developer = name;
 			add("developer", "identity", "pass", `Developer: ${name}`, [join(root!, ".trellis/.developer")], "Local identity only; runtime fallback was not probed.");
-			attempt("workspace", "identity", `.trellis/workspace/${name}`, () => {
-				if (!reader.stat(root!, `.trellis/workspace/${name}`)?.isDirectory()) throw Error("Corresponding local workspace is missing");
-				const index = reader.file(root!, `.trellis/workspace/${name}/index.md`); if (!index?.bytes) throw Error("Workspace index is missing or empty");
-				add("workspace", "identity", "pass", "Corresponding workspace/index safely read", [], "No journal/history enumeration or write-permission test.");
-			}, "Local identity workspace is incomplete; journal capability is unverified.", "Review this identity's workspace without switching identity or changing history.");
-		}, "Local developer identity cannot select a workspace.", "Review .developer; Check does not guess a replacement identity.");
+			if (reader.stat(root!, ".trellis/workspace")) add("legacy-workspace", "identity", "pass", "Session journals have been removed; .trellis/workspace/ is no longer used", [".trellis/workspace"], "The directory was preserved; no files were read or changed.", "Remove it yourself only if no longer needed.", "info");
+		}, "Local developer identity could not be read.", "Review .developer; Check does not guess a replacement identity.");
 		// Fixed, metadata-only routes: do not infer paths from an untrusted manifest.
 		let templateRoutesValid = true;
 		if (result.facts.project === "existing") attempt("template-routes", "resources", ".trellis template routes", () => {

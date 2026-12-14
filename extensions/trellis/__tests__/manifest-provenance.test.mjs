@@ -46,13 +46,13 @@ function preserve(root) {
 function preserved(t) { return shape(copyRuntimeFixture(t, { key: 'preserved', user: 'Returning User', prepare: preserve })); }
 function rehash(plan) { const { planHash, ...body } = plan; plan.planHash = digest(JSON.stringify(body)); }
 
-test('manifest separates exact runtime/roles from seven preserved old-project templates and an absent index', t => {
+test('manifest separates exact runtime/roles from six preserved old-project templates and an absent index', t => {
  const f = preserved(t), before = f.snapshot(), release = runtimeBaseline().releaseId;
  const m = verifyRuntime(f.root);
  assert.equal(m.schemaVersion, 4); assert.equal(m.runtimeReleaseId, release);
  assert.equal(Object.values(m.files).filter(v => v.kind === 'runtime').length, Object.keys(runtimeBaseline().files).length);
  assert.equal(Object.values(m.files).filter(v => v.kind === 'agent').length, 3);
- assert.equal(Object.keys(m.templates).length, 8);
+ assert.equal(Object.keys(m.templates).length, 7);
  for (const [path, value] of Object.entries(m.templates)) {
   assert.equal(value.origin, 'preserved-project');
   assert.equal(Object.hasOwn(m.files, path), false);
@@ -68,7 +68,7 @@ test('preserved clone identity setup/retry retains exact provenance and all proj
  const f = preserved(t); rmSync(join(f.root, '.trellis/.developer'));
  const before = f.snapshot(), p = plan(f.root, 'Returning User');
  assert.equal(inspect(f.root).state, 'supported'); assert.equal(p.operation, 'identity');
- assert.ok(p.actions.every(a => ['identity', 'workspace', 'task'].includes(a.kind)));
+ assert.ok(p.actions.every(a => ['identity', 'task'].includes(a.kind)));
  assert.throws(() => apply(p, { afterWrite: () => { throw Error('interrupted identity'); } }), /interrupted/);
  assert.equal(inspect(f.root).state, 'incomplete'); assert.equal(apply(plan(f.root, 'Returning User')).state, 'ready');
  const after = f.snapshot();

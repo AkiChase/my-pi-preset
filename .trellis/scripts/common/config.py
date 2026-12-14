@@ -23,8 +23,6 @@ from .trellis_config import parse_simple_yaml
 
 
 # Defaults
-DEFAULT_SESSION_COMMIT_MESSAGE = "chore: record journal"
-DEFAULT_MAX_JOURNAL_LINES = 2000
 DEFAULT_SESSION_AUTO_COMMIT = True
 
 CONFIG_FILE = "config.yaml"
@@ -102,49 +100,23 @@ def _load_config(repo_root: Path | None = None) -> dict:
     return parsed if isinstance(parsed, dict) else {}
 
 
-def get_session_commit_message(repo_root: Path | None = None, *, snapshot: dict | None = None) -> str:
-    """Get the commit message for auto-committing session records."""
-    config = _load_config(repo_root) if snapshot is None else snapshot
-    return config.get("session_commit_message", DEFAULT_SESSION_COMMIT_MESSAGE)
-
-
-def get_max_journal_lines(repo_root: Path | None = None, *, snapshot: dict | None = None) -> int:
-    """Get the maximum lines per journal file."""
-    config = _load_config(repo_root) if snapshot is None else snapshot
-    value = config.get("max_journal_lines", DEFAULT_MAX_JOURNAL_LINES)
-    try:
-        return int(value)
-    except (ValueError, TypeError):
-        return DEFAULT_MAX_JOURNAL_LINES
-
-
 def get_session_auto_commit(repo_root: Path | None = None, *, snapshot: dict | None = None) -> bool:
-    """Whether scripts should auto-stage + auto-commit session/task changes.
+    """Whether archive auto-commit is enabled.
 
-    Governs both ``add_session.py:_auto_commit_workspace`` and
-    ``task_store.py:_auto_commit_archive``.
-
-    Default: ``True`` (existing behavior — auto-stage + auto-commit).
-    Set ``session_auto_commit: false`` in ``.trellis/config.yaml`` to skip
-    auto-staging entirely; the journal/archive files are still written to
-    disk, but the user manages ``git add`` / ``git commit`` themselves.
-
-    Accepts native YAML booleans (``true`` / ``false``) and the string
-    aliases ``true / false / yes / no / 1 / 0 / on / off`` (case-insensitive).
-    Invalid values fall back to ``True`` with a stderr warning.
+    ``archive_auto_commit`` takes precedence; ``session_auto_commit`` remains a
+    backward-compatible alias. Defaults to True and accepts the usual YAML
+    boolean spellings.
     """
     config = _load_config(repo_root) if snapshot is None else snapshot
-    raw = config.get("session_auto_commit", DEFAULT_SESSION_AUTO_COMMIT)
-    return coerce_config_bool(
-        raw, DEFAULT_SESSION_AUTO_COMMIT, "session_auto_commit"
-    )
+    raw = config.get("archive_auto_commit", config.get("session_auto_commit", DEFAULT_SESSION_AUTO_COMMIT))
+    label = "archive_auto_commit" if "archive_auto_commit" in config else "session_auto_commit"
+    return coerce_config_bool(raw, DEFAULT_SESSION_AUTO_COMMIT, label)
 
 
 def get_protect_default_branch(repo_root: Path | None = None, *, snapshot: dict | None = None) -> bool:
     """Whether the repository default branch (local origin/HEAD) is protected.
 
-    Default ``False``. When enabled, Trellis scripts still write task and
-    journal files on that branch but never auto-commit them there.
+    Default ``False``. When enabled, Trellis scripts still write task files on that branch but never auto-commit them there.
     """
     config = _load_config(repo_root) if snapshot is None else snapshot
     return coerce_config_bool(config.get("protect_default_branch", False), False, "protect_default_branch")

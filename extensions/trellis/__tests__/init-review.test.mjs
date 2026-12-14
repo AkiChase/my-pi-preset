@@ -42,14 +42,14 @@ function joined(t) {
   rmSync(join(root,'.trellis/.developer'));apply(plan(root,'Dev'));
  }}));
 }
-for(const attack of ['unknown runtime','changed runtime','overwrite identity','overwrite history','root replacement','missing required output','manifest source','task hook field','array guards','unknown schema field']) {
+for(const attack of ['unknown runtime','changed runtime','overwrite identity','overwrite task','root replacement','missing required output','manifest source','task hook field','array guards','unknown schema field']) {
  test(`forged incomplete operation cannot authorize ${attack}`,t=>{
   const f=interrupted(t);
   const file=join(f.root,'.trellis/.runtime/init-operation.json'),record=JSON.parse(readFileSync(file));const q=record.plan;
   const change=(kind,text)=>{const a=q.actions.find(a=>a.kind===kind);a.output=Buffer.from(text).toString('base64');return a;};
   if(attack==='unknown runtime') {const a=q.actions.find(a=>a.kind==='runtime');a.path='.trellis/scripts/custom.py';q.guards[a.path]=null;}
   if(attack==='changed runtime') change('runtime','print("untrusted")\n');
-  if(attack==='overwrite identity'||attack==='overwrite history') {const kind=attack==='overwrite identity'?'identity':'workspace';const a=q.actions.find(a=>a.kind===kind);f.put(a.path,'existing user bytes');a.original={sha256:digest('existing user bytes')};q.guards[a.path]=a.original;}
+  if(attack==='overwrite identity'||attack==='overwrite task') {const kind=attack==='overwrite identity'?'identity':'task';const a=q.actions.find(a=>a.kind===kind);f.put(a.path,'existing user bytes');a.original={sha256:digest('existing user bytes')};q.guards[a.path]=a.original;}
   if(attack==='root replacement') change('root','Replacement instructions\n');
   if(attack==='missing required output') {const a=q.actions.find(a=>a.kind==='agent');q.actions=q.actions.filter(x=>x!==a);delete q.guards[a.path];}
   if(attack==='manifest source') {const a=q.actions.find(a=>a.kind==='manifest'),m=JSON.parse(Buffer.from(a.output,'base64'));m.files['.trellis/scripts/task.py'].source='untrusted';a.output=Buffer.from(JSON.stringify(m)).toString('base64');}
@@ -97,17 +97,17 @@ test('onboarding reused records reject malformed canonical fields without changi
  }
 });
 
-test('all required outputs verify before manifest publication and completion; missing workspace is not success',t=>{
+test('all required outputs verify before manifest publication and completion; missing task is not success',t=>{
  const f=fresh(t),p=plan(f.root,'Dev');
- assert.throws(()=>apply(p,{afterWrite:path=>{if(path.endsWith('/prd.md'))rmSync(join(f.root,'.trellis/workspace/Dev/journal-1.md'));}}));
+ assert.throws(()=>apply(p,{afterWrite:path=>{if(path===p.task+'/prd.md')rmSync(join(f.root,path));}}));
  assert.equal(existsSync(join(f.root,'.trellis/.pi-trellis.json')),false);assert.equal(inspect(f.root).state,'incomplete');assert.equal(existsSync(join(f.root,p.task,'task.json')),true);
 });
 test('completed operation remains diagnostic after legitimate task edits; custom hooks are not managed overwrite authority',t=>{
  const f=fixture(t);f.put('.trellis/scripts/custom-hook.py','# user hook\n');f.put('.trellis/tasks/00-bootstrap-guidelines/task.json','{"status":"completed"}');assert.equal(inspect(f.root).state,'ready');assert.ok(verifyRuntime(f.root));assert.equal(readFileSync(join(f.root,'.trellis/scripts/custom-hook.py'),'utf8'),'# user hook\n');
 });
 
-test('forged root append cannot bypass conflicting journal attributes',t=>{
- const f=fresh(t),p=plan(f.root,'Dev');assert.throws(()=>apply(p,{afterWrite:()=>{throw Error('interrupt');}}));const file=join(f.root,'.trellis/.runtime/init-operation.json'),record=JSON.parse(readFileSync(file)),q=record.plan,a=q.actions.find(a=>a.path==='.gitattributes');const original='*.md merge=ours\n';f.put(a.path,original);a.original={sha256:digest(original)};q.guards[a.path]=a.original;a.output=Buffer.from(original+readFileSync(new URL('../resources/templates/journal.gitattributes',import.meta.url),'utf8')).toString('base64');rehash(q);f.put('.trellis/.runtime/init-operation.json',JSON.stringify(record));const before=f.snapshot();assert.throws(()=>plan(f.root,'Dev'));assert.deepEqual(f.snapshot(),before);
+test('initialization never owns gitattributes or creates workspace files',t=>{
+ const f=fresh(t),p=plan(f.root,'Dev');assert.ok(p.actions.every(a=>a.path!=='.gitattributes'&&!a.path.startsWith('.trellis/workspace/')));apply(p);assert.equal(existsSync(join(f.root,'.gitattributes')),false);assert.equal(existsSync(join(f.root,'.trellis/workspace')),false);
 });
 test('forged identity operation on an unsupported manifest cannot publish identity first',t=>{
  const f=fixture(t);rmSync(join(f.root,'.trellis/.developer'));const p=plan(f.root,'Dev');const path='.trellis/.pi-trellis.json',manifest=JSON.parse(readFileSync(join(f.root,path)));manifest.runtimeReleaseId='unsupported';const value=JSON.stringify(manifest);f.put(path,value);p.guards[path]={sha256:digest(value)};rehash(p);const before=f.snapshot();assert.throws(()=>apply(p));assert.deepEqual(f.snapshot(),before);

@@ -7,8 +7,7 @@ Safe git-add helpers for Trellis-owned paths.
 Why this module exists
 ----------------------
 A real user incident: a project's `.gitignore` listed `.trellis/` (company-wide
-template / personal habit). When `add_session.py` and `task.py archive` ran
-their auto-commit and `git add` failed with `ignored by .gitignore`, the AI
+template / personal habit). When `task.py archive` ran its auto-commit and `git add` failed with `ignored by .gitignore`, the AI
 agent driving the workflow "fixed" it by retrying with
 `git add -f .trellis/` — which fan-out-included every ignored subtree
 (`.trellis/.backup-*/`, `.trellis/worktrees/`, `.trellis/.template-hashes.json`,
@@ -16,8 +15,7 @@ agent driving the workflow "fixed" it by retrying with
 
 Design
 ------
-- Scripts only stage SPECIFIC product paths (journal files, index.md, the
-  current task dir, the exact archive destination). Never the whole `.trellis/` tree.
+- Scripts only stage SPECIFIC product paths (the exact archive destination). Never the whole `.trellis/` tree.
 - If plain `git add <specific>` fails with "ignored by", DO NOT retry with
   ``-f``. The presence of `.trellis/` in `.gitignore` is treated as user
   intent ("keep .trellis/ local-only"). The script warns and skips the
@@ -43,9 +41,6 @@ from .paths import (
     DIR_ARCHIVE,
     DIR_TASKS,
     DIR_WORKFLOW,
-    DIR_WORKSPACE,
-    FILE_JOURNAL_PREFIX,
-    get_developer,
 )
 
 
@@ -62,21 +57,13 @@ TRELLIS_IGNORED_SUBPATHS = (
 
 
 def safe_trellis_paths_to_add(repo_root: Path, task_path: str | None = None) -> list[str]:
-    """Workspace products plus exact validated task ref. No task means none."""
-    from .paths import get_workspace_dir
+    """Exact validated task ref only. No task means none."""
     from .task_records import read_task_record, resolve_task_ref
     paths = []
-    ws = get_workspace_dir(repo_root)
-    if ws and ws.is_dir():
-        for file in [*sorted(ws.glob(f"{FILE_JOURNAL_PREFIX}*.md")), ws / "index.md"]:
-            if file.is_file():
-                paths.append(file.relative_to(repo_root).as_posix())
     if task_path:
         task = resolve_task_ref(task_path, repo_root)
-        if task and read_task_record(task, repo_root)[0] is not None:
-            # Git cannot stage external stores; do not guess a local basename.
-            if task.resolve().is_relative_to(repo_root.resolve()):
-                paths.append(task.relative_to(repo_root.resolve()).as_posix())
+        if task and read_task_record(task, repo_root)[0] is not None and task.resolve().is_relative_to(repo_root.resolve()):
+            paths.append(task.relative_to(repo_root.resolve()).as_posix())
     return paths
 
 def safe_archive_paths_to_add(repo_root: Path, archive_dest: Path) -> list[str]:
@@ -140,7 +127,7 @@ def print_gitignore_warning(paths: list[str]) -> None:
         file=sys.stderr,
     )
     print(
-        "[WARN] Skipping auto-commit. The journal/task files were still written to disk;",
+        "[WARN] Skipping auto-commit. The task files were still written to disk;",
         file=sys.stderr,
     )
     print(
@@ -157,7 +144,6 @@ def print_gitignore_warning(paths: list[str]) -> None:
             print(f"[WARN]   {p}", file=sys.stderr)
     else:
         print(
-            "[WARN]   .trellis/workspace/<developer>/{journal-*.md,index.md}",
             file=sys.stderr,
         )
         print(

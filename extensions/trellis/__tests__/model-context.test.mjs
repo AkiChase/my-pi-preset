@@ -33,7 +33,7 @@ function host(t, options={}) {
  test('ordinary compact startup preserves original overview substance, omits main Git/identity and supplies only fixed system rules',async t=>{
   const f=host(t),first=await f.before();
   assert.deepEqual(Object.keys(first.sections),['trellis-rules']);
-  assert.match(first.result.message.content,/<session-overview>[\s\S]*Journal:[\s\S]*(?:Active tasks at startup:|No active tasks at startup\.)[\s\S]*Trellis CLI/);
+  assert.match(first.result.message.content,/<session-overview>[\s\S]*(?:Active tasks at startup:|No active tasks at startup\.)[\s\S]*Trellis CLI/);
   assert.match(first.result.message.content,/Execution root \(product code\/tests\)/);
   assert.doesNotMatch(first.result.message.content,/Developer:|(?:Source )?Git:|<trellis-workflow>/);
   assert.doesNotMatch(first.sections['trellis-rules'],/SnapshotDeveloper|context-test|Journal:/);
@@ -52,13 +52,12 @@ function host(t, options={}) {
   assert.ok(workflow.length>=14000&&workflow.length<14600);assert.equal(sections['trellis-workflow'],undefined);
  });
 
- test('task/phase/error changes append only live state; CLI, Git, identity, journal and task-list changes cannot replace startup or system',async t=>{
+ test('task/phase/error changes append only live state; CLI, Git, identity and task-list changes cannot replace startup or system',async t=>{
   const f=host(t),first=await f.before(),original=JSON.stringify(f.branch[0]);
   f.put('.trellis/.developer','changed-identity');f.put('external-uncommitted.txt','new git state');
-  f.put('.trellis/workspace/SnapshotDeveloper/journal-1.md','changed journal\n'.repeat(100));
   f.bind();await f.invalidate();const changed=await f.before();
   assert.deepEqual(changed.sections,first.sections);assert.match(changed.result.message.content,/Status: planning/);
-  assert.doesNotMatch(changed.result.message.content,/<session-overview>|<trellis-workflow>|changed-identity|changed journal/);
+  assert.doesNotMatch(changed.result.message.content,/<session-overview>|<trellis-workflow>|changed-identity/);
   assert.equal(JSON.stringify(f.branch[0]),original);assert.equal((await f.before()).result,undefined);
   const file=join(f.root,'.trellis/workflow.md'),mtime=statSync(file).mtimeMs;
   f.put('.trellis/workflow.md',readFileSync(file,'utf8').replace('[workflow-state:planning]','[workflow-state:planning]\nNEW_BREADCRUMB'));

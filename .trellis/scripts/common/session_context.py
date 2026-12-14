@@ -33,9 +33,6 @@ from .paths import (
     DIR_SPEC,
     DIR_TASKS,
     DIR_WORKFLOW,
-    DIR_WORKSPACE,
-    count_lines,
-    get_active_journal_file,
     get_current_task,
     get_current_task_source,
     get_developer,
@@ -342,16 +339,6 @@ def get_context_json(repo_root: Path | None = None) -> dict:
 
     developer = get_developer(repo_root)
     tasks_dir = get_tasks_dir(repo_root)
-    journal_file = get_active_journal_file(repo_root)
-
-    journal_lines = 0
-    journal_relative = ""
-    if journal_file and developer:
-        journal_lines = count_lines(journal_file)
-        journal_relative = (
-            f"{DIR_WORKFLOW}/{DIR_WORKSPACE}/{developer}/{journal_file.name}"
-        )
-
     root_git_info = _collect_root_git_info(repo_root)
 
     # Tasks
@@ -384,11 +371,6 @@ def get_context_json(repo_root: Path | None = None) -> dict:
         "tasks": {
             "active": tasks,
             "directory": f"{DIR_WORKFLOW}/{DIR_TASKS}",
-        },
-        "journal": {
-            "file": journal_relative,
-            "lines": journal_lines,
-            "nearLimit": journal_lines > 1800,
         },
     }
 
@@ -530,20 +512,6 @@ def get_context_text(repo_root: Path | None = None) -> str:
         lines.append("(no tasks assigned to you)")
     lines.append("")
 
-    # Journal file
-    lines.append("## JOURNAL FILE")
-    journal_file = get_active_journal_file(repo_root)
-    if journal_file:
-        journal_lines = count_lines(journal_file)
-        relative = f"{DIR_WORKFLOW}/{DIR_WORKSPACE}/{developer}/{journal_file.name}"
-        lines.append(f"Active file: {relative}")
-        lines.append(f"Line count: {journal_lines} / 2000")
-        if journal_lines > 1800:
-            lines.append("[!] WARNING: Approaching 2000 line limit!")
-    else:
-        lines.append("No journal file found")
-    lines.append("")
-
     # Packages
     packages_text = get_packages_section(repo_root)
     if packages_text:
@@ -552,7 +520,6 @@ def get_context_text(repo_root: Path | None = None) -> str:
 
     # Paths
     lines.append("## PATHS")
-    lines.append(f"Workspace: {DIR_WORKFLOW}/{DIR_WORKSPACE}/{developer}/")
     lines.append(f"Tasks: {DIR_WORKFLOW}/{DIR_TASKS}/")
     lines.append(f"Spec: {DIR_WORKFLOW}/{DIR_SPEC}/")
     lines.append("")

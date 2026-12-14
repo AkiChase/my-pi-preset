@@ -103,14 +103,13 @@ test('start without identity fails before status and hooks; invalid and nonexist
  rmSync(join(f.root,path,'task.json'));assert.notEqual(start(f,path).status,0);assert.notEqual(start(f,'.trellis/tasks/absent').status,0);assert.ok(!existsSync(join(f.root,'hook-marker')));
 });
 
-test('invalid raw refs cannot authorize reads, context, package, journal or deactivation hooks',t=>{
+test('invalid raw refs cannot authorize reads, context, package or deactivation hooks',t=>{
  const f=fixture(t);f.ok('init_developer.py',['Dev']);const outside=join(f.root,'victim');f.put('victim/task.json',{id:'SECRET',title:'SECRET',status:'in_progress',package:'evil',branch:'SECRET'});f.put('victim/prd.md','SECRET');
  f.put('.trellis/config.yaml','session_auto_commit: false\npackages:\n  safe:\n    path: safe\n  evil:\n    path: evil\nsession:\n  spec_scope: active_task\nhooks:\n  after_deactivate:\n    - echo touched >> hook-marker\n');
  for(const ref of ['victim',outside,'.trellis/tasks/../../victim','.trellis/tasks/missing']){
   f.pointer('own',ref);const r=f.run('task.py',['current','--json']);assert.notEqual(r.status,0);const data=JSON.parse(r.stdout);assert.equal(data.current_task,null);assert.ok(data.error);assert.equal(data.raw_ref,ref);
   const p=f.probe(`from common.paths import get_current_task, get_current_task_abs\nassert get_current_task(root) is None and get_current_task_abs(root) is None`);assert.equal(p.status,0,p.stderr);
   for(const args of [['--json'],['--mode','record','--json'],['--mode','packages','--json']]){const result=f.run('get_context.py',args);assert.notEqual(result.status,0);assert.doesNotMatch(result.stdout,/SECRET/);}
-  const journal=f.run('add_session.py',['--title','invalid task','--no-commit']);assert.notEqual(journal.status,0);assert.doesNotMatch(readFileSync(join(f.root,'.trellis/workspace/Dev/journal-1.md'),'utf8'),/invalid task|SECRET/);
   f.ok('task.py',['deactivate']);assert.ok(!existsSync(join(f.root,'hook-marker')));assert.ok(!existsSync(join(f.root,'.trellis/.runtime/sessions/own.json')));
  }
 });
@@ -134,7 +133,7 @@ test('deactivate is the only unbind command; old command/hook do not mutate stat
  const record=readFileSync(join(f.root,path,'task.json')),pointer=readFileSync(join(f.root,'.trellis/.runtime/sessions/own.json')),other=readFileSync(join(f.root,'.trellis/.runtime/sessions/foreign.json'));
  const help=f.ok('task.py',['--help']).stdout;
  assert.match(help,/deactivate/);assert.doesNotMatch(help,/\bfinish\b/);
- assert.match(f.ok('task.py',['deactivate','--help']).stdout,/Does not complete or archive the task,\s+or record a journal/);
+ assert.match(f.ok('task.py',['deactivate','--help']).stdout,/Does not complete or archive the task/);
  const removed=f.run('task.py',['finish']);assert.equal(removed.status,2);
  assert.deepEqual(readFileSync(join(f.root,'.trellis/.runtime/sessions/own.json')),pointer);
  assert.ok(!existsSync(join(f.root,'old-hook-marker')));assert.ok(!existsSync(join(f.root,'new-hook-marker')));
@@ -157,12 +156,6 @@ test('malformed optional children projection is tolerant and bounded across real
  const f=fixture(t);f.ok('init_developer.py',['Dev']);const path=f.task('own',{children:[null,42,{},'../victim','good',...Array(600).fill('child')],parent:[],package:{},assignee:42});f.pointer('own',path);
  const current=JSON.parse(f.ok('task.py',['current','--json']).stdout).current_task;assert.ok(current.children.length<=512);assert.ok(current.children.every(x=>typeof x==='string'&&!x.includes('/')));
  for(const [entry,args] of [['task.py',['list','--json']],['get_context.py',['--json']],['get_context.py',['--mode','record','--json']]])f.ok(entry,args);
-});
-
-test('journal commits exact archived task path, not active basename victim, preserving unrelated index',t=>{
- const f=fixture(t);f.ok('init_developer.py',['Dev']);f.task('same');const archived=f.task('archive/2000-01/same');f.git('add','.');f.git('commit','-qm','baseline');
- f.put('.trellis/tasks/same/victim.txt','unrelated');f.put(archived+'/evidence.md','selected');f.put('staged.txt','preserve');f.git('add','staged.txt');const staged=f.git('show',':staged.txt');f.pointer('own',archived);
- f.ok('add_session.py',['--title','Exact journal scope']);const committed=f.git('diff-tree','--no-commit-id','--name-only','-r','HEAD');assert.match(committed,/archive\/2000-01\/same\/evidence/);assert.doesNotMatch(committed,/victim|staged/);assert.equal(f.git('show',':staged.txt'),staged);assert.match(f.git('status','--porcelain'),/staged.txt/);
 });
 
 test('archive commits only exact moved destination and source deletes, never child records or old archive artifacts',t=>{
@@ -215,8 +208,8 @@ test('developer single-segment Unicode/spaces, unsafe names no writes, existing 
 test('supported entrypoints run without trellis and suppress all bytecode/update-marker writes',t=>{
  const f=fixture(t);const bin=join(f.root,'only-git');mkdirSync(bin);symlinkSync(execFileSync('which',['git'],{encoding:'utf8'}).trim(),join(bin,'git'));const env={PATH:bin,PYTHONDONTWRITEBYTECODE:''};
  f.ok('init_developer.py',['Dev'],env);f.ok('get_developer.py',[],env);const path=f.task();f.pointer('own',path);f.put('.trellis/.version','0.0.1');
- for(const entry of ['task.py','get_context.py','add_session.py'])f.ok(entry,['--help'],env);
- f.ok('get_context.py',['--json'],env);f.ok('get_context.py',[],env);f.ok('task.py',['current','--json'],env);f.ok('add_session.py',['--title','Offline','--no-commit'],env);
+ for(const entry of ['task.py','get_context.py'])f.ok(entry,['--help'],env);
+ f.ok('get_context.py',['--json'],env);f.ok('get_context.py',[],env);f.ok('task.py',['current','--json'],env);
  const walk=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?[e.name,...walk(join(dir,e.name))]:[e.name]);assert.ok(!walk(join(f.root,'.trellis')).some(n=>n==='__pycache__'||n.startsWith('update-check-')));
 });
 
@@ -240,11 +233,6 @@ test('real runtime rejects oversized/nonregular task records and direct library 
  rmSync(join(f.root,path,'task.json'));mkdirSync(join(f.root,path,'task.json'));assert.notEqual(start(f,path).status,0);
 });
 
-test('external allowed store journal never guesses a local task basename or commits external files',t=>{
- const f=fixture(t);f.ok('init_developer.py',['Dev']);const path=f.task('same');const store=mkdtempSync(join(tmpdir(),'pi-journal-store-'));t.after(()=>rmSync(store,{recursive:true,force:true}));cpSync(join(f.root,'.trellis/tasks'),store,{recursive:true});rmSync(join(f.root,'.trellis/tasks'),{recursive:true});symlinkSync(store,join(f.root,'.trellis/tasks'));f.git('add','.');f.git('commit','-qm','baseline');
- writeFileSync(join(store,'same/output.md'),'external output');f.pointer('own',path);f.ok('add_session.py',['--title','External store']);assert.doesNotMatch(f.git('diff-tree','--no-commit-id','--name-only','-r','HEAD'),/tasks|output/);assert.equal(readFileSync(join(store,'same/output.md'),'utf8'),'external output');
-});
-
 test('runtime baseline hashes, import closure, unchanged native move and Python 3.10 syntax are reproducible',t=>{
  const metadata=JSON.parse(readFileSync(resolve(pkg,'resources/runtime-baseline.json'),'utf8'));
  const digest=data=>createHash('sha256').update(data).digest('hex');
@@ -254,7 +242,7 @@ test('runtime baseline hashes, import closure, unchanged native move and Python 
  const canonical=`{"files":${JSON.stringify(body.files)},"schemaVersion":${body.schemaVersion}}`;
  assert.equal(metadata.releaseId,'pi-trellis-runtime-v1-'+digest(canonical));
  assert.equal(Object.keys(metadata.upstream.sourceHashes).length,28);assert.equal(metadata.upstream.version,'0.6.16');assert.equal(metadata.pythonMinimum,'3.10');assert.ok(!existsSync(resolve(pkg,'python')));
- const r=spawnSync(python,['-B','-c',`import ast,json\nfrom pathlib import Path\nroot=Path('runtime')\nseen=set();pending=['task.py','get_context.py','add_session.py','init_developer.py','get_developer.py','common/__init__.py']\nwhile pending:\n name=pending.pop()\n if name in seen: continue\n seen.add(name)\n tree=ast.parse((root/name).read_text(),feature_version=(3,10))\n compile(tree,name,'exec')\n for n in ast.walk(tree):\n  if not isinstance(n,ast.ImportFrom): continue\n  module=n.module or ''\n  if n.level: module='common.'+module\n  if module=='common': module='common.__init__'\n  if module.startswith('common.'):\n   target=module.replace('.','/')+'.py'\n   assert (root/target).is_file(),target\n   pending.append(target)\nfor path in root.rglob('*.py'):\n ast.parse(path.read_text(),feature_version=(3,10))\n compile(path.read_text(),str(path),'exec')\nassert {p.relative_to(root).as_posix() for p in (root/'common').glob('*.py')} <= seen\nprint(len(seen))`],{cwd:pkg,encoding:'utf8'});assert.equal(r.status,0,r.stderr);assert.ok(Number(r.stdout)>=24);
+ const r=spawnSync(python,['-B','-c',`import ast,json\nfrom pathlib import Path\nroot=Path('runtime')\nseen=set();pending=['task.py','get_context.py','init_developer.py','get_developer.py','common/__init__.py']\nwhile pending:\n name=pending.pop()\n if name in seen: continue\n seen.add(name)\n tree=ast.parse((root/name).read_text(),feature_version=(3,10))\n compile(tree,name,'exec')\n for n in ast.walk(tree):\n  if not isinstance(n,ast.ImportFrom): continue\n  module=n.module or ''\n  if n.level: module='common.'+module\n  if module=='common': module='common.__init__'\n  if module.startswith('common.'):\n   target=module.replace('.','/')+'.py'\n   assert (root/target).is_file(),target\n   pending.append(target)\nfor path in root.rglob('*.py'):\n ast.parse(path.read_text(),feature_version=(3,10))\n compile(path.read_text(),str(path),'exec')\nassert {p.relative_to(root).as_posix() for p in (root/'common').glob('*.py')} <= seen\nprint(len(seen))`],{cwd:pkg,encoding:'utf8'});assert.equal(r.status,0,r.stderr);assert.ok(Number(r.stdout)>=24);
  // Built into this preset: the resource closure is the plugin directory itself, not a separately packed package.
  for(const path of ['resources/runtime-baseline.json','licenses/trellis-AGPL-3.0.txt','licenses/pi-trellis-MIT.txt'])assert.ok(existsSync(resolve(pkg,path)),path);
 });
@@ -302,14 +290,11 @@ test('archive destination links/collisions fail before status, child or session 
  assert.deepEqual(readFileSync(join(f.root,path,'task.json')),before);assert.deepEqual(readFileSync(join(f.root,'.trellis/.runtime/sessions/own.json')),pointerBefore);
 });
 
-test('developer identity/workspace symlinks preserve external identity and history',t=>{
- const f=fixture(t),external=mkdtempSync(join(tmpdir(),'pi-identity-victim-'));t.after(()=>rmSync(external,{recursive:true,force:true}));
- const identity=join(external,'identity');writeFileSync(identity,'name=Dev\n');symlinkSync(identity,join(f.root,'.trellis/.developer'));
- assert.notEqual(f.run('get_developer.py').status,0);assert.notEqual(f.run('init_developer.py',['Dev']).status,0);assert.equal(readFileSync(identity,'utf8'),'name=Dev\n');assert.ok(!existsSync(join(f.root,'.trellis/workspace')));
- rmSync(join(f.root,'.trellis/.developer'));
- for(const route of ['.trellis/workspace','.trellis/workspace/Dev']){
-  rmSync(join(f.root,'.trellis/workspace'),{recursive:true,force:true});mkdirSync(join(f.root,route,'..'),{recursive:true});symlinkSync(external,join(f.root,route));assert.notEqual(f.run('init_developer.py',['Dev']).status,0);assert.ok(!existsSync(join(f.root,'.trellis/.developer')));assert.deepEqual(readdirSync(external),['identity']);
- }
+test('legacy workspace is preserved and never used by identity initialization',t=>{
+ const f=fixture(t),external=mkdtempSync(join(tmpdir(),'pi-legacy-workspace-'));t.after(()=>rmSync(external,{recursive:true,force:true}));
+ writeFileSync(join(external,'keep.md'),'legacy');symlinkSync(external,join(f.root,'.trellis/workspace'));
+ f.ok('init_developer.py',['Dev']);assert.equal(readFileSync(join(f.root,'.trellis/.developer'),'utf8').startsWith('name=Dev\n'),true);assert.ok(existsSync(join(f.root,'.trellis/workspace')));assert.deepEqual(readdirSync(external),['keep.md']);
+ assert.ok(!existsSync(resolve(pkg,'runtime/add_session.py')));assert.ok(!existsSync(resolve(pkg,'resources/templates/journal.gitattributes')));assert.ok(!existsSync(resolve(pkg,'resources/templates/workspace-index.md')));
 });
 
 test('recorded native provenance keeps its historical source record and derived sources retain AGPL notices',()=>{
@@ -344,7 +329,7 @@ test('task directories carry an assignee suffix and slug lookups resolve the cur
  create('--slug','a-dup');create('--slug','b-dup');const both=f.run('task.py',['active','dup']);assert.notEqual(both.status,0);assert.match(both.stderr,/ambiguous/);
 });
 
-test('protected branches warn on create, skip branch recording and skip archive/journal commits only when configured',t=>{
+test('protected branches warn on create, skip branch recording and skip archive commits only when configured',t=>{
  const f=fixture(t);f.ok('init_developer.py',['Dev']);f.git('add','.');f.git('commit','-qm','baseline');const main=f.git('rev-parse','--abbrev-ref','HEAD');
  const create=slug=>f.run('task.py',['create','Title','--description','d','--no-start','--slug',slug]);
  const unconfigured=create('plain');assert.equal(unconfigured.status,0);assert.doesNotMatch(unconfigured.stderr,/protected/);
@@ -355,7 +340,6 @@ test('protected branches warn on create, skip branch recording and skip archive/
  const started=f.ok('task.py',['start',guarded,'--allow-empty-context']);assert.match(started.stderr,/protected branch; task branch not recorded/);assert.equal(JSON.parse(readFileSync(join(f.root,guarded,'task.json'))).branch,null);
  f.git('add','.');f.git('commit','-qm','tasks');const before=f.git('rev-parse','HEAD');
  const archived=f.ok('task.py',['archive',guarded,'--skip-branch-validation']);assert.match(archived.stderr,/protected branch .* skipping git stage\/commit/);assert.equal(f.git('rev-parse','HEAD'),before);assert.ok(f.git('status','--porcelain').includes('archive/'));
- f.pointer('own',plain);const journal=f.ok('add_session.py',['--title','Protected journal']);assert.match(journal.stderr,/protected branch .* skipping git stage\/commit/);assert.equal(f.git('rev-parse','HEAD'),before);
  f.git('add','-A');f.git('commit','-qm','manual');f.git('checkout','-q','-b','feature/x');assert.doesNotMatch(create('feature').stderr,/protected/);
  f.put('.trellis/config.yaml','protected_branches:\n  - feature/*\n');assert.match(create('glob').stderr,/'feature\/x' is protected/);
  f.put('.trellis/config.yaml','protected_branches: feature/x\nprotect_default_branch: maybe\n');const invalid=create('invalid');assert.equal(invalid.status,0);assert.match(invalid.stderr,/ignoring `protected_branches`/);assert.match(invalid.stderr,/invalid protect_default_branch/);assert.doesNotMatch(invalid.stderr,/is protected/);

@@ -353,6 +353,7 @@ export function inspect(rootInput: string): Inspection {
 			}
 		}
 		const workspace = checkedPath(root, ".trellis/workspace");
+		let workspaceExists = true;
 		try {
 			const entries = readdirSync(workspace, { withFileTypes: true });
 			if (entries.length > 512) throw new Error("Workspace candidate inventory exceeds 512 entries");
@@ -361,7 +362,8 @@ export function inspect(rootInput: string): Inspection {
 				try { validateUsername(entry.name); checkedPath(root, `.trellis/workspace/${entry.name}`); if (result.workspaces.length < 20) result.workspaces.push(entry.name); }
 				catch { if (result.diagnostics.length < 24) result.diagnostics.push("Skipped unsafe workspace candidate (invalid name or symlink)."); }
 			}
-		} catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+		} catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; workspaceExists = false; }
+		if (workspaceExists && result.diagnostics.length < 24) result.diagnostics.push("Session journals have been removed; .trellis/workspace/ is no longer used and will not be deleted automatically.");
 		const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
 		try {
 			const suggestion = execFileSync("git", ["config", "user.name"], { cwd: root, env: { ...env, GIT_OPTIONAL_LOCKS: "0" }, encoding: "utf8", timeout: 3000, maxBuffer: 4096 }).replace(/\r?\n$/, "");
@@ -372,7 +374,7 @@ export function inspect(rootInput: string): Inspection {
 }
 
 const templateTargets: Record<string, string> = {
-	"workflow.md": ".trellis/workflow.md", "config.yaml": ".trellis/config.yaml", "trellis.gitignore": ".trellis/.gitignore", "workspace-index.md": ".trellis/workspace/index.md",
+	"workflow.md": ".trellis/workflow.md", "config.yaml": ".trellis/config.yaml", "trellis.gitignore": ".trellis/.gitignore",
 	"spec/index.md": ".trellis/spec/index.md", "spec/guides/index.md": ".trellis/spec/guides/index.md", "spec/guides/code-reuse-thinking-guide.md": ".trellis/spec/guides/code-reuse-thinking-guide.md", "spec/guides/cross-layer-thinking-guide.md": ".trellis/spec/guides/cross-layer-thinking-guide.md",
 };
 export function template(path: string, reader: ProvenanceReader = defaultProvenanceReader): Buffer {
@@ -407,12 +409,6 @@ export function projectRevision(root: string): string | null {
 		const value = execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: root, env: { ...env, GIT_OPTIONAL_LOCKS: "0" }, encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] }).trim();
 		return /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value) ? value : null;
 	} catch { return null; }
-}
-export function journalAttributes(attributes: Buffer | undefined, rule: Buffer): Buffer {
-	const lines = attributes?.toString("utf8").split(/\r?\n/).filter(line => line.trim() && !line.trim().startsWith("#")) ?? [];
-	const exact = lines.filter(line => line.trim().split(/\s+/)[0] === ".trellis/workspace/*/journal-*.md");
-	if (exact.length > 1 || exact.some(line => line.trim() !== rule.toString("utf8").trim()) || lines.some(line => /journal|\*/.test(line.split(/\s+/)[0]) && /(?:^|\s)[!-]?merge(?:=|\s|$)/.test(line) && !/\smerge=union\s*$/.test(line))) throw new Error("Conflicting journal merge attributes");
-	return exact.length ? attributes! : Buffer.concat([attributes ?? Buffer.alloc(0), Buffer.from(attributes?.length && attributes.at(-1) !== 10 ? "\n" : ""), rule]);
 }
 function skeleton(root: string, user: string, stamp: string, operation: InitPlan["operation"]) {
 	if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(stamp) || !Number.isFinite(Date.parse(stamp))) throw new Error("Invalid initialization timestamp");
@@ -459,8 +455,7 @@ function validatePlan(plan: InitPlan, verifyExisting = true): void {
 	if (!stamp) throw new Error("Missing canonical developer output");
 	const generated = skeleton(plan.root, plan.user, stamp, plan.operation);
 	requireOutput(".trellis/.developer", generated.developer[".developer"], "identity");
-	for (const name of ["journal-1.md", "index.md"]) requireOutput(`.trellis/workspace/${plan.user}/${name}`, generated.developer[name], "workspace", true);
-	for (const [name, value] of [["task.json", json(generated.task)], ["prd.md", template(`tasks/${plan.operation === "initialize" ? "bootstrap" : "join"}-prd.md`)] ] as const) {
+		for (const [name, value] of [["task.json", json(generated.task)], ["prd.md", template(`tasks/${plan.operation === "initialize" ? "bootstrap" : "join"}-prd.md`)] ] as const) {
 		if (plan.taskReused) {
 			allowed.add(`${plan.task}/${name}`);
 			if (seen.has(`${plan.task}/${name}`) || !plan.guards[`${plan.task}/${name}`]) throw new Error("Reused task cannot authorize writes");
@@ -481,7 +476,7 @@ function validatePlan(plan: InitPlan, verifyExisting = true): void {
 		for (const [path, resource] of Object.entries(templates)) requireOutput(path, readFileSync(checkedPath(packageRoot, resource.source)), "template");
 		requireOutput(MANIFEST, json({ schemaVersion: 4, runtimeReleaseId: plan.releaseId, files: resources, templates, skills } satisfies InstalledManifest), "manifest");
 		if (plan.actions.at(-1)?.path !== MANIFEST) throw new Error("Manifest must publish after required outputs");
-		for (const [path, source] of [["AGENTS.md", "agents-block.md"], [".gitignore", "root.gitignore-block.txt"], [".gitattributes", "journal.gitattributes"]]) {
+		for (const [path, source] of [["AGENTS.md", "agents-block.md"], [".gitignore", "root.gitignore-block.txt"]]) {
 			allowed.add(path);
 			if (!Object.hasOwn(plan.guards, path)) throw new Error("Missing root file guard");
 			const action = seen.get(path);
@@ -499,8 +494,7 @@ function validatePlan(plan: InitPlan, verifyExisting = true): void {
 			const prefix = output.subarray(0, output.length - block.length);
 			const originals = [prefix, ...(prefix.at(-1) === 10 ? [prefix.subarray(0, prefix.length - 1)] : [])];
 			if (action.original === null ? prefix.length !== 0 : !originals.some(value => digest(value) === action.original!.sha256)) throw new Error("Root recovery would replace user bytes");
-			if (path === ".gitattributes" && !journalAttributes(prefix, block).equals(output)) throw new Error("Invalid root attribute append");
-			if (path !== ".gitattributes" && /TRELLIS:|pi-trellis:ignore:/.test(prefix.toString("utf8"))) throw new Error("Root recovery cannot append duplicate or unknown managed blocks");
+						if (/TRELLIS:|pi-trellis:ignore:/.test(prefix.toString("utf8"))) throw new Error("Root recovery cannot append duplicate or unknown managed blocks");
 		}
 	} else {
 		if (verifyExisting) {
@@ -522,8 +516,7 @@ function verifyOutputs(plan: InitPlan, beforeManifest = false): void {
 		if (!same(fingerprint(plan.root, action.path), { sha256: digest(Buffer.from(action.output, "base64")) })) throw new Error(`Initialization output is missing or modified: ${action.path}`);
 	}
 	if (plan.taskReused) reusedTask(plan.root, plan.task, plan.user, plan.task.split("/00-")[1]);
-	for (const name of ["journal-1.md", "index.md"]) if (!bytes(plan.root, `.trellis/workspace/${plan.user}/${name}`)) throw new Error("Initialization workspace output is missing");
-}
+	}
 function recheck(plan: InitPlan, retry: boolean): void {
 	for (const [path, original] of Object.entries(plan.guards)) {
 		const actual = fingerprint(plan.root, path);
@@ -575,14 +568,11 @@ export function plan(rootInput: string, userInput: string): InitPlan | undefined
 		for (const [path, source, start, end] of [["AGENTS.md", "agents-block.md", "<!-- TRELLIS:START -->", "<!-- TRELLIS:END -->"], [".gitignore", "root.gitignore-block.txt", "# pi-trellis:ignore:start", "# pi-trellis:ignore:end"]]) {
 			add(path, appendBlock(bytes(root, path), template(source), start, end), "root");
 		}
-		add(".gitattributes", journalAttributes(bytes(root, ".gitattributes"), template("journal.gitattributes")), "root");
 	}
 	const generated = skeleton(root, user, new Date().toISOString(), operation);
 	add(".trellis/.developer", generated.developer[".developer"], "identity");
 	const workspacePath = `.trellis/workspace/${user}`;
-	let workspaceReused = false;
-	try { workspaceReused = lstatSync(checkedPath(root, workspacePath)).isDirectory(); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-	for (const name of ["journal-1.md", "index.md"]) add(`${workspacePath}/${name}`, generated.developer[name], "workspace", true);
+	const workspaceReused = false;
 	const task = `.trellis/tasks/00-${operation === "initialize" ? "bootstrap-guidelines" : `join-${usernameSlug(user)}`}`;
 	let taskReused = false;
 	try {

@@ -1,6 +1,6 @@
 import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
 import { dirname } from "node:path";
-import { checkedPath, defaultTemplates, digest, inspect, journalAttributes, packageResources, packageRoot, packageSkills, projectRevision, replaceBlock, SKILL_ROOT, skillFolder, skillFolderEntries, template, validateManifest, verifyRuntime, type Fingerprint, type InstalledManifest } from "./engine.ts";
+import { checkedPath, defaultTemplates, digest, inspect, packageResources, packageRoot, packageSkills, projectRevision, replaceBlock, SKILL_ROOT, skillFolder, skillFolderEntries, template, validateManifest, verifyRuntime, type Fingerprint, type InstalledManifest } from "./engine.ts";
 import { atomicFile, equal, read, stamp } from "./resources.ts";
 import { reviewSkills } from "./skills.ts";
 
@@ -57,7 +57,6 @@ export function adoptPlan(rootInput: string): AdoptPlan {
   const before = stamp(root, path), existing = read(root, path);
   add(path, replaceBlock(existing, template(source), start, end), existing?.includes(start) ? "Replace block" : before ? "Append block" : "Create");
  }
- add(".gitattributes", journalAttributes(read(root, ".gitattributes"), template("journal.gitattributes")), "Append journal attribute");
  function legacy(path: string) { value.legacy.push(path); }
  for (const path of [".trellis/.version", ".trellis/.template-hashes.json", ".pi/.pi-trellis-hashes.json", ".trellis/agents"]) {
   try { lstatSync(checkedPath(root, path)); legacy(path); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
@@ -93,7 +92,7 @@ function assertAdoptedSkillFoldersOwned(value: AdoptPlan): void {
 export function adoptionSummary(value: AdoptPlan): string {
  return [`Project: ${value.root}`, "Adopt existing project", ...value.rows.map(r => `${r.state}  ${r.path}`), ...value.legacy.slice(0, 256).map(path => `Legacy — left in place: ${path}`), ...(value.legacy.length > 256 ? [`${value.legacy.length - 256} additional legacy paths omitted.`] : []), ...ADOPTION_NOTES].join("\n");
 }
-const ADOPTION_NOTES = ["Runtime scripts, roles and managed root blocks are replaced without backups. Nothing is deleted.", "Existing workflow, config, spec, tasks, journals and identity are preserved.", "Skills install only into absent .pi/skills folders; existing same-name folders are kept and reported by Update resources."];
+const ADOPTION_NOTES = ["Runtime scripts, roles and managed root blocks are replaced without backups. Nothing is deleted.", "Existing workflow, config, spec, tasks and identity are preserved.", "Skills install only into absent .pi/skills folders; existing same-name folders are kept and reported by Update resources."];
 /** Native dialogs render every title line without a viewport, so confirmation stays counted, not enumerated. */
 export function adoptionDialog(value: AdoptPlan): string {
  const counts = new Map<string, number>();
@@ -101,7 +100,7 @@ export function adoptionDialog(value: AdoptPlan): string {
  const field = (key: string, text: string) => `${(key + ":").padEnd(11)}${text}`;
  return ["Confirm · Adopt project", field("Project", value.root.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, char => `\\u{${char.codePointAt(0)!.toString(16)}}`)),
   field("Changes", [...counts].map(([state, count]) => `${state} ${count}`).join(" · ") || "none"),
-  field("Keeps", "workflow, config, spec, tasks, journals and identity"),
+  field("Keeps", "workflow, config, spec, tasks and identity"),
   field("Backup", "none — runtime scripts, roles and managed root blocks are replaced; nothing is deleted"),
   field("Skills", "installed only where absent; existing skill folders are kept"),
   field("Legacy", `${value.legacy.length} path${value.legacy.length === 1 ? "" : "s"} left in place`)].join("\n");
