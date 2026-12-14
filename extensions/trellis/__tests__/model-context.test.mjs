@@ -35,6 +35,9 @@ function host(t, options={}) {
   assert.deepEqual(Object.keys(first.sections),['trellis-rules']);
   assert.match(first.result.message.content,/<session-overview>[\s\S]*(?:Active tasks at startup:|No active tasks at startup\.)[\s\S]*Trellis CLI/);
   assert.match(first.result.message.content,/Project root \(materials\/CLI and product code\)/);
+  assert.match(first.result.message.content,/Session switching: \/cd <dir>/);
+  assert.match(first.result.message.content,/trellis_worktree_enter/);
+  assert.doesNotMatch(first.result.message.content,/--task <task>|Before the first managed operation|Journal:/);
   assert.doesNotMatch(first.result.message.content,/Developer:|(?:Source )?Git:|<trellis-workflow>/);
   assert.doesNotMatch(first.sections['trellis-rules'],/SnapshotDeveloper|context-test|Journal:/);
   assert.ok(hasTrellisStartup(f.branch,f.root));assert.match(latestTrellisState(f.branch,f.root),/No active task/);

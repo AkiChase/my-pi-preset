@@ -9,6 +9,7 @@
 ## 本仓库自带
 
 - [Session Name](extensions/session-name.md)
+- [Session CD：原地切换会话目录](extensions/session-cd.md)
 - [Cache Panel：逐请求缓存用量](extensions/cache-panel.md)
 - [Clear Thinking：手动清理会话思考](extensions/clear-thinking.md)
 - [Response Trace：按规则记录 LLM 响应信息](extensions/response-trace.md)

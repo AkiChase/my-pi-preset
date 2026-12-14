@@ -616,13 +616,13 @@ function renderOverview(root: string, key: string, context: TrellisContext | und
 		`  ${PYTHON} ./.trellis/scripts/get_context.py --mode phase --step <N.N>`,
 		`  ${PYTHON} ./.trellis/scripts/get_context.py --mode packages`,
 		...(role ? [
-			`Task execution role: ${role}; work only in the supplied execution directory and approved task scope.`,
-			"Directly and fully read source task artifacts, workflow, role JSONL and selected references in the supplied order; paginate truncated reads. Path/hash facts are not a complete-injection/read proof.",
+			`Task execution role: ${role}; work only in the current checkout and approved task scope.`,
+			"Directly and fully read current-checkout task artifacts, workflow, role JSONL and selected references in the supplied order; paginate truncated reads. Path/hash facts are not a complete-injection/read proof.",
 		] : [
-			existsSync(scriptPath(root, "worktree.py")) ? "Worktree management: python3 .trellis/scripts/worktree.py <command> --task <task>; use --help, preview then approved --confirm." : "Worktree CLI not deployed (python3 .trellis/scripts/worktree.py): explicit install/update required; no automatic repair.",
-			"Dispatch/stop: trellis_dispatch runs roles concurrently in the current checkout. Main coordinates overlapping edits and phases.",
-			"Never use temporary worktree isolation for task materials that exist only in the current checkout.",
-			existsSync(protocolPath) ? `Before the first managed operation, read protocol: ${protocolPath}` : `Worktree protocol missing: ${protocolPath}; explicitly repair package installation before management.`,
+			existsSync(scriptPath(root, "worktree.py")) ? "Worktree management: python3 .trellis/scripts/worktree.py <create|init|list|remove|cleanup-legacy>; use --help, preview then approved --confirm." : "Worktree CLI not deployed (python3 .trellis/scripts/worktree.py): explicit install/update required; no automatic repair.",
+			"Session switching: /cd <dir> changes this session's directory in place; trellis_worktree_enter creates or enters an approved worktree and continues the same session.",
+			"Dispatch/stop: trellis_dispatch runs roles concurrently in the current checkout with isolation off. Main coordinates overlapping edits and phases.",
+			existsSync(protocolPath) ? `Before the first worktree operation, read protocol: ${protocolPath}` : `Worktree protocol missing: ${protocolPath}; explicitly repair package installation before management.`,
 		]),
 		`Trellis CLI calls use TRELLIS_CONTEXT_ID=${key}; pi-trellis scopes each bash call explicitly.`,
 	);
@@ -1151,7 +1151,7 @@ export default function (pi: ExtensionAPI): void {
 			const input = event.input as { subagent_type?: unknown; prompt?: unknown; isolation?: unknown };
 			if (!isTrellisRole(input.subagent_type) || typeof input.prompt !== "string") return;
 			// Ordinary subagent_run cannot promise task materials from a separately-created temporary tree.
-			if (input.isolation === "worktree") return { block: true, reason: "pi-trellis task agents need the current prepared checkout. Temporary worktree isolation cannot see its uncommitted task materials; no agent was started." };
+			if (input.isolation === "worktree") return { block: true, reason: "pi-trellis task agents must use the current checkout so they can read its uncommitted task materials. Use trellis_worktree_enter or /cd first when another checkout owns the task; no agent was started." };
 			if (roleBySession.has(current.identity)) return { block: true, reason: "Task roles must not recursively dispatch other roles; return findings to main." };
 			const task = await sessionTask(current);
 			if (taskErrors.has(cacheKeyFor(current.root, current.key))) throw new Error(taskErrors.get(cacheKeyFor(current.root, current.key)));

@@ -14,7 +14,7 @@
 
 1. 确认 `Project` 显示的路径是你要初始化的项目。
 2. 选择 `Initialize project`。
-3. 选择或输入你的名字，它用来区分不同人的工作记录。
+3. 选择或输入你的名字，它用于任务元数据和开发者身份。
 4. 查看将要写入的内容，确认。
 
 取消或只看菜单不会写任何文件。完成后按提示 `/reload` 或开新会话，Trellis 的技能才会被加载；Trellis 不会自动 reload。
@@ -26,7 +26,6 @@
 | `.trellis/workflow.md` | 工作流程规则，可以按项目需要修改 |
 | `.trellis/spec/` | 项目开发规范的入口，之后再按项目实际情况补充 |
 | `.trellis/tasks/` | 任务目录 |
-| `.trellis/workspace/` | 每个人的工作记录 |
 | `.trellis/scripts/` | Trellis 使用的脚本 |
 | `.pi/agents/` | 实现、检查、研究三个角色 |
 | `.pi/skills/` | Trellis 的技能，由 Pi 按项目技能加载 |

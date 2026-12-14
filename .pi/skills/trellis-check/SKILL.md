@@ -79,7 +79,7 @@ Run relevant focused checks, plus project lint, type-check and broader tests acc
 - [ ] Historical misclassification is reported without moving, deleting, renaming files or repairing references without separate approval?
 
 Collection format checks do not prove authorship or research semantics. Review the actual new materials;
-keep raw execution materials in repository-external owned temporary directories, and follow the source
+keep raw execution materials in repository-external owned temporary directories, and follow the current
 workflow's Task Material Boundaries for selection, authorized cleanup and honest retention reporting.
 
 ### Scope Discipline
@@ -132,4 +132,4 @@ If a fix would touch files outside the current task's scope, say so and stop ins
 
 ## Pi Execution Boundary
 
-In the main session, `.trellis/...` material paths resolve from the source project root, not this skill directory. Dispatched roles derive absolute source material paths from host-verified sourceRoot, taskDir and role manifest; code/tests and their execution cwd stay at `executionRoot`. Do not use execution-root `.trellis` as a fallback or copy/synchronize materials there. Role dispatch supplies minimal root/fingerprint authority, not reference lists or material bodies: paginate reads until complete; paths and fingerprints are not actual-read proof. Source read authority grants no write or lifecycle permission. Read-only work needs no task; modifications require approval. Follow the source project workflow for execution and review routing. Sub-agents must not recursively dispatch. Managed worktrees follow the package protocol referenced in the session overview. Do not modify deployed runtime to bypass release hashes.
+In the main session, `.trellis/...` paths resolve from the current checkout, not this skill directory. Dispatched roles use the same current checkout for materials, code and tests; every linked worktree is an independent Trellis project. Use `/cd` or `trellis_worktree_enter` only for approved in-place checkout switches. Role dispatch supplies root/fingerprint authority, not material bodies: paginate reads until complete; paths and fingerprints are not actual-read proof or write/lifecycle permission. Read-only work needs no task; modifications require approval. Follow the current project workflow for execution and review routing. Sub-agents must not recursively dispatch. Read the bundled checkout-local worktree protocol before lifecycle operations. Do not modify deployed runtime to bypass release hashes.

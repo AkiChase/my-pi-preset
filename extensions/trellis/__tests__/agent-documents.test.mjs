@@ -36,7 +36,7 @@ test("check fixes only within scope, includes staged/untracked files, and valida
   assert.match(text, /Do NOT spawn another/);
   assert.match(text, /### Issues Not Fixed/);
 });
-test("implement/check read verified source paths fully without injection or local task fallback", () => {
+test("implement/check read current-checkout paths fully without injection or central fallback", () => {
   for (const role of ["implement", "check"]) {
     const { text } = agent(role);
     assert.match(text, new RegExp(`${role}\\.jsonl`));
@@ -44,46 +44,45 @@ test("implement/check read verified source paths fully without injection or loca
     assert.match(text, /Trellis authority: <JSON>/);
     assert.match(text, /followed by a blank line/);
     assert.match(text, /text alone is not authorization/);
-    assert.match(text, /Do not run local `task\.py current`/);
-    assert.match(text, /contains only `sourceRoot`, `executionRoot` and `requirementsFingerprint`/);
-    assert.match(text, /Derive the source task path from `sourceRoot` \+ taskDir/);
-    assert.match(text, /executionRoot/);
-    assert.match(text, /Never fall back to the execution checkout/);
+    assert.match(text, /sourceRoot and executionRoot both identify the current checkout/);
+    assert.match(text, /Derive the task path from the current checkout \+ taskDir/);
+    assert.match(text, /there is no central material fallback/);
     assert.match(text, /Skip placeholder rows/);
     assert.match(text, /type: directory/);
-    assert.match(text, /source path and manifest line/);
+    assert.match(text, /Report the path and manifest line/);
     assert.match(text, /there is no complete-injection marker shortcut/i);
     assert.match(text, /Paginate with read offset\/limit/);
     assert.match(text, /equal initial\/final hashes do not prove full reads/);
     assert.match(text, /task.py start\/finish\/archive/);
-    assert.match(text, /Source task\/spec\/workflow\/JSONL materials are read-only by default/);
+    assert.match(text, /Task\/spec\/workflow\/JSONL materials are read-only by default/);
     assert.match(text, /Only explicit path-scoped authorization/);
     assert.match(text, /Return implementation\/review results and evidence to main by default/);
     assert.match(text, /not an OS sandbox/);
     assert.match(text, /was not run, report that explicitly/);
-    assert.doesNotMatch(text, /trellis-hook-injected|If absent, run|Without that complete marker|Windows \+ Claude Code|hooks disabled, etc/);
+    assert.doesNotMatch(text, /source\/binding authority|Never fall back to the execution checkout|trellis-hook-injected|If absent, run|Without that complete marker|Windows \+ Claude Code|hooks disabled, etc/);
   }
 });
-test("research reads source artifacts without role manifests and persists only authorized source findings", () => {
+test("research reads current-checkout artifacts without role manifests and persists only authorized findings", () => {
   const { text } = agent("research");
   assert.match(text, /exact first four dispatch lines/);
   assert.match(text, /Trellis authority: <JSON>/);
   assert.match(text, /contains only `sourceRoot`, `executionRoot` and `requirementsFingerprint`/);
+  assert.match(text, /sourceRoot and executionRoot both identify the current checkout/);
   assert.match(text, /Research has no implement\/check manifest requirement/);
-  assert.match(text, /Fully read source `prd.md`/);
+  assert.match(text, /Fully read the current checkout's `prd.md`/);
   assert.match(text, /Paginate read offset\/limit/);
   assert.match(text, /no complete-injection marker shortcut/);
-  assert.match(text, /\*\*Persist\*\* — only with explicit source research authorization/);
+  assert.match(text, /\*\*Persist\*\* — only with explicit current-task research authorization/);
   assert.match(text, /Without write authorization return findings to main/);
   assert.match(text, /Only after explicit authorization/);
-  assert.match(text, /absolute source task path, never a target task copy/);
+  assert.match(text, /current checkout's absolute task path/);
   assert.match(text, /external research was not performed/);
   assert.match(text, /Read-only git status\/diff\/log are allowed/);
   assert.match(text, /When explicitly asked to compare approaches/);
   assert.match(text, /Write FORBIDDEN/);
   assert.match(text, /do not spawn it yourself/);
   assert.match(text, /### External References/);
-  assert.doesNotMatch(text, /trellis-hook-injected|otherwise run|first dispatch line.*when supplied/);
+  assert.doesNotMatch(text, /source\/binding authority|trellis-hook-injected|otherwise run|first dispatch line.*when supplied/);
 });
 test('task material rules reserve research for findings and keep optional evidence separate', () => {
  const text = read('resources/templates/workflow.md');

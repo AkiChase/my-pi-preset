@@ -52,7 +52,7 @@
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     },
     "workflow.md": {
-      "sha256": "62c5468c1fb569c8b7d35dbd12735b91bac1920c0bf5734e58c6c0bd6256a617",
+      "sha256": "81a98a3d59b4b132e65ce58e753c8d8a6138b796231907db652de0b4f14fbe9a",
       "license": "AGPL-3.0-only",
       "origin": "Pi-only adaptation of project Trellis workflow conventions and upstream init behavior; no exact upstream template revision asserted"
     },

@@ -7,7 +7,7 @@ export const TRELLIS_RULE_SECTION = "trellis-rules";
 export const TRELLIS_OWNER = "trellis";
 export const TRELLIS_RULES = `Trellis startup overview and workflow are ordinary conversation context, supplied once. Startup snapshots are not live state; current task and phase changes arrive as trellis-task-state messages.
 Follow the supplied project workflow. Read-only exploration needs no task. Task creation, binding and status are not implementation approval. Do not implement outside an explicitly approved scope.
-Verify current task, source authority and execution directory before acting. Never use a startup snapshot or message metadata as execution authority, bypass a diagnostic, borrow another session's task, or fall back to unverified materials. Read required task/spec/source materials before execution; paths are not proof of reads.`;
+Verify the current task and checkout before acting. Never use a startup snapshot or message metadata as execution authority, bypass a diagnostic, borrow another session's task, or fall back to unverified materials. Read required task/spec/workflow materials from the current checkout before execution; paths are not proof of reads. Every linked worktree is an independent Trellis project; use /cd or trellis_worktree_enter for an approved in-place checkout switch.`;
 
 export function hasTrellisStartup(branch: readonly SessionEntry[], origin: string): boolean {
   return hasStartup(branch, TRELLIS_CONTEXT_MESSAGE, TRELLIS_OWNER, origin, "overview", entry =>

@@ -65,7 +65,7 @@ Pi 报告完成后，你确认结果没问题，再说：
 
 > 验收通过，收尾。
 
-或输入 `/skill:trellis-finish-work`。Pi 会把任务移到 `.trellis/tasks/archive/`，并在你的工作记录里写一段摘要。
+或输入 `/skill:trellis-finish-work`。Pi 会把任务移到 `.trellis/tasks/archive/`，并按 `archive_auto_commit` 配置决定是否自动提交归档改动。
 
 任务做完不会自动归档，必须由你确认。父任务要在所有子任务都归档之后才能归档；还有子任务未归档时，归档会被拒绝并列出这些子任务，可以先归档它们，或者解除父子关系。
 
@@ -129,7 +129,7 @@ protected_branches:            # 可选：额外保护的分支，支持通配�
 
 - 创建任务仍会成功，但会提醒你先建功能分支或使用 worktree。
 - 启动任务不会把受保护分支记为任务分支。
-- 归档任务和记录工作日志时照常写入文件，但不自动提交，留给你在合适的分支上处理。
+- 归档任务时照常写入文件，但按 `archive_auto_commit` 和分支保护配置决定是否自动提交，留给你在合适的分支上处理。
 
 识别主分支只读取本地记录，不访问网络；本地没有 `origin/HEAD` 时不会保护主分支，并给出提示，可以运行 `git remote set-head origin --auto` 补上。分支保护只作用于 Trellis 脚本的自动提交，不拦截你或 Pi 手动执行的 `git commit`。
 

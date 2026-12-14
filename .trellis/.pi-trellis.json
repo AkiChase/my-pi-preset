@@ -168,17 +168,17 @@
       "source": "runtime/diagnostics.py"
     },
     ".pi/agents/trellis-implement.md": {
-      "sha256": "12f1c911dd37e9acf5b141db8e86c1a00cf0ef7c42f0c4fa308bb3708a1c6cd0",
+      "sha256": "964e0f0f5a24b327fdf34870d953e90c64f8f7b0e53bb901a010d3729710e2cf",
       "kind": "agent",
       "source": "agents/trellis-implement.md"
     },
     ".pi/agents/trellis-check.md": {
-      "sha256": "16223d185e7dc930ee39d04f63b9e1e7fe6d90e8ef717ceecda5c9f863db107b",
+      "sha256": "d764f2ee7b9098d014e49a44e5ccd75bc1f7cb7db08938caeb124495b297021b",
       "kind": "agent",
       "source": "agents/trellis-check.md"
     },
     ".pi/agents/trellis-research.md": {
-      "sha256": "2e07828ea804095c35f5799225a0702d4072719ff27b5f8e1f15c999eeece9c4",
+      "sha256": "7fcb3723ab23ef574896ff7d357fdd3cc5cac5b1843660790377e34a477bce06",
       "kind": "agent",
       "source": "agents/trellis-research.md"
     }
@@ -186,7 +186,7 @@
   "templates": {
     ".trellis/workflow.md": {
       "origin": "package-default",
-      "sha256": "62c5468c1fb569c8b7d35dbd12735b91bac1920c0bf5734e58c6c0bd6256a617",
+      "sha256": "81a98a3d59b4b132e65ce58e753c8d8a6138b796231907db652de0b4f14fbe9a",
       "source": "resources/templates/workflow.md"
     },
     ".trellis/config.yaml": {
@@ -222,23 +222,23 @@
   },
   "skills": {
     ".pi/skills/trellis-before-dev/SKILL.md": {
-      "sha256": "23b2373e4a5bd3940620ba2306eed7c8c0a3aa4482ad896d9ff88a31a351d92f",
+      "sha256": "4516367a241bc08e83f9a89491bd6ea9ab0cdc8034eb2c534b2750ae6cf2e910",
       "source": "skills/trellis-before-dev/SKILL.md"
     },
     ".pi/skills/trellis-brainstorm/SKILL.md": {
-      "sha256": "6667081bc922239bdc620b1a1686fe467906b46e290e8d44394b8db6d3604b20",
+      "sha256": "becb3467c1d8d0d3b623cfc1a1846224eff063e9da4c9fb3d14ac857a1267ac7",
       "source": "skills/trellis-brainstorm/SKILL.md"
     },
     ".pi/skills/trellis-break-loop/SKILL.md": {
-      "sha256": "cf1122fc554013d87fd957b3035a50321f528f97da059552c4110673d24ec943",
+      "sha256": "bcc7a2ac2dffb420ac5800fdada97a4519a797aa1412cea3737eeb149ea5381a",
       "source": "skills/trellis-break-loop/SKILL.md"
     },
     ".pi/skills/trellis-check/SKILL.md": {
-      "sha256": "513b2a00153517c5766a503319fcf3d406a3c7a71ecfa810bea3f10a5b56471f",
+      "sha256": "75fc3891414e6f6da848914a090027506dfe70a9703eb36a7d1466c15f1bdca3",
       "source": "skills/trellis-check/SKILL.md"
     },
     ".pi/skills/trellis-finish-work/SKILL.md": {
-      "sha256": "269ce2e08e3f600d88392f796447b417acac330d8692c6a3ad82482ad17c6ce7",
+      "sha256": "e2ca34c0bef247caacdc5b9e12ff9ef2ba034b5dca50b7b21e43929410f98de0",
       "source": "skills/trellis-finish-work/SKILL.md"
     },
     ".pi/skills/trellis-meta/references/customize-local/add-project-local-conventions.md": {
@@ -246,15 +246,15 @@
       "source": "skills/trellis-meta/references/customize-local/add-project-local-conventions.md"
     },
     ".pi/skills/trellis-meta/references/customize-local/change-agents.md": {
-      "sha256": "825479c6e02b879ab409f6235758e405ec372e0d5435b51cf66de73fc0a6d56e",
+      "sha256": "5d3d0e7d7bc202a85bb5fee5c747fcfc1da3c1569f3cfd821c77a81c0f994f7b",
       "source": "skills/trellis-meta/references/customize-local/change-agents.md"
     },
     ".pi/skills/trellis-meta/references/customize-local/change-context-loading.md": {
-      "sha256": "b455b3b3bae84c68009e97fb00961f047f2c124ec6893274f055287d92eeeef1",
+      "sha256": "5e6d414c73ba31eb33f0e279ec0ab2333f5d1b348786b2badb09af8eb818f4d9",
       "source": "skills/trellis-meta/references/customize-local/change-context-loading.md"
     },
     ".pi/skills/trellis-meta/references/customize-local/change-hooks.md": {
-      "sha256": "9201366ab15d2c279e5819fd6f054b20ae7c6aeeab6edfee21adff0eb0adfd8f",
+      "sha256": "61816a6f4e19078a691e2ca318b032a2dc641f1a479bcca514af6abd5fb25e28",
       "source": "skills/trellis-meta/references/customize-local/change-hooks.md"
     },
     ".pi/skills/trellis-meta/references/customize-local/change-skills-or-commands.md": {
@@ -282,7 +282,7 @@
       "source": "skills/trellis-meta/references/local-architecture/bundled-skills.md"
     },
     ".pi/skills/trellis-meta/references/local-architecture/context-injection.md": {
-      "sha256": "98db2e31337fd7eb7de8849c41296cc706465fa51209996240214475aec46b1f",
+      "sha256": "21c4082c043279ab872803cd043786ebfd29005ffafebaf14bdb565dd39c11d2",
       "source": "skills/trellis-meta/references/local-architecture/context-injection.md"
     },
     ".pi/skills/trellis-meta/references/local-architecture/generated-files.md": {
@@ -290,7 +290,7 @@
       "source": "skills/trellis-meta/references/local-architecture/generated-files.md"
     },
     ".pi/skills/trellis-meta/references/local-architecture/overview.md": {
-      "sha256": "467a251180e2111cd25f37cff6dc64792e2d4ddb6acccc3a980e5549d775fbf6",
+      "sha256": "511b4f826807bf81af102f0a8faa2444c82d74002f6f67972d296dbc32fdf3f8",
       "source": "skills/trellis-meta/references/local-architecture/overview.md"
     },
     ".pi/skills/trellis-meta/references/local-architecture/spec-system.md": {
@@ -298,7 +298,7 @@
       "source": "skills/trellis-meta/references/local-architecture/spec-system.md"
     },
     ".pi/skills/trellis-meta/references/local-architecture/task-system.md": {
-      "sha256": "c6121f103b6daf6c49662750ffd8b97bb13bb685a7c532536f63736e1e235479",
+      "sha256": "1baa746bf0431ad864aa11b3d7f780196e36722cae2f1972e6c45cd68592cc7c",
       "source": "skills/trellis-meta/references/local-architecture/task-system.md"
     },
     ".pi/skills/trellis-meta/references/local-architecture/workflow.md": {
@@ -310,11 +310,11 @@
       "source": "skills/trellis-meta/references/local-architecture/workspace-memory.md"
     },
     ".pi/skills/trellis-meta/references/platform-files/agents.md": {
-      "sha256": "2133fb3b70c48cf4985366aba0134160358096efd09b2751662f3a9446d7690f",
+      "sha256": "47edd9b07c32e9d32c09243906853f4edc6d1ead22879f630aaa483c164a8f9c",
       "source": "skills/trellis-meta/references/platform-files/agents.md"
     },
     ".pi/skills/trellis-meta/references/platform-files/hooks-and-settings.md": {
-      "sha256": "ea77f14bbdbf7953512a25d087f740029c1016c24ce54f6b9ae2b8535ae02937",
+      "sha256": "7cf54e1fc4be4addf252c371c059fd2142650f8aa1b6f582ee153aca7a72b1b4",
       "source": "skills/trellis-meta/references/platform-files/hooks-and-settings.md"
     },
     ".pi/skills/trellis-meta/references/platform-files/overview.md": {
@@ -330,7 +330,7 @@
       "source": "skills/trellis-meta/references/platform-files/skills-and-commands.md"
     },
     ".pi/skills/trellis-meta/SKILL.md": {
-      "sha256": "78e55183732cced03d8cd1f62704bbc7ac3dc2f7a598bd4cfb2736fb8063713f",
+      "sha256": "bc3c1f1f49cd65dd2f8ec92f14ffbff20fdc29db0f6de56ad569e27460f76fc9",
       "source": "skills/trellis-meta/SKILL.md"
     },
     ".pi/skills/trellis-spec-bootstrap/references/mcp-setup.md": {
@@ -350,15 +350,15 @@
       "source": "skills/trellis-spec-bootstrap/references/spec-writing.md"
     },
     ".pi/skills/trellis-spec-bootstrap/SKILL.md": {
-      "sha256": "84b2ee89e6dad8e1f5404b58b0a8e06876970eaca4898033a1ba7973dd62acb5",
+      "sha256": "a00576e2a0a2ef88ef78a240a23a346c0204ee58aec43207d2659ebc66f41ecc",
       "source": "skills/trellis-spec-bootstrap/SKILL.md"
     },
     ".pi/skills/trellis-start/SKILL.md": {
-      "sha256": "182a4ad833e7b06e47376bdc5ef02d8553516215bd5cb6237721c1a9c1ea66df",
+      "sha256": "56afef64652e7f5c94d487b59dc127a3363505d7f0ad1ad7a67a16d2e4c3a4ba",
       "source": "skills/trellis-start/SKILL.md"
     },
     ".pi/skills/trellis-update-spec/SKILL.md": {
-      "sha256": "b65aa563914628c77925be9a614329284507cd5ae0189e2e8a985934f34c0958",
+      "sha256": "ecc77e1f74c5ff88092764e6edaa778d91396baaa6d2058e89626806c69ffd91",
       "source": "skills/trellis-update-spec/SKILL.md"
     }
   }

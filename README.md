@@ -34,6 +34,7 @@ curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.
 | 插件 | 一句话介绍 |
 | --- | --- |
 | [Session Name](docs/extensions/session-name.md) | 自动评估会话标题，也可手动刷新并保护手动命名。 |
+| [Session CD](docs/extensions/session-cd.md) | 用 `/cd` 原地切换当前会话目录，保留会话身份与可复用的提示缓存前缀。 |
 | [Cache Panel](docs/extensions/cache-panel.md) | 通过 `/cache` 查看逐请求缓存柱状图、用量表格与关联响应详情。 |
 | [Clear Thinking](docs/extensions/clear-thinking.md) | 经确认永久清理全部会话分支的思考块与工具调用签名；相关最终错误仅提醒手动命令。 |
 | [Response Trace](docs/extensions/response-trace.md) | 按规则从响应头、provider 事件和回复中提取字段写入 session，并通过 `/trace` 多选复制为 JSONL。 |
@@ -45,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.
 | [Status Bar](docs/extensions/status-bar.md) | 汇总路径、Git、上下文、用量和扩展状态。 |
 | [SSE Normalize](docs/extensions/sse-normalize.md) | 规整 SSE 响应换行，减少特定流解析错误。 |
 | [Herdr State](docs/extensions/herdr-state.md) | 向 Herdr 上报 Pi 的工作、等待和空闲状态。 |
-| [Trellis](docs/extensions/trellis.md) | 按任务推进开发：先规划、经批准再分阶段实施检查，验收后归档。 |
+| [Trellis](docs/extensions/trellis.md) | 按任务推进开发，并用检出目录本地工作树隔离分支改动。 |
 | [Memory](docs/extensions/memory.md) | 记住项目偏好、约定与参考资料，按需读取。 |
 
 ### 第三方插件

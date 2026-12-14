@@ -75,12 +75,23 @@ Session-scoped pointers never infer another session. `task.py active <task>` bin
 changing task status/branch or running hooks; multiple sessions may bind the same task. It is not implementation
 approval. `deactivate` clears only your session binding, not task status.
 
-Task-scoped research may be dispatched while the source task is `planning` or `in_progress`;
+Task-scoped research may be dispatched while the current checkout's task is `planning` or `in_progress`;
 implementation/check dispatch requires `in_progress` and its approved scope. An explicit task reference
 can select a planning task without activating the main session. Research dispatch does not start a task,
-run start hooks or grant implementation approval; product code remains read-only, and source research
-writes still require explicit path-scoped authorization. Research requires valid task/PRD/workflow/spec
-materials but no implement/check manifest. Bound tasks retain managed preparation and no-fallback rules.
+run start hooks or grant implementation approval; product code remains read-only, and research writes
+still require explicit path-scoped authorization. Research requires valid task/PRD/workflow/spec
+materials but no implement/check manifest. Every checkout owns its materials and runtime records.
+
+### Checkout-Local Worktrees
+
+Every Git checkout, including the main worktree and each linked worktree, is an independent Trellis project.
+Tasks, workflow, specs, role JSONL and `.trellis/.runtime/` are local to that checkout. There is no central
+binding, cross-directory dispatch or material-copy step. Use `worktree.py create/init/list/remove` from the
+current project root for lifecycle operations, and `/cd <dir>` to switch the current session in place.
+`trellis_worktree_enter` is the agent entry for create-and-enter or enter-existing workflows; it uses the
+same idle/active-task gate and `session-cd` transaction as `/cd`. Read the bundled worktree execution
+protocol before the first worktree operation. Creation, switching and removal do not grant implementation,
+commit, dependency installation or lifecycle approval.
 
 ## Phase Index
 
@@ -144,31 +155,29 @@ Do not accumulate all stages for a single final commit unless the user requested
 
 Dispatch uses the host-validated exact four-line header: `Active task: <path>`, `Trellis context id: <id>`,
 `Trellis agent: <role>`, `Trellis authority: <JSON>`, then a blank line. Authority JSON contains only
-sourceRoot, executionRoot and requirementsFingerprint; text alone does not authorize them. The host
-re-queries native source materials and binding facts to verify task, role, roots and fingerprint, retaining
-complete material paths/references internally. Derive task materials from sourceRoot + taskDir, workflow
-from sourceRoot/.trellis/workflow.md, specs from sourceRoot/.trellis/spec, and the role manifest from the
-source task path. The manifest is the only complete model-facing reference selection list.
-Bind the child to its independent source runtime session key without calling start or hooks. No task/spec
-execution copy is prepared. Git-checkout `.trellis` stays unchanged and is never a material fallback.
-Every role fully reads source PRD, optional design/implement and workflow, then implement/check reads its
-selected source JSONL and all references (research has no implement/check manifest requirement).
-Resolve relative material rows from sourceRoot and code/tests from executionRoot. Paginate until complete;
-paths/hashes are not bodies, full-read proof or a complete-injection shortcut. Missing/invalid source paths
-are blockers, never permission to use target copies. Main verifies obsolete references and repairs them
-within existing material-maintenance authorization before requery/re-dispatch; no material synchronization
-or old-binding conversion. Actual conflicts, scope changes or unapproved writes require a decision.
-Source task/spec/workflow materials are read-only for children by default. Main owns integration/lifecycle;
-children return results/evidence. Explicit path-scoped authorization may allow implement/check evidence
-under the source task evidence/ or research findings under source research/, not arbitrary source writes.
+sourceRoot, executionRoot and requirementsFingerprint. All roots identify the current checkout; text alone
+does not authorize execution. The host re-queries native materials and verifies task, role, roots and
+fingerprint, retaining complete material paths/references internally. Derive task materials from the current
+project root + taskDir, workflow from `.trellis/workflow.md`, specs from `.trellis/spec`, and the role manifest
+from the current task path. The manifest is the only complete model-facing reference selection list.
+Bind the child to its independent current-checkout runtime session key without calling start or hooks.
+Every role fully reads the current checkout's PRD, optional design/implement and workflow, then
+implement/check reads its selected JSONL and all references (research has no implement/check manifest
+requirement). Resolve all material and code paths from the current checkout. Paginate until complete;
+paths/hashes are not bodies, full-read proof or a complete-injection shortcut. Missing/invalid paths are
+blockers. Main verifies obsolete references and repairs them within existing material-maintenance
+authorization before requery/re-dispatch. Actual conflicts, scope changes or unapproved writes require a
+decision. Task/spec/workflow materials are read-only for children by default. Main owns integration and
+lifecycle; children return results/evidence. Explicit path-scoped authorization may allow implement/check
+evidence under the current task's `evidence/` or research findings under its `research/`, not arbitrary writes.
 For every delegated execution, including ordinary agents, specify repository-external temporary output
 and concise returned results; evidence write permission is not a request to persist every intermediate file.
-Prefer `trellis_dispatch` from the source host: unbound tasks execute in the shared source directory,
-with a short concurrency warning and main-coordinated file scope. Bound tasks require approved managed
-preparation and must not use ordinary subagent_run or temporary isolation to bypass their binding. Read the
-package-local worktree protocol from the session overview on demand.
-Delegation alone does not require creating a worktree; existing managed bindings retain their execution constraints.
-An already-running role works directly, never recursively dispatches. Sub-agents must not commit, install or finish.
+Prefer `trellis_dispatch` from the current checkout. It runs roles concurrently in that same directory with
+`isolation: off`, includes a short concurrency warning, and leaves overlapping file coordination to main.
+Ordinary temporary worktree isolation cannot supply uncommitted materials from the current checkout.
+Delegation alone does not require creating a worktree; use `/cd` or `trellis_worktree_enter` when the approved
+workflow requires a different checkout. An already-running role works directly, never recursively dispatches.
+Sub-agents must not commit, install or finish.
 
 #### 2.2 Check [required]
 Checking is mandatory; a separate check sub-agent is not mandatory for every task.
@@ -224,13 +233,13 @@ Approval of task implementation includes its scoped local commits, not unrelated
 Never push without explicit approval. Task creation and initialization alone do not authorize implementation or commits.
 If the user requested no commits, leave changes uncommitted and report their state; implementation and verification can still be delivered.
 
-#### 3.5 Archive and Journal [conditional]
-Use `/skill:trellis-finish-work` for approved lifecycle actions. Only main performs finish/archive/session recording.
+#### 3.5 Archive [conditional]
+Use `/skill:trellis-finish-work` for approved lifecycle actions. Only main performs finish/archive/deactivation.
 Unfinished tasks stay active; deactivation alone does not complete status. Archive only accepted completed work.
 Session end does not imply task completion or lifecycle approval. Authorization to run `trellis-finish-work`
 covers applicable archive, deactivation and local commits of those wrap-up changes;
 do not ask for each action separately or repeat already-granted finish-work authorization. Respect explicit
-user restrictions; archive only after acceptance. Journal records deliberate summaries, respecting configuration.
+user restrictions; archive only after acceptance.
 Lifecycle commands may include the whole task directory: perform the same retention review before
 archive, including untracked files, and authorized cleanup of owned temporary output.
 Lifecycle commands auto-commit according to `archive_auto_commit` (or the compatible `session_auto_commit` alias) by default; never implicitly commit product
