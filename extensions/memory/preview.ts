@@ -1,57 +1,75 @@
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { MemoryError, METADATA_BYTES, TOPIC_BYTES, checkSecrets, parseHeader, validName } from "./policy.ts";
-import { openRead, utf8 } from "./paths.ts";
-import type { MemoryRecord, MemoryStore } from "./store.ts";
+import { MAX_FILE_READ_BYTES, MEMORY_DIRNAME, ARCHIVE_SUBDIR, normalizeTopic, parseTopicFileMarkdown, topicToRelativeFile } from "./layout.ts";
+import { assertInsideRoot, openRead, utf8 } from "./paths.ts";
+import { MemoryError, checkSecrets } from "./policy.ts";
+import type { MemoryStore, MemoryTopicDetail } from "./store.ts";
 
-export type MemoryDetail = Omit<MemoryRecord, "revision"> & { revision?: string; warning?: string };
-/** Local-only oversized preview. Never provides a partial revision or relaxes tool reads. */
-export function readDetail(store: MemoryStore, name: string): MemoryDetail {
-  try { return store.read(name); }
-  catch (error) { if (!(error instanceof MemoryError) || error.code !== "size") throw error; }
-  validName(name);
-  const path = join(store.directory, `${name}.md`);
-  const fd = openRead(path);
+export type TopicDetailPreview = MemoryTopicDetail & { warning?: string };
+
+/** Bounded detail read for TUI/command viewing. Falls back to a truncated preview if an external edit exceeded the read ceiling. */
+export function readTopicPreview(store: MemoryStore, topicOrPath: string): TopicDetailPreview {
+  try {
+    const detail = store.get(topicOrPath, { includeArchive: true });
+    if (!detail) throw new MemoryError("missing", `Memory topic not found: ${topicOrPath}`);
+    return detail;
+  } catch (error) {
+    if (!(error instanceof MemoryError) || error.code !== "size") throw error;
+  }
+
+  const trimmed = topicOrPath.trim().replace(/\\+/g, "/").replace(/^\/+/, "");
+  const withoutMem = trimmed.startsWith(`${MEMORY_DIRNAME}/`) ? trimmed.slice(MEMORY_DIRNAME.length + 1) : trimmed;
+  const isArchive = withoutMem.startsWith(`${ARCHIVE_SUBDIR}/`);
+  const rel = isArchive
+    ? `${MEMORY_DIRNAME}/${withoutMem.endsWith(".md") ? withoutMem : `${withoutMem}.md`}`
+    : topicToRelativeFile(normalizeTopic(withoutMem));
+  const abs = assertInsideRoot(store.directory, join(store.directory, rel));
+  const fd = openRead(abs);
   let buffer: Buffer;
   try {
-    const bytes = Buffer.alloc(TOPIC_BYTES + 1);
+    const bytes = Buffer.alloc(MAX_FILE_READ_BYTES + 1);
     let length = 0;
     while (length < bytes.length) {
       const read = fs.readSync(fd, bytes, length, bytes.length - length, null);
       if (!read) break;
       length += read;
     }
-    buffer = bytes.subarray(0, Math.min(length, TOPIC_BYTES));
-  } finally { fs.closeSync(fd); }
-  // Trim only an incomplete trailing UTF-8 sequence, never replace malformed interior data.
+    buffer = bytes.subarray(0, Math.min(length, MAX_FILE_READ_BYTES));
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  // Trim only an incomplete trailing UTF-8 sequence.
   let trim = 0;
   let start = buffer.length - 1;
-  while (start >= 0 && buffer[start] >= 0x80 && buffer[start] <= 0xbf && buffer.length - start <= 3) start--;
-  const lead = buffer[start];
+  while (start >= 0 && buffer[start]! >= 0x80 && buffer[start]! <= 0xbf && buffer.length - start <= 3) start--;
+  const lead = buffer[start]!;
   const expected = lead >= 0xc2 && lead <= 0xdf ? 2 : lead >= 0xe0 && lead <= 0xef ? 3 : lead >= 0xf0 && lead <= 0xf4 ? 4 : 1;
-  if (expected > buffer.length - start) {
-    const second = buffer[start + 1];
-    // An incomplete tail must still be a valid UTF-8 prefix: reject overlong,
-    // surrogate and out-of-range prefixes rather than silently trimming them.
-    if ((lead === 0xe0 && second < 0xa0) || (lead === 0xed && second > 0x9f) ||
-        (lead === 0xf0 && second < 0x90) || (lead === 0xf4 && second > 0x8f)) {
-      throw new MemoryError("encoding", "Memory file is not valid UTF-8.");
-    }
-    trim = buffer.length - start;
-  }
+  if (expected > buffer.length - start) trim = buffer.length - start;
+
   const text = utf8(buffer.subarray(0, buffer.length - trim));
-  const end = text.indexOf("\n---\n", 4);
-  if (end < 0 || Buffer.byteLength(text.slice(0, end + 5)) > METADATA_BYTES) throw new MemoryError("metadata", "Malformed or oversized memory frontmatter.");
-  const metadata = parseHeader(text.slice(0, end + 5), name);
   checkSecrets(text);
-  return { metadata, body: text.slice(end + 5), path, warning: "Truncated preview: file exceeds 16KiB. No complete revision; read-only. Repair the file manually. Only this bounded preview was checked for credentials." };
+  const topic = isArchive ? withoutMem.replace(/\.md$/i, "") : normalizeTopic(withoutMem);
+  const parsed = parseTopicFileMarkdown(text, topic);
+  return {
+    path: rel,
+    kind: isArchive ? "archive" : "topic",
+    topic,
+    title: parsed.title,
+    charCount: text.length,
+    content: text,
+    entries: parsed.entries,
+    archiveFiles: parsed.meta.archiveRefs,
+    warning: "Truncated preview: file exceeds read budget; read-only. Repair or compact the file.",
+  };
 }
 
-/** Sanitize external data before SDK styling, leaving original bodies untouched. */
+/** Sanitize external data before SDK styling, leaving stored files untouched. */
 export function displayText(text: string): string {
   return stripTerminalSequences(text).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
 }
+
 export function commandDiagnostic(error: unknown): string {
   if (error instanceof MemoryError) return displayText(error.message);
   if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {

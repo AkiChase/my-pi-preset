@@ -25,15 +25,46 @@ export function safeDirectory(path: string, create = false): string {
   }
   return target;
 }
+
+/** Verify lexical containment inside `parentDir` and reject any symlink ancestor or target. */
+export function assertInsideRoot(parentDir: string, targetPath: string): string {
+  const resolvedParent = safeDirectory(parentDir);
+  if (targetPath.includes("\0")) fail("path", "Unsafe memory path.");
+  const resolvedTarget = resolve(targetPath);
+  if (resolvedTarget !== resolvedParent && !resolvedTarget.startsWith(`${resolvedParent}${sep}`)) {
+    fail("path", "Memory path escapes project memory root.");
+  }
+  // Check existing ancestors under parentDir for symlinks.
+  let current = resolvedParent;
+  const relParts = resolvedTarget.slice(resolvedParent.length).split(sep).filter(Boolean);
+  for (let i = 0; i < relParts.length; i++) {
+    current = join(current, relParts[i]!);
+    try {
+      const stat = fs.lstatSync(current);
+      if (stat.isSymbolicLink()) fail("path", "Memory path contains a symlink.");
+      const isLast = i === relParts.length - 1;
+      if (!isLast && !stat.isDirectory()) fail("path", "Memory path contains a non-directory ancestor.");
+      if (isLast && stat.isFile() && stat.nlink !== 1) fail("path", "Memory file is not a private regular file.");
+    } catch (error) {
+      if (missing(error)) break;
+      throw error;
+    }
+  }
+  return resolvedTarget;
+}
+
 export function missing(error: unknown): boolean { return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"; }
+
 export function safeFile(path: string): fs.Stats | null {
-  safeDirectory(dirname(path));
+  try { safeDirectory(dirname(path)); }
+  catch (error) { if (missing(error)) return null; throw error; }
   try {
     const stat = fs.lstatSync(path);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) fail("path", "Memory file is not a private regular file.");
     return stat;
   } catch (error) { if (missing(error)) return null; throw error; }
 }
+
 export function openRead(path: string): number {
   const before = safeFile(path);
   if (!before) fail("missing", "Memory file does not exist.");
@@ -42,10 +73,11 @@ export function openRead(path: string): number {
   if (!after.isFile() || after.nlink !== 1 || before.ino !== after.ino || before.dev !== after.dev) { fs.closeSync(fd); fail("path", "Memory file changed while opening."); }
   return fd;
 }
+
 export function boundedRead(path: string, max: number): Buffer {
   const fd = openRead(path);
   try {
-    if (fs.fstatSync(fd).size > max) fail("size", "Memory file exceeds its read budget; no complete revision is available.");
+    if (fs.fstatSync(fd).size > max) fail("size", "Memory file exceeds its read budget.");
     const buffer = Buffer.alloc(max + 1);
     let length = 0;
     while (length < buffer.length) {
@@ -57,14 +89,18 @@ export function boundedRead(path: string, max: number): Buffer {
     return buffer.subarray(0, length);
   } finally { fs.closeSync(fd); }
 }
+
 export function utf8(buffer: Buffer): string {
   try { return new TextDecoder("utf-8", { fatal: true }).decode(buffer); }
   catch { return fail("encoding", "Memory file is not valid UTF-8."); }
 }
-export type ReplaceHook = (kind: "topic" | "index" | "config", temp: string, target: string) => void;
+
+export type ReplaceKind = "topic" | "index" | "archive" | "config";
+export type ReplaceHook = (kind: ReplaceKind, temp: string, target: string) => void;
+
 // Narrow failure-injection seam at the actual publication boundary, not a replacement filesystem.
-export function atomicReplace(path: string, text: string, kind: "topic" | "index" | "config", beforeReplace?: ReplaceHook, validateTarget?: () => void): void {
-  safeDirectory(dirname(path));
+export function atomicReplace(path: string, text: string, kind: ReplaceKind, beforeReplace?: ReplaceHook, validateTarget?: () => void): void {
+  safeDirectory(dirname(path), true);
   const original = safeFile(path);
   const temp = join(dirname(path), `.memory-tmp-${randomUUID()}`);
   const fd = fs.openSync(temp, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW, 0o600);

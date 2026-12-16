@@ -14,7 +14,6 @@ import type { BeforeAgentStartEvent, BeforeAgentStartEventResult, ExtensionAPI, 
 import memory from "../../../memory.ts";
 import { MemoryStore } from "../../../memory/store.ts";
 import { projectIdentity } from "../../../memory/identity.ts";
-import { input } from "../../../memory/__tests__/helpers.ts";
 import { apply, plan } from "../../../trellis/lib/initialization/engine.ts";
 
 // The Trellis producer stays fake-pi: no native Trellis host/TUI is mounted.
@@ -63,20 +62,20 @@ function fixtureBox() {
 async function mainFixture(t: TestContext, api: "openai-responses" | "anthropic-messages", mid: boolean) {
   const f = fixtureBox(), cwd = f.cwd, previous = process.env.PI_CODING_AGENT_DIR;
   const contexts: TranscriptContext[] = [], payloads: Payload[] = [], errors: unknown[] = [];
-  const originalScan = MemoryStore.prototype.scan;
+  const originalTree = MemoryStore.prototype.tree;
   let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
   t.after(() => {
-    session?.dispose(); MemoryStore.prototype.scan = originalScan;
+    session?.dispose(); MemoryStore.prototype.tree = originalTree;
     if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previous;
     writeFileSync(join(f.root, "capture.json"), JSON.stringify({ contexts, payloads, errors: errors.map(String) }, null, 2)); f.cleanup();
   });
   process.env.PI_CODING_AGENT_DIR = f.agentDir;
   execFileSync("git", ["init", "-b", "startup-branch"], { cwd, stdio: "ignore" });
   const initialization = plan(cwd, "PrefixDeveloper"); assert.ok(initialization); apply(initialization);
-  const store = new MemoryStore(f.agentDir, await projectIdentity(cwd)); store.initialize(); await store.write(input("initial-topic"));
+  const store = new MemoryStore(f.agentDir, await projectIdentity(cwd)); store.initialize(); await store.add({ fact: "Initial preference.", topic: "initial-topic" });
   const producer = fakeTrellis(cwd);
   let ctx: ExtensionContext, listNext = false, scans = 0;
-  MemoryStore.prototype.scan = function (this: MemoryStore) { scans++; return originalScan.call(this); };
+  MemoryStore.prototype.tree = function (this: MemoryStore, opts) { scans++; return originalTree.call(this, opts); };
   const runtime = await ModelRuntime.create({ authPath: join(f.agentDir, "auth.json"), modelsPath: null,
     modelsStorePath: join(f.agentDir, "models-store.json"), refreshOnCreate: false, allowModelNetwork: false });
   runtime.registerProvider("prefix-local", { api: "openai-responses", apiKey: "offline", baseUrl: "https://offline.invalid",
@@ -89,7 +88,7 @@ async function mainFixture(t: TestContext, api: "openai-responses" | "anthropic-
           payloads.push(await serialize(context, api, mid));
           const call = listNext; listNext = false;
           const message: AssistantMessage = { role: "assistant", api: "openai-responses", provider: "prefix-local", model: base.id,
-            content: call ? [{ type: "toolCall", id: `list-${contexts.length}`, name: "memory_list", arguments: { query: "", offset: 0, limit: 20 } }] : [{ type: "text", text: "Local answer" }],
+            content: call ? [{ type: "toolCall", id: `tree-${contexts.length}`, name: "memory_tree", arguments: { prefix: "null", includeArchive: false } }] : [{ type: "text", text: "Local answer" }],
             timestamp: Date.now(), stopReason: call ? "toolUse" : "stop", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
           stream.push({ type: "done", reason: call ? "toolUse" : "stop", message }); stream.end(message);
         } catch (error) {
@@ -119,7 +118,7 @@ async function mainFixture(t: TestContext, api: "openai-responses" | "anthropic-
   assert.doesNotMatch(getCurrentSystemPrompt(first.messages), /initial-topic|Journal:|<trellis-workflow>/);
   assert.doesNotMatch(startup.map(e => e.content).join("\n"), /\n(?:Developer|Git): /);
   const frozen = JSON.stringify(startup);
-  await store.write(input("external-topic", "External body")); const afterWrite = scans;
+  await store.add({ fact: "External fact.", topic: "external-topic", detail: "External body" }); const afterWrite = scans;
   const task = ".trellis/tasks/prefix-test", dir = join(cwd, task); mkdirSync(dir);
   writeFileSync(join(dir, "task.json"), JSON.stringify({ name: "prefix-test", status: "planning" })); writeFileSync(join(dir, "prd.md"), "Task material");
   const key = __internals.contextKey(cwd, ctx!);

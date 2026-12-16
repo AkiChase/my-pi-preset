@@ -38,7 +38,7 @@ test("no registered model tool schema uses JSON null, including nested and child
     for (const extension of loaded.extensions) {
       for (const [name, tool] of extension.tools as Map<string, { definition: { parameters: unknown } }>) schemas.set(name, tool.definition.parameters);
     }
-    for (const name of ["subagent_run", "subagent_message", "agent_manage", "process_manage", "monitor", "memory_write"]) {
+    for (const name of ["subagent_run", "subagent_message", "agent_manage", "process_manage", "monitor", "memory_tree", "memory_get", "memory_search", "memory_add", "memory_update", "memory_forget"]) {
       assert.ok(schemas.has(name), `${name} is registered by the package entries`);
     }
     const nested = createNestedSubagentTools({ manager: {} as never, pi: {} as ExtensionAPI, parentAgentId: "parent", depth: 1, maxSubagentDepth: 2, allowedSubagents: "all", configCwd: cwd });
