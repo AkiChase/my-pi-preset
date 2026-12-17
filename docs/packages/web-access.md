@@ -6,7 +6,13 @@
 
 ## 本预设设置
 
-预设没有指定搜索服务、API Key、代理或网页审阅工作流。实际可用能力取决于插件配置、可用登录身份和网络条件。
+预设在 `~/.pi/agent/web-search.json` 中默认管理以下非私密配置：
+
+- **搜索路由与允许列表**：按 `exa` → `parallel-mcp` → `keenable` → `degoog` → `anysearch` 顺序自动回退（命中 `transient` / `quota` / `network` / `invalid-response` 时切换），并通过 `webSearch.allowedProviders` 限制为这五个非 LLM 搜索源。
+- **工作流与辅助模型**：默认 `workflow: "none"`，`summaryModel` 与 `queryRewriteModel` 设为 `"current"`。
+- **内容抓取**：`fetch.allowedModes` 设为 `["readable", "raw"]`（默认 `readable`），并开启 `fetchRouting.allowRemoteHostedProviders: true` 以在本地直连失败时回退到免 Key 的 Jina Reader。
+- **关闭项**：禁用 `youtube`、`video` 和 `/google-account` 命令。
+- **本机保留字段**：`exaApiKey` 列在 `preserve.files` 中，不会随预设同步或清理覆盖；可在 `~/.pi/agent/web-search.json` 中填写或通过环境变量 `EXA_API_KEY` 提供，未配置时 `exa` 限流后会自动回退到后续免费源。
 
 ## 常用工具
 

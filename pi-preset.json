@@ -117,6 +117,57 @@
           ]
         }
       ]
+    },
+    "web-search.json": {
+      "searchRouting": {
+        "providers": [
+          "exa",
+          "parallel-mcp",
+          "keenable",
+          "degoog",
+          "anysearch"
+        ],
+        "fallbackOn": [
+          "transient",
+          "quota",
+          "network",
+          "invalid-response"
+        ]
+      },
+      "webSearch": {
+        "enabled": true,
+        "allowedProviders": [
+          "exa",
+          "parallel-mcp",
+          "keenable",
+          "degoog",
+          "anysearch"
+        ]
+      },
+      "workflow": "none",
+      "summaryModel": "current",
+      "queryRewriteModel": "current",
+      "fetch": {
+        "defaultMode": "readable",
+        "allowedModes": [
+          "readable",
+          "raw"
+        ]
+      },
+      "fetchRouting": {
+        "allowRemoteHostedProviders": true
+      },
+      "youtube": {
+        "enabled": false
+      },
+      "video": {
+        "enabled": false
+      },
+      "commands": {
+        "google-account": {
+          "enabled": false
+        }
+      }
     }
   },
   "preserve": {
@@ -127,6 +178,11 @@
       "defaultThinkingLevel"
     ],
     "keybindings": [],
+    "files": {
+      "web-search.json": [
+        "exaApiKey"
+      ]
+    },
     "extensions": []
   }
 }

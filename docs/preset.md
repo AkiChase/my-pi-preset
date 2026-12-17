@@ -11,5 +11,6 @@
 - `pi-input-history.json` 中的 `searchShortcut: "alt+r"`；
 - `request-tailor.json` 中的 `rules`：为所有 provider 下模型 ID 以 `claude-` 开头的 adaptive thinking 请求补充 thinking block binding。
 - `response-trace.json` 中的 `rules`：为所有 provider 和模型记录响应头 `x-trace-id`、`x-mp-label`（Google SDK 成功流式响应从 `provider_event` 的 `sdkHttpResponse.headers` 补采），并从 provider 事件中记录最后一次出现的 `modelVersion`。
+- `web-search.json`：配置非 LLM 搜索回退链（`exa` → `parallel-mcp` → `keenable` → `degoog` → `anysearch`）及允许列表，设置默认 `workflow: "none"`、`summaryModel` / `queryRewriteModel` 为 `"current"`，将 `fetch` 限制为 `readable` / `raw` 并开启 `fetchRouting.allowRemoteHostedProviders`（启用免 Key 的 Jina Reader 抓取兜底），关闭 `youtube`、`video` 与 `google-account` 命令；本机 `exaApiKey` 通过 `preserve.files` 保留不同步。
 
 其他插件配置按各自文档维护。agent 目录默认为 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 改写。
