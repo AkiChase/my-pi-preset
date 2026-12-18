@@ -8,6 +8,7 @@
 
 - `settings.json` 中的 `retry.maxRetries: 5`；
 - `keybindings.json` 中的 `tui.editor.jumpForward: []`；
+- `cost-display.json` 中的 `currency: "CNY"`、`rate: 7`：将状态栏、Task Panel 与 Agent 任务展示中的费用按 1 USD = 7 CNY 换算为 `¥` 显示（底层 `models.json` 仍保持 USD）；
 - `pi-input-history.json` 中的 `searchShortcut: "alt+r"`；
 - `request-tailor.json` 中的 `rules`：为所有 provider 下模型 ID 以 `claude-` 开头的 adaptive thinking 请求补充 thinking block binding。
 - `response-trace.json` 中的 `rules`：为所有 provider 和模型记录响应头 `x-trace-id`、`x-mp-label`（Google SDK 成功流式响应从 `provider_event` 的 `sdkHttpResponse.headers` 补采），并从 provider 事件中记录最后一次出现的 `modelVersion`。

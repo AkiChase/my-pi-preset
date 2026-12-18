@@ -190,6 +190,8 @@ workflow 用脚本编排多步工作，可以调用 Agent，也可以不启动 A
 
 空输入框 Down 不可用时仍可用 `/tasks` 或 `Shift+Down`；第三方编辑器不一定支持这个增强。
 
+Task Panel 详情头部的费用以及 Agent 工具结果／通知中的费用展示，统一读取 `~/.pi/agent/cost-display.json` 的币种与汇率配置（见 [Status Bar 配置与限制](status-bar.md#配置与限制)）；面向模型的 `<estimated_cost_usd>` XML 保持 USD 不变。
+
 ### 进程
 
 `process-tasks.json` 的优先级是有效环境变量 > 文件 > 默认值。环境变量名为 `PROCESS_TASKS_` 加大写蛇形键名，如 `timeoutMs` 对应 `PROCESS_TASKS_TIMEOUT_MS`。无效值或未知键会记录警告，可用 `/process-tasks-config` 查看。
