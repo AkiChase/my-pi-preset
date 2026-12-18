@@ -1,6 +1,7 @@
 /** Non-overview formatting/activity contracts shared by tools, notifications and inspectors. */
 import { getConfig } from "./agent-types.ts";
 import { formatDuration as formatElapsedDuration } from "./workflow/progress.ts";
+import { formatApproxCost, type CostDisplayConfig } from "../../shared/cost-display.ts";
 import type { AgentInvocation, SubagentType } from "./types.ts";
 import type { SessionLike } from "./usage.ts";
 export type Theme = { fg(color: string, text: string): string; bold(text: string): string };
@@ -27,12 +28,8 @@ export function formatTokens(count: number): string {
   if (count >= 1_000) return `${(count / 1_000).toFixed(1)}k tokens`;
   return `${count} ${count === 1 ? "token" : "tokens"}`;
 }
-export function formatCost(cost: number): string {
-  if (!(cost > 0)) return "";
-  if (cost < 0.0001) return "<$0.0001";
-  if (cost >= 1) return `~$${cost.toFixed(2)}`;
-  const rounded = Number(cost.toFixed(4));
-  return `~$${rounded.toFixed(Math.max(2, (String(rounded).split(".")[1] ?? "").length))}`;
+export function formatCost(cost: number, display?: CostDisplayConfig): string {
+  return formatApproxCost(cost, display);
 }
 export function formatSessionTokens(tokens: number, percent: number | null, theme: Theme, compactions = 0): string {
   const annotations: string[] = [];

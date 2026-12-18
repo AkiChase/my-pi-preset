@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { it } from "node:test";
 import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
@@ -12,7 +15,7 @@ const theme = {
 	style: (text: string, style: { fg: ThemeColor }) => `\u001b[${colors[style.fg] ?? 35}m${text}\u001b[39m`,
 } as unknown as Theme;
 
-type Entry = { type: "message"; message: { role: "assistant"; stopReason?: string; usage: { input: number; cacheRead: number; cacheWrite: number } } };
+type Entry = { type: "message"; message: { role: "assistant"; stopReason?: string; usage: { input: number; cacheRead: number; cacheWrite: number; cost?: { total: number } } } };
 
 function fixture(entries: Entry[], branchEntries: Entry[] = entries) {
 	const handlers = new Map<string, ((event: never, context: ExtensionContext) => unknown)[]>();
@@ -239,3 +242,31 @@ void it("colors a slow prompt and dims a missing rate", () => withClock(clock =>
 		f.dispose();
 	}
 }));
+
+void it("renders status-bar cost and empty placeholder using cost-display.json", () => {
+	const dir = mkdtempSync(join(tmpdir(), "status-bar-cost-"));
+	const prev = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = dir;
+	try {
+		writeFileSync(join(dir, "cost-display.json"), JSON.stringify({ currency: "CNY", rate: 7 }));
+		const empty = fixture([]);
+		try {
+			assert.match(stripTerminalSequences(usageLine(empty)), /↑– ↓– ¥–/);
+		} finally {
+			empty.dispose();
+		}
+		const priced = fixture([{
+			type: "message",
+			message: { role: "assistant", usage: { input: 100, cacheRead: 0, cacheWrite: 0, cost: { total: 0.2 } } },
+		}]);
+		try {
+			assert.match(stripTerminalSequences(usageLine(priced)), /¥1\.40/);
+		} finally {
+			priced.dispose();
+		}
+	} finally {
+		if (prev === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = prev;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

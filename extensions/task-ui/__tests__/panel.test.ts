@@ -847,6 +847,8 @@ void it("latest request matches outer row; cumulative cache categories and fixed
     assert.match(renderDetailHeader(unknown, theme, 100).join("\n"), /Last req\s+↑— ↓—/);
     const zero = { ...agent, stats: { latestRequest: { input: 0, output: 0 }, cumulativeUsage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } };
     assert.match(renderDetailHeader(zero, theme, 100).join("\n"), /Last req\s+↑0 ↓0\nUsage Σ\s+↑0 ↓0 R0 W0/);
+    const priced = { ...agent, stats: { ...agent.stats, cost: 0.034 } };
+    assert.match(renderDetailHeader(priced, theme, 100, undefined, 8, { currency: "CNY", symbol: "¥", rate: 7 }).join("\n"), /Usage Σ.*· ¥0\.24/);
     const f = sourceFixture([agent]), h = component(f);
     try {
         h.panel.handleInput("\r");

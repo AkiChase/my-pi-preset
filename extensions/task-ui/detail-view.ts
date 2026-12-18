@@ -1,4 +1,5 @@
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { formatTaskDetailCost, type CostDisplayConfig } from "../shared/cost-display.ts";
 import type { TaskDetail, TaskMessageEntry, TaskView } from "./types.ts";
 import { cleanTaskText, taskOneLine, taskTokens, taskLastRequest, type TaskTheme } from "./presentation.ts";
 
@@ -61,7 +62,7 @@ function differences(view: TaskView, theme: TaskTheme): string[] {
 }
 
 /** Kind-specific labelled fields; absent facts are omitted instead of shown raw. */
-function fields(view: TaskView, theme: TaskTheme, now: number | undefined): [string, string][] {
+function fields(view: TaskView, theme: TaskTheme, now: number | undefined, costDisplay?: CostDisplayConfig): [string, string][] {
     const s = view.stats, rows: [string, string][] = [];
     if (view.kind === "agent") {
         const model = s.model ?? (view.executionConfig?.kind === "agent" ? view.executionConfig.model : undefined);
@@ -77,8 +78,7 @@ function fields(view: TaskView, theme: TaskTheme, now: number | undefined): [str
         const progress = view.kind === "workflow" && s.totalCount !== undefined ? `${s.doneCount ?? 0}/${s.totalCount} agents` : undefined;
         const activity = join(theme, [progress, turns, tools]);
         if (activity) rows.push(["Activity", activity]);
-        const cost = s.cost !== undefined && Number.isFinite(s.cost) && s.cost > 0
-            ? ` · $${s.cost < 0.01 ? s.cost.toFixed(4) : s.cost.toFixed(2)}` : "";
+        const cost = formatTaskDetailCost(s.cost, costDisplay);
         if (view.kind === "agent") {
             rows.push(["Last req", taskLastRequest(view)]);
             const u = s.cumulativeUsage;
@@ -114,13 +114,13 @@ export function detailRange(detail: TaskDetail | undefined): string {
 }
 
 /** Non-scrolling metadata summary. Values are single-line and height-bounded. */
-export function renderDetailHeader(view: TaskView, theme: TaskTheme, width: number, now?: number, maxLines = 8): string[] {
+export function renderDetailHeader(view: TaskView, theme: TaskTheme, width: number, now?: number, maxLines = 8, costDisplay?: CostDisplayConfig): string[] {
     width = Math.max(1, Math.floor(width));
     const lines = [...(view.kind === "agent" ? [] : [theme.fg("toolTitle", taskOneLine(view.title))]),
         theme.fg("dim", `${view.kind} · ${view.executionMode}`)];
     if (view.description && taskOneLine(view.description) !== taskOneLine(view.title))
         lines.push(`${view.kind === "shell" || view.kind === "monitor" ? "$ " : ""}${taskOneLine(view.description)}`);
-    const metadata = fields(view, theme, now);
+    const metadata = fields(view, theme, now, costDisplay);
     // Compact configuration differences into one bounded row, leaving core statistics room.
     const overrides = metadata.filter(([label]) => label === "Override");
     const context = metadata.findIndex(([label]) => label === "Context");

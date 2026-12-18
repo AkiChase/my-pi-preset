@@ -58,6 +58,7 @@ import { registryLocatorForRootSession } from "./subagent-registry.ts";
 import { getMaxSubagentDepth, setMaxSubagentDepth } from "./nested-tools.ts";
 import { createOutputFilePath, ensureOutputFile, getOutputTranscriptDefault, sessionTaskDir, setOutputTranscriptDefault, streamToOutputFile, writeInitialEntry } from "./output-file.ts";
 import { applyAndEmitLoaded, loadSettings, type SubagentsSettings, saveAndEmitChanged } from "./settings.ts";
+import { loadCostDisplayConfig, type CostDisplayConfig } from "../../shared/cost-display.ts";
 import { getForegroundOutcomeNote, getStatusNote, partialOutputSuffix } from "./status-note.ts";
 import { type AgentConfig, type AgentInvocation, type AgentRecord, type JoinMode, type NotificationDetails, type SubagentType } from "./types.ts";
 import { createMentionProvider, type TypeInfo } from "./ui/agent-mention.ts";
@@ -261,6 +262,7 @@ function renderSubagentResultBody(
   theme: HostTheme,
   renderContext: { args: Record<string, unknown>; expanded: boolean; isPartial: boolean; isError: boolean },
   showCost: boolean,
+  costDisplay?: CostDisplayConfig,
 ) {
   const supplied = result.details as (AgentDetails & { runtimeLaunch?: unknown }) | undefined;
   const resultText = result.content.filter(block => block.type === "text").map(block => block.text ?? "").join("\n");
@@ -314,7 +316,7 @@ function renderSubagentResultBody(
       if (d.toolUses > 0) parts.push(`${d.toolUses} tool use${d.toolUses === 1 ? "" : "s"}`);
       if (d.tokens) parts.push(d.tokens);
       if (showCost) {
-        const costText = formatCost(d.cost ?? 0);
+        const costText = formatCost(d.cost ?? 0, costDisplay);
         if (costText) parts.push(costText);
       }
       return parts.map(part => fgPreservingNestedStyles(theme, "dim", part)).join(" " + theme.fg("dim", "·") + " ");
@@ -542,7 +544,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     if (d.toolUses > 0) stats.push(`${d.toolUses} tool use${d.toolUses === 1 ? "" : "s"}`);
     if (d.totalTokens > 0) stats.push(formatTokens(d.totalTokens));
     if (showCost) {
-      const costText = formatCost(d.totalCost ?? 0);
+      const costText = formatCost(d.totalCost ?? 0, costDisplay);
       if (costText) stats.push(costText);
     }
     const result = cleanNotificationText(d.resultPreview);
@@ -581,7 +583,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       if (all.length === 1) return renderSubagentNotification(d, options, theme);
       const group = new Container();
       if (showCost) {
-        const total = formatCost(all.reduce((sum, a) => sum + (a.totalCost ?? 0), 0));
+        const total = formatCost(all.reduce((sum, a) => sum + (a.totalCost ?? 0), 0), costDisplay);
         if (total) {
           const tokens = all.reduce((sum, a) => sum + a.totalTokens, 0);
           group.addChild(component(width => {
@@ -649,6 +651,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
   }
   /** Show `~$X` next to token counts in the subagent surfaces. */
   let showCost = false;
+  let costDisplay: CostDisplayConfig = loadCostDisplayConfig().config;
   function isShowCostEnabled(): boolean { return showCost; }
   function setShowCost(b: boolean): void { showCost = b; }
   const pendingUsage = new PendingUsagePool();
@@ -1002,6 +1005,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     if (!active()) return;
     activeCwd = ctx.cwd;
     currentCtx = ctx;
+    costDisplay = loadCostDisplayConfig().config;
     // Settings and project agent files follow the bound session cwd, including
     // an in-place session-cd replacement. Factory-time loading above remains the
     // no-context fallback for direct factory consumers.
@@ -1452,7 +1456,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       return {
         identity: SUBAGENT_TOOL_NAMES.AGENT,
         summary: detail,
-        ...(result ? { body: renderSubagentResultBody(result, theme, context, showCost) } : {}),
+        ...(result ? { body: renderSubagentResultBody(result, theme, context, showCost, costDisplay) } : {}),
       };
     },
   );
@@ -2009,7 +2013,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       const statsParts = [`${record.toolUses} tool use${record.toolUses === 1 ? "" : "s"}`];
       if (tokenText) statsParts.push(tokenText);
       if (showCost) {
-        const costText = formatCost(getLifetimeCost(record.lifetimeUsage));
+        const costText = formatCost(getLifetimeCost(record.lifetimeUsage), costDisplay);
         if (costText) statsParts.push(costText);
       }
       return textResult(
@@ -2502,7 +2506,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       const statsParts = [`Tool use${record.toolUses === 1 ? "" : "s"}: ${record.toolUses}`];
       if (tokens) statsParts.push(tokens);
       if (showCost) {
-        const costText = formatCost(getLifetimeCost(record.lifetimeUsage));
+        const costText = formatCost(getLifetimeCost(record.lifetimeUsage), costDisplay);
         if (costText) statsParts.push(`Cost: ${costText}`);
       }
       if (contextPercent !== null) statsParts.push(`Context: ${Math.round(contextPercent)}%`);
@@ -2557,7 +2561,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     const stateParts: string[] = [];
     if (tokens) stateParts.push(tokens);
     if (showCost) {
-      const costText = formatCost(getLifetimeCost(record.lifetimeUsage));
+      const costText = formatCost(getLifetimeCost(record.lifetimeUsage), costDisplay);
       if (costText) stateParts.push(costText);
     }
     stateParts.push(`${record.toolUses} tool ${record.toolUses === 1 ? "use" : "uses"}`);

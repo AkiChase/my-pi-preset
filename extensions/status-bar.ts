@@ -5,6 +5,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 import { deriveRequests } from "./shared/cache-stats/derive.ts";
 import { formatTokens, hitRateColor } from "./shared/cache-stats/format.ts";
+import { DEFAULT_COST_DISPLAY, formatStatusBarCost, loadCostDisplayConfig, type CostDisplayConfig } from "./shared/cost-display.ts";
 import { createWidgetClient } from "./shared/widget-display/client.ts";
 import type { Slot } from "./shared/widget-display/contracts.ts";
 import { formatTps, formatTtft, ThroughputTracker } from "./shared/response-throughput.ts";
@@ -271,6 +272,7 @@ export default function (pi: ExtensionAPI) {
 	// Runtime-only throughput of the latest prompt; never persisted.
 	const throughput = new ThroughputTracker();
 	let redrawFooter: (() => void) | undefined;
+	let costDisplay: CostDisplayConfig = DEFAULT_COST_DISPLAY;
 
 	// One Git snapshot/poll across metric items, fenced to the owning session.
 	let git: GitState | null = null;
@@ -506,11 +508,11 @@ export default function (pi: ExtensionAPI) {
 				if (totals.cacheRead) tokenParts.push(field("R", formatTokens(totals.cacheRead), "success"));
 				if (totals.cacheWrite) tokenParts.push(field("W", formatTokens(totals.cacheWrite), "warning"));
 				if (totals.cost) {
-					const amount = totals.cost >= 1 ? totals.cost.toFixed(2) : totals.cost.toFixed(3);
-					tokenParts.push(field("$", amount, "accent"));
+					const formatted = formatStatusBarCost(totals.cost, costDisplay);
+					tokenParts.push(field(formatted.symbol, formatted.amount, "accent"));
 				}
 
-				const tokens = tokenParts.length ? tokenParts.join(" ") : paint("dim", `↑${NO_VALUE} ↓${NO_VALUE} $${NO_VALUE}`);
+				const tokens = tokenParts.length ? tokenParts.join(" ") : paint("dim", `↑${NO_VALUE} ↓${NO_VALUE} ${costDisplay.symbol}${NO_VALUE}`);
 				const requestHitRate = latestCacheHitRate === undefined ? undefined : field("req ", `${latestCacheHitRate.toFixed(0)}%`, hitRateColor(latestCacheHitRate));
 				const chips = renderChips(requestHitRate);
 				return { location: line1, context: line2, tokens, throughput: throughputChip(), cache_metrics: chips.cache, task_summary: chips.task, external_statuses: chips.external };
@@ -524,6 +526,7 @@ export default function (pi: ExtensionAPI) {
 		if (closed) return;
 		const changed = ctx?.sessionManager !== context.sessionManager || sessionId !== context.sessionManager.getSessionId();
 		ctx = context; sessionId = context.sessionManager.getSessionId();
+		costDisplay = loadCostDisplayConfig().config;
 		if (changed) {
 			epoch++; git = null; gitFetchedAt = 0; gitInFlight = false;
 			throughput.reset();

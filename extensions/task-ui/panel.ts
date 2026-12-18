@@ -3,6 +3,7 @@ import { copyToClipboard, type ExtensionContext, type KeybindingsManager } from 
 import { Input, ScrollView, VStack, isKeyRelease, matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type Focusable, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { layoutError, type NativeFrame, type NativeLayout } from "../shared/scroll-panel/native-layout.ts";
 import { consumeWheel, contains } from "../shared/scroll-panel/wheel.ts";
+import type { CostDisplayConfig } from "../shared/cost-display.ts";
 import type { TaskCoordinator } from "./coordinator.ts";
 import type { TaskUIConfig } from "./config.ts";
 import type { TaskControl, TaskDetail, ConversationPageRequest } from "./types.ts";
@@ -19,6 +20,7 @@ interface TaskPanelArgs {
     ctx: Pick<ExtensionContext, "ui">; tui: Pick<TUI, "requestRender" | "terminal">;
     theme: TaskTheme | (() => TaskTheme); keys: Pick<KeybindingsManager, "matches">;
     done: () => void; now?: () => number; copy?: (text: string) => Promise<void>;
+    costDisplay?: CostDisplayConfig;
 }
 
 /** One interaction; rendering reads only metadata and the unique bounded selected preview. */
@@ -504,7 +506,7 @@ export class TaskPanel implements Component, Focusable {
         const readerHeight = this.reader ? Math.max(1, Math.min(6, rows - header.length - (status ? 1 : 0) - pendingHeight - 3)) : 0;
         const fixedBudget = Math.max(0, rows - (pendingHeight ? pendingHeight + 1 : 0) - readerHeight - footerLines.length - header.length - (status ? 1 : 0) - 1);
         const metadata = this.page === "detail" && this.model.selected
-            ? renderDetailHeader(this.model.selected, this.theme, width, this.args.now?.(), Math.min(8, Math.max(0, fixedBudget - 1))) : [];
+            ? renderDetailHeader(this.model.selected, this.theme, width, this.args.now?.(), Math.min(8, Math.max(0, fixedBudget - 1)), this.args.costDisplay) : [];
         const title = this.page === "detail" && fixedBudget > 0 ? this.detailTitle(width) : [];
         const headerBudget = Math.max(0, rows - footerLines.length - 1);
         header.splice(headerBudget);

@@ -6,6 +6,7 @@ import type { TaskUIConfig } from "./config.ts";
 import { TaskPanel } from "./panel.ts";
 import { TaskOverviewModel, overviewLines } from "./overview.ts";
 import { createWidgetClient } from "../shared/widget-display/client.ts";
+import { loadCostDisplayConfig, type CostDisplayConfig } from "../shared/cost-display.ts";
 import { FINISHED_LINGER_MS, isTerminal, taskSummary, TaskPanelModel } from "./model.ts";
 import { layoutError, loadNativeLayout, type NativeLayout } from "../shared/scroll-panel/native-layout.ts";
 
@@ -24,6 +25,7 @@ export function createTaskUIOwner(pi: ExtensionAPI, coordinator: TaskCoordinator
     type Interaction = { panel?: TaskPanel; close: () => void };
     let interaction: Interaction | undefined;
     let offStart: (() => void) | undefined;
+    let costDisplay: CostDisplayConfig = loadCostDisplayConfig().config;
     const active = () => !closed && lifecycle.active;
     const update = () => {
         if (!active() || !ctx || ctx.mode !== "tui") return;
@@ -87,6 +89,7 @@ export function createTaskUIOwner(pi: ExtensionAPI, coordinator: TaskCoordinator
         if (!active()) return;
         epoch++; clearTimeout(timer); timer = undefined; overview.clear();
         ctx = fresh;
+        costDisplay = loadCostDisplayConfig().config;
         // Invalidate installed and installing panels before publishing the new session.
         interaction?.close();
         lastStatus = undefined; statusKnown = false;
@@ -123,7 +126,7 @@ export function createTaskUIOwner(pi: ExtensionAPI, coordinator: TaskCoordinator
                     isCurrent: live,
                     overlayOptions: { anchor: "top-left", width: "100%", maxHeight: "100%", margin: 0 },
                     create(tui, _theme, keys, runtime) {
-                        const panel = new TaskPanel({ coordinator, config, layout, ctx: origin, tui, theme: () => origin.ui.theme, keys, done: runtime.cancel });
+                        const panel = new TaskPanel({ coordinator, config, layout, ctx: origin, tui, theme: () => origin.ui.theme, keys, done: runtime.cancel, costDisplay });
                         current.panel = panel;
                         return panel;
                     },
