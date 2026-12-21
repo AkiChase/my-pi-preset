@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildConfigPlan, buildExtensionPlan, buildPackagePlan, leafEntries, normalizeKeybinding } from "./sync.mjs";
+import { buildConfigPlan, buildExtensionPlan, buildPackagePlan, composeManifest, isSensitivePath, leafEntries, normalizeKeybinding } from "./sync.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const script = join(root, "scripts/sync.mjs");
@@ -17,7 +17,7 @@ printf '%s\\n' "$*" >> "$PI_CALLS_FILE"
 exit 0
 `;
 
-function cli(t, { manifest = { packages: {} }, args = [], list = "User packages:", files = {}, prepareAgent, cwd, env = {} } = {}) {
+function cli(t, { manifest = { packages: {} }, profile, profileFiles = {}, args = [], list = "User packages:", files = {}, prepareAgent, cwd, env = {} } = {}) {
  const box = mkdtempSync(join(tmpdir(), "sync-smoke-")); t.after(() => rmSync(box, { recursive: true, force: true }));
  const bin = join(box, "bin"), agent = join(box, "agent"), manifestPath = join(box, "preset.json"), calls = join(box, "calls");
  mkdirSync(bin); mkdirSync(agent); writeFileSync(join(bin, "pi"), FAKE_PI, { mode: 0o755 }); chmodSync(join(bin, "pi"), 0o755);
@@ -26,7 +26,14 @@ function cli(t, { manifest = { packages: {} }, args = [], list = "User packages:
   const target = join(agent, name); mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, value);
  }
  prepareAgent?.(agent);
- const result = spawnSync(process.execPath, [script, "--manifest", manifestPath, ...args], { cwd, encoding: "utf8", env: { ...process.env, PI_BIN: join(bin, "pi"), PI_CODING_AGENT_DIR: agent, PI_CALLS_FILE: calls, PI_LIST_OUTPUT: list, ...env } });
+ const profileArgs = [];
+ if (profile !== undefined) {
+  const profileDir = join(box, "profile"); mkdirSync(profileDir);
+  writeFileSync(join(profileDir, "profile.json"), JSON.stringify(profile));
+  for (const [name, value] of Object.entries(profileFiles)) writeFileSync(join(profileDir, name), value);
+  profileArgs.push("--profile", join(profileDir, "profile.json"));
+ }
+ const result = spawnSync(process.execPath, [script, "--manifest", manifestPath, ...profileArgs, ...args], { cwd, encoding: "utf8", env: { ...process.env, PI_BIN: join(bin, "pi"), PI_CODING_AGENT_DIR: agent, PI_CALLS_FILE: calls, PI_LIST_OUTPUT: list, ...env } });
  return { ...result, calls: readFileSync(calls, "utf8").trim().split("\n").filter(Boolean), agent };
 }
 
@@ -234,4 +241,106 @@ test("CLI rejects malformed manifest before invoking pi or writing configuration
 test("CLI dev source switch remains observable", t => {
  const switched = cli(t, { manifest: { packages: { [SELF]: "latest" } }, args: ["--dev", "--sync", "packages"], list: `User packages:\n  ${SELF}\n    /remote` });
  assert.equal(switched.status, 0, switched.stderr); assert.ok(switched.calls.includes(`remove ${SELF}`));
+});
+
+const PRESET_SOURCE = "git:github.com/AkiChase/my-pi-preset";
+
+test("profile composition overrides the preset per package, leaf, binding and file", () => {
+ const preset = {
+  packages: { [PRESET_SOURCE]: "latest", "npm:pi-btw": "latest", "npm:keep": "latest" },
+  settings: { retry: { maxRetries: 5 }, npmCommand: ["pnpm"] },
+  keybindings: { a: "x", b: "y" },
+  files: { "history.json": { shortcut: "alt+r" }, "web.json": { x: 1, nested: { a: 1 } } },
+  preserve: { settings: ["theme", "defaultModel"], keybindings: [], files: { "web.json": ["apiKey"] }, extensions: ["orca.ts"] },
+ };
+ const profile = {
+  packages: { "npm:PI-BTW": false, "https://github.com/akichase/my-pi-preset.git": { disable: ["memory", "trellis"] }, "npm:new": "1.0.0" },
+  settings: { retry: { baseDelayMs: 1000 }, npmCommand: null, defaultModel: "m" },
+  keybindings: { a: "z" },
+  files: { "history.json": false, "web.json": { apiKey: "k", nested: { b: 2 } } },
+  preserve: { settings: ["retry.maxRetries"], extensions: ["mine.ts", "orca.ts"] },
+ };
+ const before = JSON.stringify(preset);
+ const composed = composeManifest(preset, profile, "/profile");
+ assert.equal(JSON.stringify(preset), before, "the preset object is not mutated");
+ assert.deepEqual(composed.manifest, {
+  packages: { "npm:keep": "latest", "https://github.com/akichase/my-pi-preset.git": "latest", "npm:new": "1.0.0" },
+  settings: { retry: { baseDelayMs: 1000 }, npmCommand: null, defaultModel: "m" },
+  keybindings: { a: "z", b: "y" },
+  files: { "web.json": { x: 1, nested: { a: 1, b: 2 }, apiKey: "k" } },
+  preserve: { settings: ["theme", "retry.maxRetries"], keybindings: [], files: { "web.json": [] }, extensions: ["orca.ts", "mine.ts"] },
+ });
+ assert.deepEqual(composed.selfDisable, ["memory", "trellis"]);
+ assert.deepEqual(composed.deleteFiles, ["history.json"]);
+ assert.deepEqual(composed.sensitiveFiles, []);
+ const pinned = composeManifest(preset, { packages: { [PRESET_SOURCE]: { version: "v2" } } }, "/profile");
+ assert.equal(pinned.manifest.packages[PRESET_SOURCE], "v2");
+ assert.deepEqual(pinned.selfDisable, []);
+});
+
+test("profile files can be read from a path and are marked sensitive", t => {
+ const box = mkdtempSync(join(tmpdir(), "sync-profile-")); t.after(() => rmSync(box, { recursive: true, force: true }));
+ writeFileSync(join(box, "models.json"), JSON.stringify({ providers: { p: { apiKey: "secret" } } }));
+ const composed = composeManifest({ packages: {} }, { files: { "models.json": "./models.json" } }, box);
+ assert.deepEqual(composed.manifest.files, { "models.json": { providers: { p: { apiKey: "secret" } } } });
+ assert.deepEqual(composed.sensitiveFiles, ["models.json"]);
+ assert.ok(isSensitivePath(["exaApiKey"])); assert.ok(isSensitivePath(["headers", "Authorization"]));
+ assert.ok(isSensitivePath(["accessToken"])); assert.equal(isSensitivePath(["compaction", "reserveTokens"]), false);
+});
+
+test("CLI profile removes disabled packages, writes models.json from a path and deletes disabled files", t => {
+ const secret = "sk-profile-secret-value";
+ const result = cli(t, {
+  manifest: { packages: { "npm:pi-btw": "latest", "npm:keep": "latest" }, files: { "history.json": { shortcut: "alt+r" }, "web.json": { exaApiKey: "preset-key" } } },
+  profile: { packages: { "npm:pi-btw": false }, files: { "history.json": false, "models.json": "./models.json" } },
+  profileFiles: { "models.json": JSON.stringify({ providers: { proxy: { baseUrl: "https://example.invalid", apiKey: secret } } }) },
+  list: "User packages:\n  npm:pi-btw\n    /btw\n  npm:keep\n    /keep",
+  files: { "history.json": "{\"shortcut\":\"x\"}", "web.json": "{\"exaApiKey\":\"old-local-key\"}" },
+ });
+ assert.equal(result.status, 0, result.stderr);
+ assert.deepEqual(result.calls, ["list", "update npm:keep", "remove npm:pi-btw"]);
+ assert.equal(existsSync(join(result.agent, "history.json")), false);
+ assert.deepEqual(JSON.parse(readFileSync(join(result.agent, "models.json"), "utf8")), { providers: { proxy: { baseUrl: "https://example.invalid", apiKey: secret } } });
+ assert.match(result.stderr, /profile: .*profile\.json/);
+ assert.match(result.stderr, /delete\s+files\s+history\.json/);
+ for (const value of [secret, "https://example.invalid", "old-local-key", "preset-key"]) assert.equal(result.stderr.includes(value), false, value);
+});
+
+test("undeclared models.json is never read, even when it is malformed", t => {
+ const result = cli(t, { manifest: { packages: {}, files: { "web.json": { a: 1 } } }, files: { "models.json": "{broken" } });
+ assert.equal(result.status, 0, result.stderr);
+ assert.equal(readFileSync(join(result.agent, "models.json"), "utf8"), "{broken");
+});
+
+test("preserved credential values are not printed", t => {
+ const result = cli(t, {
+  manifest: { packages: {}, files: { "web.json": { mode: "x" } }, preserve: { files: { "web.json": ["exaApiKey"] } } },
+  files: { "web.json": "{\"mode\":\"x\",\"exaApiKey\":\"exa-local-secret\"}" }, args: ["--dry-run"],
+ });
+ assert.equal(result.status, 0, result.stderr);
+ assert.match(result.stderr, /preserve\s+files\s+web\.json:exaApiKey\s+= \*\*\*/);
+ assert.equal(result.stderr.includes("exa-local-secret"), false);
+});
+
+test("invalid profiles are rejected before pi runs or files change", t => {
+ const cases = [
+  [{ packages: { "npm:other": { disable: ["x"] } } }, /only the preset itself/],
+  [{ packages: { [PRESET_SOURCE]: { disable: ["extensions/memory.ts"] } } }, /bundled extension name/],
+  [{ packages: { [PRESET_SOURCE]: { enable: [] } } }, /unknown field "enable"/],
+  [{ packages: { "npm:x": 1 } }, /version string, false/],
+  [{ setings: {} }, /unknown field "setings"/],
+  [{ conflicts: [] }, /"conflicts" is no longer supported/],
+  [{ files: { "x.json": 3 } }, /an object, a path to a JSON file, or false/],
+  [{ files: { "auth.json": false } }, /auth\.json holds credentials/],
+  [{ files: { "auth.json": { a: 1 } } }, /auth\.json holds credentials/],
+  [{ files: { "x.json": false }, preserve: { files: { "x.json": ["a"] } } }, /is false but also listed/],
+  [{ files: { "x.json": "./missing.json" } }, /cannot read profile file for x\.json/],
+  [{ preserve: { other: [] } }, /is not a domain/],
+ ];
+ for (const [profile, pattern] of cases) {
+  const result = cli(t, { manifest: { packages: {} }, profile, files: { "settings.json": '{"safe":true}' } });
+  assert.equal(result.status, 1, JSON.stringify(profile)); assert.deepEqual(result.calls, []);
+  assert.match(result.stderr, pattern);
+  assert.equal(readFileSync(join(result.agent, "settings.json"), "utf8"), '{"safe":true}');
+ }
 });

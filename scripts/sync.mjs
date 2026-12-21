@@ -47,18 +47,18 @@ const DIRECT_EXTENSION_FILE = /\.(?:ts|js)$/;
 
 // Files `files` must not touch, each for its own reason:
 //   settings.json / keybindings.json  have their own domain
-//   auth.json                         credentials, never in a git manifest
+//   auth.json                         credentials, and pi refreshes OAuth tokens
+//                                     in place, so a synced copy goes stale
 //   trust.json / models-store.json    pi's own per-machine state
-//   models.json                       pi-cache-optimizer rewrites it under its
-//                                     own transaction lock, which a leaf patch
-//                                     from here would race
+// models.json is manageable: it is reached only when a manifest or profile
+// declares it. pi-cache-optimizer's interactive `fix` may still rewrite it, and
+// the next sync then restores the declared content.
 const UNMANAGEABLE_FILES = new Map([
   ["settings.json", 'use the "settings" domain'],
   ["keybindings.json", 'use the "keybindings" domain'],
   ["auth.json", "holds credentials"],
   ["trust.json", "is pi's per-machine state"],
   ["models-store.json", "is pi's per-machine state"],
-  ["models.json", "is rewritten by pi-cache-optimizer under its own lock"],
 ]);
 
 function resolveAgentDir() {
@@ -219,30 +219,209 @@ export function leafEntries(root, { emptyObjectsAreLeaves }) {
 // Manifest
 // ---------------------------------------------------------------------------
 
-function readManifest(path) {
-  step(`reading manifest ${path}`);
+function loadJsonObject(path, label) {
   let raw;
   try {
     raw = readFileSync(path, "utf8");
   } catch (error) {
-    fail(`cannot read manifest ${path}: ${error.message}`);
+    fail(`cannot read ${label} ${path}: ${error.message}`);
   }
-
   let parsed;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch (error) {
-    fail(`manifest ${path} is not valid JSON: ${error.message}`);
+    fail(`${label} ${path} is not valid JSON: ${error.message}`);
   }
+  if (!isPlainObject(parsed)) fail(`${label} ${path} must contain a JSON object`);
+  return parsed;
+}
 
-  if (!isPlainObject(parsed)) fail(`manifest ${path} must contain a JSON object`);
+function checkTopLevel(parsed, label) {
   for (const key of Object.keys(parsed)) {
     if (key === "conflicts") {
-      fail(`manifest ${path} field "conflicts" is no longer supported: every undeclared user package is removed by sync`);
+      fail(`${label} field "conflicts" is no longer supported: every undeclared user package is removed by sync`);
     }
     if (!MANIFEST_FIELDS.has(key)) {
-      fail(`manifest ${path} has unknown field "${key}"; use ${[...MANIFEST_FIELDS].join(", ")}`);
+      fail(`${label} has unknown field "${key}"; use ${[...MANIFEST_FIELDS].join(", ")}`);
     }
+  }
+}
+
+function clone(value) {
+  return value === undefined ? undefined : structuredClone(value);
+}
+
+// Profile objects override the preset leaf by leaf: plain objects on both sides
+// are merged, anything else (scalar, array, null) replaces the preset value.
+function mergeLeaves(base, overlay) {
+  const result = isPlainObject(base) ? clone(base) : {};
+  for (const [key, value] of Object.entries(overlay)) {
+    result[key] = isPlainObject(value) && isPlainObject(result[key]) ? mergeLeaves(result[key], value) : clone(value);
+  }
+  return result;
+}
+
+// Remove every leaf of `block` that overlaps `path`, so a profile `preserve`
+// entry takes that key back from the preset.
+function dropOverlapping(block, path, flat = false) {
+  const leaves = flat
+    ? Object.keys(block).map((key) => [key])
+    : leafEntries(block, { emptyObjectsAreLeaves: false }).map((entry) => entry.path);
+  for (const leaf of leaves) if (overlaps(leaf, path)) unsetPath(block, leaf);
+}
+
+function preservePath(value, label, flat) {
+  if (flat) {
+    if (typeof value !== "string" || value.length === 0) fail(`${label} must be an action id`);
+    return [value];
+  }
+  return splitPath(value, label);
+}
+
+function objectField(parsed, field, label) {
+  const value = parsed[field] ?? {};
+  if (!isPlainObject(value)) fail(`${label} field "${field}" must be an object`);
+  return value;
+}
+
+/**
+ * Overlay a local profile on the preset. The result is an ordinary manifest,
+ * validated afterwards exactly like the preset alone, plus what only a profile
+ * can express: the preset's disabled bundled extensions, files to delete and
+ * files whose values came from local (usually secret) sources.
+ */
+export function composeManifest(preset, profile, profileDir, label = "profile") {
+  const result = clone(preset);
+  const selfDisable = [];
+  const deleteFiles = new Set();
+  const sensitiveFiles = new Set();
+
+  const presetPackages = objectField(preset, "packages", "manifest");
+  const packages = { ...presetPackages };
+  for (const [source, value] of Object.entries(objectField(profile, "packages", label))) {
+    if (/^-/.test(source) || !(NPM_SOURCE.test(source) || GIT_SOURCE.test(source))) {
+      fail(`${label} package "${source}": use "npm:<name>" or "git:<host>/<path>"`);
+    }
+    const identity = identityOf(source);
+    const presetKey = Object.keys(packages).find((key) => identityOf(key) === identity);
+    const presetVersion = presetKey === undefined ? undefined : packages[presetKey];
+    if (presetKey !== undefined) delete packages[presetKey];
+    if (value === false) continue;
+    if (isPlainObject(value)) {
+      if (identity !== SELF_IDENTITY) {
+        fail(`${label} package "${source}": only the preset itself (git:github.com/AkiChase/my-pi-preset) accepts an object; use a version string or false`);
+      }
+      for (const key of Object.keys(value)) {
+        if (key !== "version" && key !== "disable") fail(`${label} package "${source}" has unknown field "${key}"; use "version" and/or "disable"`);
+      }
+      const disable = value.disable ?? [];
+      if (!Array.isArray(disable)) fail(`${label} package "${source}" field "disable" must be an array of bundled extension names`);
+      for (const [index, name] of disable.entries()) {
+        if (typeof name !== "string" || !DIRECT_EXTENSION_NAME.test(name) || name.endsWith(".ts")) {
+          fail(`${label} package "${source}" disable[${index}] must be a bundled extension name such as "memory"`);
+        }
+        if (!selfDisable.includes(name)) selfDisable.push(name);
+      }
+      if (value.version !== undefined && typeof value.version !== "string") {
+        fail(`${label} package "${source}" field "version" must be a string`);
+      }
+      packages[source] = value.version ?? presetVersion ?? "latest";
+      continue;
+    }
+    if (typeof value !== "string") fail(`${label} package "${source}" must be a version string, false, or (preset only) an object`);
+    packages[source] = value;
+  }
+  result.packages = packages;
+
+  const presetPreserve = objectField(preset, "preserve", "manifest");
+  const profilePreserve = objectField(profile, "preserve", label);
+  for (const key of Object.keys(profilePreserve)) {
+    if (!["settings", "keybindings", "files", "extensions"].includes(key)) {
+      fail(`"${label}.preserve.${key}" is not a domain; use "settings", "keybindings", "files" or "extensions"`);
+    }
+  }
+  const preserve = clone(presetPreserve);
+
+  // settings and keybindings: profile preserve takes keys back from the preset,
+  // profile declarations take keys away from the preset's preserve list.
+  for (const [domain, flat] of [["settings", false], ["keybindings", true]]) {
+    const block = clone(objectField(preset, domain, "manifest"));
+    const overlay = objectField(profile, domain, label);
+    const own = profilePreserve[domain] ?? [];
+    if (!Array.isArray(own)) fail(`"${label}.preserve.${domain}" must be an array`);
+    for (const [index, value] of own.entries()) dropOverlapping(block, preservePath(value, `"${label}.preserve.${domain}[${index}]"`, flat), flat);
+    result[domain] = flat ? { ...block, ...clone(overlay) } : mergeLeaves(block, overlay);
+    const declared = flat ? Object.keys(overlay).map((key) => [key]) : leafEntries(overlay, { emptyObjectsAreLeaves: false }).map((entry) => entry.path);
+    const inherited = (Array.isArray(presetPreserve[domain]) ? presetPreserve[domain] : []).filter((value, index) => {
+      const path = preservePath(value, `"preserve.${domain}[${index}]"`, flat);
+      return !declared.some((leaf) => overlaps(leaf, path));
+    });
+    preserve[domain] = [...inherited, ...own];
+  }
+
+  const files = clone(objectField(preset, "files", "manifest"));
+  const preserveFiles = clone(isPlainObject(presetPreserve.files) ? presetPreserve.files : {});
+  const ownPreserveFiles = profilePreserve.files ?? {};
+  if (!isPlainObject(ownPreserveFiles)) fail(`"${label}.preserve.files" must be an object keyed by file name`);
+  const profileFiles = objectField(profile, "files", label);
+  for (const [name, value] of Object.entries(profileFiles)) {
+    if (!FILE_NAME.test(name)) fail(`"${label}.files.${name}" must be a plain "<name>.json" file name in the agent directory`);
+    if (value === false) {
+      if (Object.hasOwn(ownPreserveFiles, name)) fail(`"${label}.files.${name}" is false but also listed in "${label}.preserve.files"`);
+      delete files[name];
+      delete preserveFiles[name];
+      deleteFiles.add(name);
+      continue;
+    }
+    let block = value;
+    if (typeof value === "string") {
+      block = loadJsonObject(resolve(profileDir, value), `${label} file for ${name}`);
+      sensitiveFiles.add(name);
+    } else if (!isPlainObject(value)) {
+      fail(`"${label}.files.${name}" must be an object, a path to a JSON file, or false`);
+    }
+    files[name] = mergeLeaves(files[name], block);
+    const declared = leafEntries(block, { emptyObjectsAreLeaves: false }).map((entry) => entry.path);
+    if (Array.isArray(preserveFiles[name])) {
+      preserveFiles[name] = preserveFiles[name].filter((entry, index) => {
+        const path = splitPath(entry, `"preserve.files.${name}[${index}]"`);
+        return !declared.some((leaf) => overlaps(leaf, path));
+      });
+    }
+  }
+  for (const [name, list] of Object.entries(ownPreserveFiles)) {
+    if (!Array.isArray(list)) fail(`"${label}.preserve.files.${name}" must be an array`);
+    const presetBlock = files[name] && !Object.hasOwn(profileFiles, name) ? files[name] : undefined;
+    for (const [index, entry] of list.entries()) {
+      const path = splitPath(entry, `"${label}.preserve.files.${name}[${index}]"`);
+      if (presetBlock) dropOverlapping(presetBlock, path);
+    }
+    preserveFiles[name] = [...(preserveFiles[name] ?? []), ...list];
+  }
+  result.files = files;
+  preserve.files = preserveFiles;
+
+  const ownExtensions = profilePreserve.extensions ?? [];
+  if (!Array.isArray(ownExtensions)) fail(`"${label}.preserve.extensions" must be an array of direct extension entry names`);
+  const inheritedExtensions = Array.isArray(presetPreserve.extensions) ? presetPreserve.extensions : [];
+  preserve.extensions = [...inheritedExtensions, ...ownExtensions.filter((name) => !inheritedExtensions.includes(name))];
+  result.preserve = preserve;
+
+  return { manifest: result, selfDisable, deleteFiles: [...deleteFiles], sensitiveFiles: [...sensitiveFiles] };
+}
+
+function readManifest(path, profilePath) {
+  step(`reading manifest ${path}`);
+  let parsed = loadJsonObject(path, "manifest");
+  checkTopLevel(parsed, `manifest ${path}`);
+  let extras = { selfDisable: [], deleteFiles: [], sensitiveFiles: [] };
+  if (profilePath) {
+    info(`profile: ${profilePath}`);
+    const profile = loadJsonObject(profilePath, "profile");
+    checkTopLevel(profile, `profile ${profilePath}`);
+    const composed = composeManifest(parsed, profile, dirname(profilePath));
+    parsed = composed.manifest;
+    extras = composed;
   }
 
   const packages = parsed.packages;
@@ -253,6 +432,9 @@ function readManifest(path) {
   const entries = Object.entries(packages).map(([source, version]) => {
     if (/^-/.test(source) || !(NPM_SOURCE.test(source) || GIT_SOURCE.test(source))) {
       fail(`unsupported source "${source}": use "npm:<name>" or "git:<host>/<path>"`);
+    }
+    if (typeof version !== "string" && version !== null && version !== undefined) {
+      fail(`invalid version for "${source}": use a version string such as "latest"`);
     }
     const value = String(version ?? "").trim();
     if (/^-/.test(value) || /\s/.test(value)) {
@@ -382,7 +564,16 @@ function readManifest(path) {
     info(`${declaredFiles.length} extension config file(s) declared: ${summary}`);
   }
 
-  return { desired: entries, declaredSettings, declaredKeybindings, declaredFiles, preserve };
+  for (const name of extras.deleteFiles) {
+    const reason = UNMANAGEABLE_FILES.get(name);
+    if (reason) fail(`"files.${name}" cannot be managed here: ${name} ${reason}`);
+  }
+  if (extras.deleteFiles.length > 0) info(`${extras.deleteFiles.length} config file(s) to delete: ${extras.deleteFiles.join(", ")}`);
+
+  return {
+    desired: entries, declaredSettings, declaredKeybindings, declaredFiles, preserve,
+    selfDisable: extras.selfDisable, deleteFiles: extras.deleteFiles, sensitiveFiles: new Set(extras.sensitiveFiles),
+  };
 }
 
 // The local override is deliberately outside readManifest: arbitrary local
@@ -444,7 +635,8 @@ function parseGitSpec(spec) {
 
 function identityOf(source) {
   const npm = source.match(NPM_SOURCE);
-  if (npm) return `npm:${parseNpmSpec(npm[1]).name}`;
+  // npm package names are lowercase; compare case-insensitively like git hosts.
+  if (npm) return `npm:${parseNpmSpec(npm[1]).name.toLowerCase()}`;
   if (GIT_SOURCE.test(source)) return `git:${parseGitSpec(source)}`;
   return `local:${resolve(source)}`;
 }
@@ -699,6 +891,14 @@ function render(value) {
   return value === undefined ? "(unset)" : JSON.stringify(value);
 }
 
+// Plan output goes to terminals and build logs. Values under a key that looks
+// like a credential are never printed, whatever file they live in.
+const SENSITIVE_KEY = /api[-_]?key|secret|password|passwd|credential|bearer|authorization|token$/i;
+
+export function isSensitivePath(path) {
+  return path.some((segment) => SENSITIVE_KEY.test(segment));
+}
+
 // keybindings.json accepts a single key or a list, so "ctrl+r" and ["ctrl+r"]
 // mean the same thing. Compare normalized, write what the manifest says.
 export function normalizeKeybinding(value) {
@@ -706,8 +906,9 @@ export function normalizeKeybinding(value) {
   return Array.isArray(value) ? value : [value];
 }
 
-export function buildConfigPlan({ domain, declared, current, preserve, protectedTopKeys = new Set(), equals = deepEqual, flat = false, targetPrefix = "" }) {
+export function buildConfigPlan({ domain, declared, current, preserve, protectedTopKeys = new Set(), equals = deepEqual, flat = false, targetPrefix = "", redact = () => false }) {
   const steps = [];
+  const show = (path, value) => (value !== undefined && redact(path) ? "***" : render(value));
   const declaredPaths = declared.map((entry) => entry.path);
 
   for (const entry of declared) {
@@ -717,12 +918,12 @@ export function buildConfigPlan({ domain, declared, current, preserve, protected
       // A tombstone: declared so it gets removed, and stays declared so every
       // machine removes it. No state file needed to remember what we managed.
       if (existing.found) {
-        steps.push({ domain, action: "unset", target, path: entry.path, reason: `was ${render(existing.value)} (declared null)` });
+        steps.push({ domain, action: "unset", target, path: entry.path, reason: `was ${show(entry.path, existing.value)} (declared null)` });
       }
       continue;
     }
     if (existing.found && equals(existing.value, entry.value)) {
-      steps.push({ domain, action: "keep", target, path: entry.path, reason: `= ${render(existing.value)}` });
+      steps.push({ domain, action: "keep", target, path: entry.path, reason: `= ${show(entry.path, existing.value)}` });
       continue;
     }
     steps.push({
@@ -731,7 +932,7 @@ export function buildConfigPlan({ domain, declared, current, preserve, protected
       target,
       path: entry.path,
       value: entry.value,
-      reason: `${render(existing.found ? existing.value : undefined)} -> ${render(entry.value)}`,
+      reason: `${show(entry.path, existing.found ? existing.value : undefined)} -> ${show(entry.path, entry.value)}`,
     });
   }
 
@@ -747,10 +948,10 @@ export function buildConfigPlan({ domain, declared, current, preserve, protected
     if (declaredPaths.some((path) => overlaps(path, entry.path))) continue;
     const target = `${targetPrefix}${formatPath(entry.path)}`;
     if (preserve.some((path) => overlaps(path, entry.path))) {
-      steps.push({ domain, action: "preserve", target, path: entry.path, reason: `= ${render(entry.value)}` });
+      steps.push({ domain, action: "preserve", target, path: entry.path, reason: `= ${show(entry.path, entry.value)}` });
       continue;
     }
-    steps.push({ domain, action: "unset", target, path: entry.path, reason: `was ${render(entry.value)} (not declared)` });
+    steps.push({ domain, action: "unset", target, path: entry.path, reason: `was ${show(entry.path, entry.value)} (not declared)` });
   }
 
   return steps;
@@ -884,6 +1085,7 @@ const { values } = parseArgs({
     manifest: { type: "string" },
     dev: { type: "boolean", default: false },
     sync: { type: "string" },
+    profile: { type: "string" },
     "dry-run": { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
@@ -893,6 +1095,7 @@ if (values.help) {
   console.log(`Usage: node scripts/sync.mjs [options]
 
   --manifest <path>   Manifest to apply (default: pi-preset.json next to this script's parent)
+  --profile <path>    Local profile overlaid on the manifest (same format as pi-preset.json)
   --sync <domains>    Domains to reconcile: packages, settings, keybindings, files, extensions, all, none
                       (default: all)
   --dev               Load this repo from the executing script's git checkout; third-party
@@ -918,7 +1121,7 @@ const agentDir = resolveAgentDir();
 const settingsFile = join(agentDir, "settings.json");
 const keybindingsFile = join(agentDir, "keybindings.json");
 
-const manifest = readManifest(manifestPath);
+const manifest = readManifest(manifestPath, values.profile ? resolve(values.profile) : undefined);
 const selfMode = selfPackageMode(manifest, values.dev);
 
 const hasConfigurationDomain = ["settings", "keybindings", "files", "extensions"].some((domain) => syncDomains.has(domain));
@@ -957,6 +1160,7 @@ if (syncDomains.has("settings")) {
       current: currentSettings,
       preserve: manifest.preserve.settings,
       protectedTopKeys: PI_OWNED_SETTINGS,
+      redact: isSensitivePath,
     }),
   );
 }
@@ -970,6 +1174,7 @@ if (syncDomains.has("keybindings")) {
       preserve: manifest.preserve.keybindings,
       equals: (a, b) => deepEqual(normalizeKeybinding(a), normalizeKeybinding(b)),
       flat: true,
+      redact: isSensitivePath,
     }),
   );
 }
@@ -984,8 +1189,18 @@ for (const target of fileTargets) {
       // The plan table lists every domain together, so a bare "searchShortcut"
       // would not say which file it lives in.
       targetPrefix: `${target.file}:`,
+      // models.json carries provider keys and headers, and a profile file
+      // referenced by path is usually a local secret source: hide every value.
+      redact: target.file === "models.json" || manifest.sensitiveFiles.has(target.file) ? () => true : isSensitivePath,
     }).map((entry) => ({ ...entry, file: target.path })),
   );
+}
+
+if (syncDomains.has("files")) {
+  for (const name of manifest.deleteFiles) {
+    const path = join(agentDir, name);
+    if (existsSync(path)) plan.push({ domain: "files", action: "delete", target: name, path, reason: "disabled by profile" });
+  }
 }
 
 if (syncDomains.has("extensions")) {
@@ -1026,6 +1241,7 @@ if (values["dry-run"]) {
 
 const packageSteps = plan.filter((entry) => entry.domain === "packages" && entry.action !== "keep");
 const extensionSteps = plan.filter((entry) => entry.domain === "extensions" && entry.action === "remove");
+const fileDeleteSteps = plan.filter((entry) => entry.domain === "files" && entry.action === "delete");
 const isWrite = (entry) => entry.action === "set" || entry.action === "unset";
 // One write step per file, in the order they are applied.
 const writeTargets = [
@@ -1037,7 +1253,7 @@ const writeTargets = [
     plan.filter((entry) => entry.domain === "files" && entry.file === target.path && isWrite(entry)),
   ]),
 ].filter(([, , steps]) => steps.length > 0);
-const totalSteps = packageSteps.length + writeTargets.length + extensionSteps.length;
+const totalSteps = packageSteps.length + writeTargets.length + fileDeleteSteps.length + extensionSteps.length;
 
 if (totalSteps === 0) {
   console.error("");
@@ -1050,7 +1266,7 @@ console.error("");
 const failures = [];
 stepNumber = 0;
 
-// Source-switch removals are a prerequisite, not ordinary prune removals. A
+// Source-switch removals are a prerequisite, not ordinary removals. A
 // failed removal must abort before any install (or config write), rather than
 // leaving both copies registered. Unrelated steps keep their original order.
 for (const entry of packageSteps.filter((candidate) => candidate.beforeInstall)) {
@@ -1083,6 +1299,17 @@ for (const [label, file, steps] of writeTargets) {
   } catch (error) {
     console.error(`  failed: ${error.message}`);
     failures.push(`${label}: ${error.message}`);
+  }
+}
+
+for (const entry of fileDeleteSteps) {
+  step(`delete ${entry.target}`, totalSteps);
+  try {
+    rmSync(entry.path, { force: true });
+    info("ok");
+  } catch (error) {
+    console.error(`  failed: ${error.message}`);
+    failures.push(`${entry.target}: ${error.message}`);
   }
 }
 

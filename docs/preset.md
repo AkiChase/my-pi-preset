@@ -25,3 +25,47 @@
 - `web-search.json`：配置非 LLM 搜索回退链（`exa` → `parallel-mcp` → `keenable` → `degoog` → `anysearch`）及允许列表，设置默认 `workflow: "none"`、`summaryModel` / `queryRewriteModel` 为 `"current"`，将 `fetch` 限制为 `readable` / `raw` 并开启 `fetchRouting.allowRemoteHostedProviders`（启用免 Key 的 Jina Reader 抓取兜底），关闭 `youtube`、`video` 与 `google-account` 命令；本机 `exaApiKey` 通过 `preserve.files` 保留不同步。
 
 其他插件配置按各自文档维护。agent 目录默认为 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 改写。
+
+## 用 profile 定制
+
+profile 是一份自己维护的本地文件，格式与 `pi-preset.json` 相同，所有字段都可以省略。同步时先把预设和 profile 合成一份清单，再按上面的规则同步。profile 不放进本仓库，适合放私有模型配置、密钥，或者为某台机器去掉部分插件。
+
+```sh
+node scripts/sync.mjs --profile ./my-profile.json --dry-run
+node scripts/sync.mjs --profile ./my-profile.json
+```
+
+示例：
+
+```json
+{
+  "packages": {
+    "npm:@narumitw/pi-btw": false,
+    "npm:pi-input-history": false
+  },
+  "settings": {
+    "retry": { "baseDelayMs": 1000 },
+    "defaultModel": "my-model"
+  },
+  "files": {
+    "pi-input-history.json": false,
+    "web-search.json": { "exaApiKey": "..." },
+    "models.json": "./models.json"
+  }
+}
+```
+
+合成规则：
+
+| 字段 | 规则 |
+| --- | --- |
+| `packages` | 同一个包以 profile 为准，按包名匹配，不区分大小写和 git 地址写法。写版本号表示安装该版本；写 `false` 表示不要这个包，已安装的会被移除。 |
+| `settings` | 只替换 profile 写到的项，预设的其他项保留；数组整体替换；`null` 表示删除这一项。 |
+| `keybindings` | 按动作替换，`null` 表示删除。 |
+| `files` | 写对象时与预设的同一文件合并，规则同 `settings`；写字符串时从该路径读取 JSON 内容，相对路径从 profile 所在目录算起；写 `false` 时不再写入这个文件，并删除本机已有的这个文件。 |
+| `preserve` | 与预设的列表合并。profile 给某一项写了值时，以 profile 为准；profile 把某一项列入 `preserve` 时，保留本机的值，不再使用预设的值。 |
+
+- `models.json` 只在预设或 profile 写到它时才会被同步。没有写到时，同步不会读取、修改或删除它。写到之后，`/cache-optimizer fix` 对它做的修改会在下一次同步时被覆盖。
+- `auth.json`、`trust.json`、`models-store.json` 不能通过同步管理。
+- 计划和执行输出中，`models.json` 的值、从路径读取的文件的值，以及键名像密钥的值（如 `apiKey`、`token`、`Authorization`）都显示为 `***`。
+- 出现未知字段时同步直接报错，不会改动本机。
