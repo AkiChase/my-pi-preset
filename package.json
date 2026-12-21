@@ -35,8 +35,8 @@
   "scripts": {
     "link-sdk": "node scripts/link-pi-sdk.mjs",
     "typecheck": "node scripts/link-pi-sdk.mjs && tsc -p tsconfig.json",
-    "test": "node scripts/link-pi-sdk.mjs && node --test --test-concurrency=8 --test-force-exit \"extensions/**/__tests__/*.test.ts\" \"extensions/**/__tests__/*.test.mjs\" \"scripts/*.test.mjs\"",
-    "test:low-cpu": "node scripts/link-pi-sdk.mjs && node --test --test-concurrency=4 --test-force-exit \"extensions/**/__tests__/*.test.ts\" \"extensions/**/__tests__/*.test.mjs\" \"scripts/*.test.mjs\"",
+    "test": "node scripts/link-pi-sdk.mjs && node --test --test-concurrency=4 --test-timeout=30000 --test-force-exit \"extensions/**/__tests__/*.test.ts\" \"extensions/**/__tests__/*.test.mjs\" \"scripts/*.test.mjs\"",
+    "test:low-cpu": "node scripts/link-pi-sdk.mjs && node --test --test-concurrency=2 --test-timeout=30000 --test-force-exit \"extensions/**/__tests__/*.test.ts\" \"extensions/**/__tests__/*.test.mjs\" \"scripts/*.test.mjs\"",
     "pack:check": "npm pack --dry-run",
     "release:patch": "pnpm run check && npm version patch && git push --follow-tags",
     "release:minor": "pnpm run check && npm version minor && git push --follow-tags",

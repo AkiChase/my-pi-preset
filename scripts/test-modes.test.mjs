@@ -10,9 +10,11 @@ const defaultTest = scripts.test;
 const lowCpu = scripts['test:low-cpu'];
 
 test('low CPU test mode changes only file concurrency and preserves SDK/discovery/failure contract', t => {
-  assert.match(defaultTest, /--test-concurrency=8\b/);
-  assert.match(lowCpu, /--test-concurrency=4\b/);
-  assert.equal(lowCpu, defaultTest.replace('--test-concurrency=8', '--test-concurrency=4'));
+  assert.match(defaultTest, /--test-concurrency=4\b/);
+  assert.match(defaultTest, /--test-timeout=30000\b/);
+  assert.match(lowCpu, /--test-concurrency=2\b/);
+  assert.match(lowCpu, /--test-timeout=30000\b/);
+  assert.equal(lowCpu, defaultTest.replace('--test-concurrency=4', '--test-concurrency=2'));
   assert.equal(scripts.check, 'pnpm run typecheck && pnpm run test');
 
   const root = mkdtempSync(join(tmpdir(), 'pi-test-mode-'));

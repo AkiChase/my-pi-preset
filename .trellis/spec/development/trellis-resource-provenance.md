@@ -45,10 +45,8 @@ Bad: changed runtime bytes or forged sources remain unauthorized, even if filesy
 
 ## 6. Tests Required
 
-- `resource-hash-only.test.mjs`: schema/legacy/history, chmod/umask, content conflicts, no-op locks, private backups and captured protocol parity.
-- `read-content-identity.test.mjs`: open/read chmod tolerance and content/inode replacement rejection.
 - Python `test_worktree.py`: ancestor/FIFO, directory membership and graph hash fencing.
-- Focused initialization/resource/diagnostic consumers plus natural-exit Trellis/Python checks under the [testing guidelines](../testing/index.md).
+- Focused `initialization.test.mjs` / `resource-update.test.mjs` / `init-diagnostics.test.mjs` checks under the [testing guidelines](../testing/index.md).
 
 ## 7. Wrong vs Correct
 
