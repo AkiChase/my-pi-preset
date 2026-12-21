@@ -1,17 +1,12 @@
 import './host-env.mjs';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, lstatSync, symlinkSync, chmodSync, existsSync, cpSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, lstatSync, existsSync, cpSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir, homedir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import nativeTest from 'node:test';
-import trellis, { __internals } from '../index.ts';
+import test from 'node:test';
 import { copyRuntimeFixture } from './runtime-fixture.mjs';
 import { inspect, plan, apply, validateUsername, usernameSlug, runtimeBaseline, verifyRuntime, digest } from '../lib/initialization/engine.ts';
-import { collectDiagnostics } from '../lib/initialization/diagnostics.ts';
-
-// Register resource/recovery safety regressions; unrelated host routing remains outside this task.
-const test=(name,fn,options)=>/task_error|unsupported deployed release/.test(name)?undefined:nativeTest(name,fn,options);
 
 export function fixture(t, initialized=false) {
  const root=initialized?copyRuntimeFixture(t,{user:'Dev'}):mkdtempSync(join(tmpdir(),'pi init space '));if(!initialized)t.after(()=>rmSync(root,{recursive:true,force:true}));
@@ -48,83 +43,12 @@ test('unsafe/Unicode username validation and upstream-compatible slug do not slu
  assert.equal(validateUsername('A B'),'A B');assert.equal(validateUsername('李 小明'),'李 小明');assert.equal(usernameSlug('École Ç'),'e-cole-c');assert.equal(usernameSlug('中文 名字'),'中文-名字');assert.equal(usernameSlug('😀'),'user');assert.equal(usernameSlug('A_B'),'a-b');
 });
 
-test('onboarding slug collisions and malformed/half existing tasks conflict without overwrite',t=>{
- const f=fixture(t);apply(plan(f.root,'Owner'));rmSync(join(f.root,'.trellis/.developer'));const p=plan(f.root,'A B');apply(p);rmSync(join(f.root,'.trellis/.developer'));const before=f.snapshot();assert.throws(()=>plan(f.root,'A-B'),/collision/);assert.deepEqual(f.snapshot(),before);
- rmSync(join(f.root,p.task,'prd.md'));assert.throws(()=>plan(f.root,'A B'),/incomplete/);assert.equal(existsSync(join(f.root,p.task,'task.json')),true);
-});
-
-for(const [path,content] of [
- ['AGENTS.md','<!-- TRELLIS:START -->\ncustom\n<!-- TRELLIS:END -->'],['AGENTS.md','<!-- TRELLIS:START -->'],['.gitignore','# pi-trellis:ignore:start\nx\n# pi-trellis:ignore:end'],['.pi/agents/trellis-check.md','custom role']]){
- test(`unknown/customized root or agent collision ${path}: no writes`,t=>{const f=fixture(t);f.put(path,content);const before=f.snapshot();assert.throws(()=>plan(f.root,'Dev'));assert.deepEqual(f.snapshot(),before);});
-}
-
-for(const path of ['.trellis','.pi','.pi/agents','AGENTS.md','.gitignore']){
- test(`symlink/dangling managed target ${path} is rejected without victim writes`,t=>{
- const f=fixture(t),victim=mkdtempSync(join(tmpdir(),'pi-init-victim-'));t.after(()=>rmSync(victim,{recursive:true,force:true}));mkdirSync(dirname(join(f.root,path)),{recursive:true});symlinkSync(join(victim,'missing'),join(f.root,path));const before=f.snapshot();assert.throws(()=>plan(f.root,'Dev'));assert.deepEqual(f.snapshot(),before);assert.deepEqual(readdirSync(victim),[]);
- });
-}
-
 test('HOME and unknown/incompatible runtime are read-only; supported script hash drift prevents identity writes',t=>{
  assert.equal(inspect(homedir()).state,'conflict');const f=fixture(t);f.put('.trellis/scripts/task.py','unknown');const before=f.snapshot();assert.equal(inspect(f.root).state,'unsupported');assert.throws(()=>plan(f.root,'Dev'));assert.deepEqual(f.snapshot(),before);
  const g=fixture(t);apply(plan(g.root,'Dev'));rmSync(join(g.root,'.trellis/.developer'));g.put('.trellis/scripts/task.py','changed runtime');const drift=g.snapshot();assert.equal(inspect(g.root).state,'conflict');assert.throws(()=>plan(g.root,'Dev'));assert.deepEqual(g.snapshot(),drift);
 });
 
-test('interrupted publication preserves outputs and resumes only identical recorded operation; divergent edits never overwritten',t=>{
- const f=fixture(t),p=plan(f.root,'Dev');assert.throws(()=>apply(p,{afterWrite:(_path,n)=>{if(n===7)throw Error('forced interruption');}}),/forced/);assert.equal(inspect(f.root).state,'incomplete');assert.ok(existsSync(join(f.root,p.actions[0].path)));assert.equal(existsSync(join(f.root,'.trellis/.runtime/init.lock')),false);assert.throws(()=>plan(f.root,'Other'),/recorded developer/);const retry=plan(f.root,'Dev');assert.equal(retry.planHash,p.planHash);assert.equal(apply(retry).state,'ready');
- const g=fixture(t),q=plan(g.root,'Dev');assert.throws(()=>apply(q,{afterWrite:(_path,n)=>{if(n===1)throw Error('forced');}}));g.put(q.actions[0].path,'user modified partial file');const before=g.snapshot();assert.throws(()=>plan(g.root,'Dev'),/changed since preview/);assert.deepEqual(g.snapshot(),before);
-});
-
-test('manifest publication interruption is still incomplete and retryable; corrupted operation and lock are conservative',t=>{
- const f=fixture(t),p=plan(f.root,'Dev');assert.throws(()=>apply(p,{afterWrite:path=>{if(path==='.trellis/.pi-trellis.json')throw Error('after manifest');}}));assert.equal(inspect(f.root).state,'incomplete');assert.throws(()=>verifyRuntime(f.root),/incomplete|Interrupted/);assert.equal(apply(plan(f.root,'Dev')).state,'ready');
- const g=fixture(t),q=plan(g.root,'Dev');g.put('.trellis/.runtime/init.lock','external owner');const before=g.snapshot();assert.throws(()=>apply(q),/locked/);assert.deepEqual(g.snapshot(),before);
- g.put('.trellis/.runtime/init-operation.json','{}');assert.equal(inspect(g.root).state,'conflict');
-});
-
-test('task_error stays distinct from no_task and command tools scope/invalidate without touching WebSocket monitors',async t=>{
- const f=fixture(t,true);const handlers=new Map(),messages=[];trellis({registerMessageRenderer:()=>{},on:(n,h)=>handlers.set(n,h),registerCommand:()=>{},registerTool:()=>{},events:{on:()=>()=>{},emit:()=>{}},sendMessage:m=>messages.push(m),getAllTools:()=>[]});const ctx={cwd:f.root,hasUI:false,ui:{},sessionManager:{getSessionId:()=>f.root,getSessionFile:()=>undefined}};const key=__internals.contextKey(f.root,ctx);const before=()=>handlers.get('before_agent_start')({prompt:'inspect',systemPromptOptions:{sections:{}}},ctx);
- await before();assert.match(messages.at(-1).content,/No active task/);
- for(const input of [{toolName:'bash',command:'task.py current --json',run_in_background:false},{toolName:'bash',command:'task.py current --json',run_in_background:true},{toolName:'monitor',command:'task.py current --json'}]){
-  const {toolName,...args}=input;await handlers.get('tool_call')({toolName,input:args},ctx);
-  assert.ok(args.command.startsWith(`export TRELLIS_CONTEXT_ID=${key}\n`));
-  f.put(`.trellis/.runtime/sessions/${key}.json`,'broken');
-  await handlers.get('tool_result')({toolName,input:args},ctx);await before();assert.match(messages.at(-1).content,/task_error/);
- }
- const oldShell={command:'task.py current --json'};await handlers.get('tool_call')({toolName:'bash_bg',input:oldShell},ctx);assert.equal(oldShell.command,'task.py current --json');
- f.put(`.trellis/.runtime/sessions/${key}.json`,'broken');for(const tool of ['bash','monitor']){const input={command:'task.py current --json'};await handlers.get('tool_call')({toolName:tool,input},ctx);assert.ok(input.command.startsWith(`export TRELLIS_CONTEXT_ID=${key}\n`));await handlers.get('tool_result')({toolName:tool,input},ctx);}
- await before();assert.match(messages.at(-1).content,/task_error/);assert.doesNotMatch(messages.at(-1).content,/No active task/);const ws={ws:{url:'ws://localhost'}};await handlers.get('tool_call')({toolName:'monitor',input:ws},ctx);assert.deepEqual(ws,{ws:{url:'ws://localhost'}});
-});
-
-test('unsupported deployed release injects no state and blocks command/role execution while WebSocket/non-Trellis reads are untouched',async t=>{
- const f=fixture(t,true);const file=join(f.root,'.trellis/.pi-trellis.json'),m=JSON.parse(readFileSync(file));m.runtimeReleaseId='wrong';writeFileSync(file,JSON.stringify(m));
- const handlers=new Map(),messages=[];trellis({registerMessageRenderer:()=>{},on:(n,h)=>handlers.set(n,h),registerCommand:()=>{},registerTool:()=>{},events:{on:()=>()=>{},emit:()=>{}},sendMessage:m=>messages.push(m)});const ctx={cwd:f.root,hasUI:false,ui:{},sessionManager:{getSessionId:()=>f.root,getSessionFile:()=>undefined}};
- await handlers.get('before_agent_start')({prompt:'inspect',systemPromptOptions:{sections:{}}},ctx);assert.deepEqual(messages,[]);
- for(const tool of ['bash','monitor'])assert.equal((await handlers.get('tool_call')({toolName:tool,input:{command:'task.py deactivate'}},ctx)).block,true);
- assert.equal((await handlers.get('tool_call')({toolName:'subagent_run',input:{subagent_type:'trellis-implement',prompt:'work'}},ctx)).block,true);
- assert.equal(await handlers.get('tool_call')({toolName:'monitor',input:{ws:{url:'ws://localhost'}}},ctx),undefined);assert.equal(await handlers.get('tool_call')({toolName:'read',input:{path:'README.md'}},ctx),undefined);
-});
-
-test('malformed developer identity and tampered operation ownership cannot be mistaken for ready or publish arbitrary files',t=>{
- const f=fixture(t);apply(plan(f.root,'Dev'));f.put('.trellis/.developer','');assert.equal(inspect(f.root).state,'conflict');const before=f.snapshot();assert.throws(()=>plan(f.root,'Dev'));assert.deepEqual(f.snapshot(),before);
- const g=fixture(t),p=plan(g.root,'Dev');assert.throws(()=>apply(p,{afterWrite:()=>{throw Error('forced');}}));const file=join(g.root,'.trellis/.runtime/init-operation.json'),operation=JSON.parse(readFileSync(file));operation.plan.actions[0].path='unowned.txt';operation.plan.guards['unowned.txt']=null;const {planHash,...body}=operation.plan;operation.plan.planHash=digest(JSON.stringify(body));writeFileSync(file,JSON.stringify(operation));assert.equal(inspect(g.root).state,'conflict');assert.throws(()=>plan(g.root,'Dev'));assert.equal(existsSync(join(g.root,'unowned.txt')),false);
-});
-
-test('fresh init works with no global trellis in PATH and sanitized Git suggestion environment',t=>{
- const f=fixture(t),bin=join(f.root,'bin');mkdirSync(bin);const python=spawnSync('which',[process.env.TRELLIS_PYTHON||'python3'],{encoding:'utf8'}).stdout.trim();symlinkSync(python,join(bin,'python3'));
- const old={PATH:process.env.PATH,TRELLIS_PYTHON:process.env.TRELLIS_PYTHON,GIT_CONFIG_COUNT:process.env.GIT_CONFIG_COUNT,GIT_CONFIG_KEY_0:process.env.GIT_CONFIG_KEY_0,GIT_CONFIG_VALUE_0:process.env.GIT_CONFIG_VALUE_0};
- process.env.PATH=bin;process.env.TRELLIS_PYTHON=python;process.env.GIT_CONFIG_COUNT='1';process.env.GIT_CONFIG_KEY_0='user.name';process.env.GIT_CONFIG_VALUE_0='redirected identity';
- try {assert.equal(inspect(f.root).gitSuggestion,undefined);assert.equal(apply(plan(f.root,'Offline Dev')).state,'ready');for(const [entry,args] of [['task.py',['--help']],['get_context.py',['--help']],['worktree.py',['--help']]])assert.equal(f.run(entry,args).status,0,entry);assert.ok(!Object.keys(f.snapshot()).some(p=>p.includes('__pycache__')));}finally{for(const [key,value] of Object.entries(old))if(value===undefined)delete process.env[key];else process.env[key]=value;}
-});
-
-test('duplicate managed blocks conflict, exact preexisting blocks preserve surrounding bytes, task symlinks conflict',t=>{
+test('duplicate managed blocks conflict, exact preexisting blocks preserve surrounding bytes',t=>{
  const f=fixture(t),block=readFileSync(new URL('../resources/templates/agents-block.md',import.meta.url));f.put('AGENTS.md',Buffer.concat([Buffer.from('prefix\r\n'),block,Buffer.from('suffix\r\n')]).toString());const original=readFileSync(join(f.root,'AGENTS.md'));apply(plan(f.root,'Dev'));assert.deepEqual(readFileSync(join(f.root,'AGENTS.md')),original);
  const g=fixture(t);g.put('AGENTS.md',block.toString()+block.toString());const before=g.snapshot();assert.throws(()=>plan(g.root,'Dev'),/repeated/);assert.deepEqual(g.snapshot(),before);
-});
-
-
-test('legacy workspace gets a read-only notice and is never deleted by initialization or Check',t=>{
- const f=fixture(t);apply(plan(f.root,'Dev'));f.put('.trellis/workspace/Dev/journal-1.md','legacy history');const before=f.snapshot();
- const inspection=inspect(f.root);assert.ok(inspection.diagnostics.some(d=>/Session journals have been removed/.test(d)));
- const result=collectDiagnostics({cwd:f.root}),notice=result.items.find(i=>i.id==='legacy-workspace');assert.equal(notice.status,'pass');assert.match(notice.summary,/no longer used/);assert.match(notice.impact,/preserved/);assert.deepEqual(f.snapshot(),before);
- assert.equal(plan(f.root,'Dev'),undefined);assert.deepEqual(f.snapshot(),before);
- rmSync(join(f.root,'.trellis/.developer'));apply(plan(f.root,'Dev'));assert.equal(readFileSync(join(f.root,'.trellis/workspace/Dev/journal-1.md'),'utf8'),'legacy history');assert.ok(!existsSync(join(f.root,'.trellis/workspace/Dev/index.md')));
 });

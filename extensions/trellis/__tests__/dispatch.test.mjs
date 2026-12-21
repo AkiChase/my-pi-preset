@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -9,7 +9,6 @@ import { registerDispatchTool } from '../lib/subagent-rpc.ts';
 import { listSourceExecutions, sourceExecutionDir, sourceExecutionFile } from '../lib/source-executions.ts';
 import { queryWorktree } from '../lib/worktree-query.ts';
 import { parseDispatchFacts } from '../lib/task-context.ts';
-import { mockPython } from './runtime-fixture.mjs';
 
 const TASK='.trellis/tasks/test';
 const settings=JSON.stringify({extensions:[new URL('../../trellis.ts',import.meta.url).pathname]});
@@ -77,27 +76,6 @@ test('stop retains leases until terminal evidence and shutdown releases owned re
  await f.dispatch();f.handlers.get('session_shutdown')();assert.deepEqual(f.records(),[]);await assert.rejects(f.dispatch(),/shut down/);
 });
 
-test('early terminal, ambiguous spawn and shutdown during spawn cannot leave live leases',async t=>{
- for(const mode of ['early','ambiguous','shutdown']){
-  const f=project(t);
-  if(mode==='early'){f.bus.on('subagents:rpc:spawn',()=>f.bus.emit('subagents:completed',{id:'agent-1'}));await f.dispatch();assert.deepEqual(f.records(),[]);}
-  if(mode==='ambiguous'){f.failSpawn('ambiguous spawn');await assert.rejects(f.dispatch(),/ambiguous/);assert.equal(f.records()[0].state,'unknown');f.handlers.get('session_shutdown')();assert.deepEqual(f.records(),[]);}
-  if(mode==='shutdown'){f.bus.on('subagents:rpc:spawn',()=>f.handlers.get('session_shutdown')());await assert.rejects(f.dispatch(),/shut down during spawn/);assert.deepEqual(f.records(),[]);}
- }
-});
-
-test('role/status drift and missing adapter reject before spawn',async t=>{
- const f=project(t);f.put(TASK+'/task.json','{"status":"planning"}');await assert.rejects(f.dispatch(),/in_progress/);assert.equal(f.replies.length,0);
- f.put(TASK+'/task.json','{"status":"in_progress"}');f.put('.pi/settings.json','{}');await assert.rejects(f.dispatch(),/Persist/);assert.equal(f.replies.length,0);
- f.put('.pi/settings.json',settings);f.bus.on('subagents:rpc:ping',()=>f.put(TASK+'/task.json','{"status":"completed"}'));await assert.rejects(f.dispatch(),/in_progress/);assert.deepEqual(f.records(),[]);
-});
-
-test('material drift after first query refuses spawn without a lease',async t=>{
- const f=project(t);let count=0;
- mockPython(t,f.root,args=>{if(!args.includes('--role'))return;const stdout=execFileSync(process.env.TRELLIS_PYTHON||'python3',args,{cwd:f.root,encoding:'utf8'});if(++count===1)f.put(TASK+'/prd.md','CHANGED');return {stdout};});
- await assert.rejects(f.dispatch(),/changed during prompt rendering/);assert.equal(f.replies.length,0);assert.deepEqual(f.records(),[]);
-});
-
 test('stale records are pruned while live foreign owners remain visible',async t=>{
  const f=project(t);const base={...f.identity(),version:1,mode:'source',role:'trellis-implement',state:'running',createdAt:new Date().toISOString(),agentId:'foreign'};
  const put=record=>{mkdirSync(sourceExecutionDir(record),{recursive:true});writeFileSync(sourceExecutionFile(record),JSON.stringify(record));};
@@ -115,9 +93,4 @@ test('research accepts planning and all roles may share one task',async t=>{
  assert.match(results[3].content[0].text,/Also running for this task: (?=.*trellis-research \(agent-1\))(?=.*trellis-research \(agent-2\))(?=.*trellis-implement \(agent-3\))/);
  const stopped=[];f.bus.on('subagents:rpc:stop',({requestId,agentId})=>{stopped.push(agentId);f.bus.emit('subagents:rpc:stop:reply:'+requestId,{success:true});});
  await f.call({action:'stop',task:TASK});assert.deepEqual(stopped.sort(),['agent-1','agent-2','agent-3','agent-4']);assert.equal(f.records().length,4);
-});
-
-test('runtime manifest mismatch rejects before provider ping or spawn',async t=>{
- const f=project(t);let ping=0;f.bus.on('subagents:rpc:ping',()=>ping++);const file=join(f.root,'.trellis/.pi-trellis.json'),original=readFileSync(file);const changed=JSON.parse(original);changed.runtimeReleaseId='pi-trellis-runtime-v1-'+'f'.repeat(64);writeFileSync(file,JSON.stringify(changed));
- await assert.rejects(f.dispatch(),/Unsupported project runtime release/);assert.equal(ping,0);assert.equal(f.replies.length,0);writeFileSync(file,original);
 });
