@@ -19,9 +19,9 @@ export function localCheckout(scriptPath) {
   try {
     const root = resolve(dirname(realpathSync(scriptPath)), "..");
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-    if (pkg.name !== "my-pi-preset" || !pkg.pi?.extensions?.includes("extensions/*.ts") ||
+    if (pkg.name !== "@akichase/my-pi-preset" || !pkg.pi?.extensions?.includes("extensions/*.ts") ||
         !existsSync(join(root, ".git")) || !statSync(join(root, "extensions")).isDirectory() ||
-        !statSync(join(root, "install.sh")).isFile() || !statSync(join(root, "pi-preset.json")).isFile()) return undefined;
+        !statSync(join(root, "scripts", "cli.mjs")).isFile() || !statSync(join(root, "pi-preset.json")).isFile()) return undefined;
     return root;
   } catch {
     return undefined;
@@ -62,7 +62,7 @@ export function handleKey(state, text, key = {}) {
   if (state.page === "source") {
     if (["up", "down", "space"].includes(key.name)) state.cursor = 1 - state.cursor;
     else if (key.name === "return") {
-      if (state.cursor === 1 && !state.checkout) state.notice = "Unavailable here. Run ./install.sh in an independent checkout.";
+      if (state.cursor === 1 && !state.checkout) state.notice = "Unavailable here. Run ./scripts/cli.mjs in an independent checkout.";
       else { state.dev = state.cursor === 1; state.page = "sync"; state.cursor = 0; }
     }
     return;
@@ -133,7 +133,7 @@ export function renderFrame(state, { columns = 80, rows = 24, color = false, uni
       add(`${i === state.cursor ? symbols.focus : " "} ${i === state.cursor ? symbols.on : symbols.off} ${name}`, i === state.cursor ? "focus" : "muted");
     });
     add();
-    add(state.checkout ? `Local: ${state.checkout}` : "Local source requires running ./install.sh from a checkout.", "muted");
+    add(state.checkout ? `Local: ${state.checkout}` : "Local source requires running ./scripts/cli.mjs from a checkout.", "muted");
     add("Local Packages: pnpm install runs before Pi synchronization.", "muted");
     footer.push("Up/Down Move   Enter Next   Q Quit");
   } else if (state.page === "sync") {
@@ -246,7 +246,7 @@ export function runSync(script, args, { preview = false, onStart, onOutput, inpu
 
 export async function runInstaller({ manifest, script, input = process.stdin, output = process.stdout } = {}) {
   if (!input.isTTY || !output.isTTY || typeof input.setRawMode !== "function") {
-    throw new Error("Interactive installation needs a terminal. Run ./install.sh or curl | sh in an interactive shell.");
+    throw new Error("Interactive installation needs a terminal. Run ./scripts/cli.mjs or npx @akichase/my-pi-preset@latest in an interactive shell.");
   }
   const state = createState(localCheckout(script));
   let active;

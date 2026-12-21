@@ -59,33 +59,20 @@ with tempfile.TemporaryDirectory(prefix='installer-pty-') as temporary:
 
     def quit_source(expect, send):
         expect('Choose your preset source'); send(b'q'); expect('\x1b[?1049l')
-    session(['sh', str(ROOT/'install.sh')], quit_source)
+    session(['node', str(ROOT/'scripts/cli.mjs')], quit_source)
+
+    # Installed npm-package layout (no .git): CLI launches wizard with Local checkout unavailable.
+    pkg_dir = (box/'npm-pkg').resolve(); (pkg_dir/'scripts').mkdir(parents=True)
+    (pkg_dir/'package.json').write_text(json.dumps({'name': '@akichase/my-pi-preset', 'pi': {'extensions': ['extensions/*.ts']}}))
+    (pkg_dir/'pi-preset.json').write_text(manifest.read_text())
+    for filename in ['cli.mjs', 'install.mjs', 'sync.mjs']:
+        (pkg_dir/'scripts'/filename).write_text((ROOT/'scripts'/filename).read_text())
+    def quit_remote_only(expect, send):
+        expect('Local checkout (unavailable)'); send(b'q'); expect('\x1b[?1049l')
+    session(['node', str(pkg_dir/'scripts/cli.mjs')], quit_remote_only)
+    print('PASS: preview, confirmed write, cancellation, CLI entry, npm-layout remote-only, terminal restore')
 
     bin_dir = box/'bin'; bin_dir.mkdir()
-    curl = bin_dir/'curl'
-    curl.write_text('''#!/bin/sh
-for arg in "$@"; do
- case "$arg" in https:*) url="$arg" ;; esac
-done
-while [ "$#" -gt 0 ]; do
- if [ "$1" = -o ]; then shift; dest="$1"; fi
- shift
-done
-printf '%s\\n' "$dest" >> "$DOWNLOADS"
-case "$url" in
- */pi-preset.json) cp "$FIXTURE_MANIFEST" "$dest" ;;
- */sync.mjs) cp "$SOURCE_ROOT/scripts/sync.mjs" "$dest" ;;
- */install.mjs) cp "$SOURCE_ROOT/scripts/install.mjs" "$dest" ;;
-esac
-'''); curl.chmod(0o755)
-    pipe = box/'piped.sh'; pipe.write_text('printf "%s" "$BOOTSTRAP" | sh\n')
-    session(['sh', str(pipe)], quit_source, {
-        'BOOTSTRAP': (ROOT/'install.sh').read_text(), 'PATH': str(bin_dir)+':'+env['PATH'],
-        'DOWNLOADS': str(box/'downloads'), 'FIXTURE_MANIFEST': str(manifest), 'SOURCE_ROOT': str(ROOT),
-    })
-    downloads = (box/'downloads').read_text().splitlines()
-    assert len(downloads) == 3 and all(not pathlib.Path(p).exists() for p in downloads)
-    print('PASS: preview, confirmed write, cancellation, local/piped shell, download cleanup, terminal restore')
 
     # An applying child must exclusively own stdin, including literal q answers.
     prompt_scripts = box/'prompt'; prompt_scripts.mkdir()
@@ -110,11 +97,10 @@ else {
 
     checkout = (box/'checkout').resolve(); checkout.mkdir()
     (checkout/'.git').mkdir(); (checkout/'extensions').mkdir(); (checkout/'scripts').mkdir()
-    (checkout/'package.json').write_text(json.dumps({'name': 'my-pi-preset', 'pi': {'extensions': ['extensions/*.ts']}}))
-    (checkout/'install.sh').write_text('fixture')
+    (checkout/'package.json').write_text(json.dumps({'name': '@akichase/my-pi-preset', 'pi': {'extensions': ['extensions/*.ts']}}))
     local_manifest = checkout/'pi-preset.json'
-    local_manifest.write_text(json.dumps({'packages': {'git:github.com/AkiChase/my-pi-preset': 'latest'}}))
-    for filename in ['install.mjs', 'sync.mjs']:
+    local_manifest.write_text(json.dumps({'packages': {'npm:@akichase/my-pi-preset': 'latest'}}))
+    for filename in ['cli.mjs', 'install.mjs', 'sync.mjs']:
         (checkout/'scripts'/filename).write_text((ROOT/'scripts'/filename).read_text())
     pnpm = bin_dir/'pnpm'
     pnpm.write_text('#!/bin/sh\nprintf "pnpm %s cwd=%s\\n" "$*" "$PWD" >> "$CALLS"\nexit "${PNPM_EXIT:-0}"\n')

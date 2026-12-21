@@ -1,6 +1,6 @@
 {
   "packages": {
-    "git:github.com/AkiChase/my-pi-preset": "latest",
+    "npm:@akichase/my-pi-preset": "latest",
     "npm:pi-cache-optimizer": "latest",
     "npm:pi-input-history": "latest",
     "npm:pi-web-access": "latest",

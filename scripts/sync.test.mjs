@@ -9,7 +9,7 @@ import { buildConfigPlan, buildExtensionPlan, buildPackagePlan, buildSelfFilterP
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const script = join(root, "scripts/sync.mjs");
-const SELF = "git:github.com/akichase/my-pi-preset";
+const SELF = "npm:@akichase/my-pi-preset";
 const FAKE_PI = `#!/bin/sh
 printf '%s\\n' "$*" >> "$PI_CALLS_FILE"
 [ -n "$PI_CWD_FILE" ] && pwd -P >> "$PI_CWD_FILE"
@@ -236,7 +236,7 @@ test("CLI dev source switch remains observable", t => {
  assert.equal(switched.status, 0, switched.stderr); assert.ok(switched.calls.includes(`remove ${SELF}`));
 });
 
-const PRESET_SOURCE = "git:github.com/AkiChase/my-pi-preset";
+const PRESET_SOURCE = "npm:@akichase/my-pi-preset";
 
 test("profile composition overrides the preset per package, leaf, binding and file", () => {
  const preset = {
@@ -247,7 +247,7 @@ test("profile composition overrides the preset per package, leaf, binding and fi
   preserve: { settings: ["theme", "defaultModel"], keybindings: [], files: { "web.json": ["apiKey"] }, extensions: ["orca.ts"] },
  };
  const profile = {
-  packages: { "npm:PI-BTW": false, "https://github.com/akichase/my-pi-preset.git": { disable: ["memory", "trellis"] }, "npm:new": "1.0.0" },
+  packages: { "npm:PI-BTW": false, "npm:@AkiChase/my-pi-preset": { disable: ["memory", "trellis"] }, "npm:new": "1.0.0" },
   settings: { retry: { baseDelayMs: 1000 }, npmCommand: null, defaultModel: "m" },
   keybindings: { a: "z" },
   files: { "history.json": false, "web.json": { apiKey: "k", nested: { b: 2 } } },
@@ -257,7 +257,7 @@ test("profile composition overrides the preset per package, leaf, binding and fi
  const composed = composeManifest(preset, profile, "/profile");
  assert.equal(JSON.stringify(preset), before, "the preset object is not mutated");
  assert.deepEqual(composed.manifest, {
-  packages: { "npm:keep": "latest", "https://github.com/akichase/my-pi-preset.git": "latest", "npm:new": "1.0.0" },
+  packages: { "npm:keep": "latest", "npm:@AkiChase/my-pi-preset": "latest", "npm:new": "1.0.0" },
   settings: { retry: { baseDelayMs: 1000 }, npmCommand: null, defaultModel: "m" },
   keybindings: { a: "z", b: "y" },
   files: { "web.json": { x: 1, nested: { a: 1, b: 2 }, apiKey: "k" } },
@@ -373,7 +373,7 @@ test("preset filter planning writes object form only when bundled extensions are
  assert.deepEqual(desiredSelfEntry(PRESET_SOURCE, ["memory"]), { source: PRESET_SOURCE, extensions: ["!extensions/memory.ts"] });
  const toObject = buildSelfFilterPlan([other, PRESET_SOURCE], PRESET_SOURCE, ["memory"], "/agent");
  assert.deepEqual(toObject.map(step => [step.action, step.reason]), [["filter", 'all -> ["!extensions/memory.ts"]']]);
- const filtered = { source: "https://github.com/akichase/my-pi-preset", extensions: ["!extensions/memory.ts"] };
+ const filtered = { source: "npm:@AkiChase/my-pi-preset", extensions: ["!extensions/memory.ts"] };
  assert.equal(buildSelfFilterPlan([filtered], PRESET_SOURCE, ["memory"], "/agent")[0].action, "keep");
  assert.deepEqual(buildSelfFilterPlan([filtered], PRESET_SOURCE, [], "/agent").map(step => [step.action, step.reason]), [["filter", '["!extensions/memory.ts"] -> all']]);
  assert.deepEqual(buildSelfFilterPlan([other], PRESET_SOURCE, [], "/agent"), []);
@@ -406,7 +406,7 @@ test("CLI disables bundled extensions on the preset entry only and restores the 
  assert.deepEqual(JSON.parse(readFileSync(join(restored.agent, "settings.json"), "utf8")), settings);
 
  const dry = cli(t, { ...common, args: ["--sync", "packages", "--dry-run"], profile: { packages: { [PRESET_SOURCE]: { disable: ["memory"] } } }, files: { "settings.json": JSON.stringify(settings) } });
- assert.match(dry.stderr, /filter\s+packages\s+git:github\.com\/AkiChase\/my-pi-preset \(bundled extensions\)/);
+ assert.match(dry.stderr, /filter\s+packages\s+npm:@akichase\/my-pi-preset \(bundled extensions\)/);
  assert.deepEqual(JSON.parse(readFileSync(join(dry.agent, "settings.json"), "utf8")), settings);
 });
 

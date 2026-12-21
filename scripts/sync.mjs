@@ -28,7 +28,7 @@ const ANSI = /\u001B\[[0-9;]*m/g;
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 
 const DOMAINS = ["packages", "settings", "keybindings", "files", "extensions"];
-const SELF_IDENTITY = "git:github.com/akichase/my-pi-preset";
+const SELF_IDENTITY = "npm:@akichase/my-pi-preset";
 
 // pi owns these keys in settings.json: `packages` is maintained by
 // `pi install` / `pi remove`; `lastChangelogVersion` and
@@ -312,7 +312,7 @@ export function composeManifest(preset, profile, profileDir, label = "profile") 
     if (value === false) continue;
     if (isPlainObject(value)) {
       if (identity !== SELF_IDENTITY) {
-        fail(`${label} package "${source}": only the preset itself (git:github.com/AkiChase/my-pi-preset) accepts an object; use a version string or false`);
+        fail(`${label} package "${source}": only the preset itself (npm:@akichase/my-pi-preset) accepts an object; use a version string or false`);
       }
       for (const key of Object.keys(value)) {
         if (key !== "version" && key !== "disable") fail(`${label} package "${source}" has unknown field "${key}"; use "version" and/or "disable"`);
@@ -592,13 +592,13 @@ function checkoutRoot() {
   try {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
     if (
-      pkg.name !== "my-pi-preset" ||
+      pkg.name !== "@akichase/my-pi-preset" ||
       !isPlainObject(pkg.pi) ||
       !Array.isArray(pkg.pi.extensions) ||
       !pkg.pi.extensions.includes("extensions/*.ts") ||
       !existsSync(join(root, ".git")) ||
       !statSync(join(root, "extensions")).isDirectory() ||
-      !statSync(join(root, "install.sh")).isFile() ||
+      !statSync(join(root, "scripts", "cli.mjs")).isFile() ||
       !statSync(join(root, "pi-preset.json")).isFile()
     ) return undefined;
     return root;
@@ -609,9 +609,9 @@ function checkoutRoot() {
 
 function selfPackageMode(manifest, dev) {
   const root = checkoutRoot();
-  if (dev && !root) fail("--dev requires a local my-pi-preset git checkout with package.json and its pi manifest");
+  if (dev && !root) fail("--dev requires a local @akichase/my-pi-preset git checkout with package.json and its pi manifest");
   const selfEntries = manifest.desired.filter((source) => identityOf(source) === SELF_IDENTITY);
-  if (dev && selfEntries.length !== 1) fail("--dev requires exactly one my-pi-preset git source in packages");
+  if (dev && selfEntries.length !== 1) fail("--dev requires exactly one @akichase/my-pi-preset source in packages");
   if (!root || selfEntries.length !== 1) return undefined;
   if (dev) {
     manifest.desired = manifest.desired.map((source) => source === selfEntries[0] ? root : source);
@@ -1101,7 +1101,7 @@ function realOrResolved(path) {
 function isSelfSettingsSource(source, selfSource, agentDir) {
   if (typeof source !== "string") return false;
   if (NPM_SOURCE.test(selfSource) || GIT_SOURCE.test(selfSource)) {
-    return GIT_SOURCE.test(source) && identityOf(source) === identityOf(selfSource);
+    return (NPM_SOURCE.test(source) || GIT_SOURCE.test(source)) && identityOf(source) === identityOf(selfSource);
   }
   if (NPM_SOURCE.test(source) || GIT_SOURCE.test(source)) return false;
   return realOrResolved(resolve(agentDir, source)) === realOrResolved(selfSource);

@@ -82,49 +82,39 @@ function shellBox(t) {
   return { box, bin, agent, env };
 }
 
-test("shell without arguments needs a controlling terminal", () => {
-  const shell = new URL("../install.sh", import.meta.url);
-  const noTty = spawnSync("sh", [shell.pathname], { encoding: "utf8", detached: true });
+test("CLI without arguments needs a controlling terminal", () => {
+  const cli = new URL("./cli.mjs", import.meta.url);
+  const noTty = spawnSync(process.execPath, [cli.pathname], { encoding: "utf8", detached: true });
   assert.equal(noTty.status, 1); assert.match(noTty.stderr, /needs a terminal/);
 });
 
-test("shell arguments run sync non-interactively and keep its exit code", t => {
+test("CLI arguments run sync non-interactively and keep its exit code", t => {
   const { box, agent, env } = shellBox(t);
-  const shell = new URL("../install.sh", import.meta.url).pathname;
-  const dry = spawnSync("sh", [shell, "--manifest", join(box, "preset.json"), "--sync", "settings", "--dry-run"], { encoding: "utf8", detached: true, env });
+  const cli = new URL("./cli.mjs", import.meta.url).pathname;
+  const dry = spawnSync(process.execPath, [cli, "--manifest", join(box, "preset.json"), "--sync", "settings", "--dry-run"], { encoding: "utf8", detached: true, env });
   assert.equal(dry.status, 0, dry.stderr);
   assert.match(dry.stderr, /Dry run: nothing was changed/);
   assert.equal(existsSync(join(agent, "settings.json")), false);
-  const applied = spawnSync("sh", [shell, "--manifest", join(box, "preset.json"), "--sync", "settings"], { encoding: "utf8", detached: true, env });
+  const applied = spawnSync(process.execPath, [cli, "--manifest", join(box, "preset.json"), "--sync", "settings"], { encoding: "utf8", detached: true, env });
   assert.equal(applied.status, 0, applied.stderr);
   assert.deepEqual(JSON.parse(readFileSync(join(agent, "settings.json"), "utf8")), { retry: { maxRetries: 5 } });
-  const failed = spawnSync("sh", [shell, "--manifest", join(box, "preset.json"), "--bogus"], { encoding: "utf8", detached: true, env });
+  const failed = spawnSync(process.execPath, [cli, "--manifest", join(box, "preset.json"), "--bogus"], { encoding: "utf8", detached: true, env });
   assert.equal(failed.status, 1); assert.match(failed.stderr, /Unknown option '--bogus'/);
 });
 
-test("piped shell with arguments downloads only sync and the preset, then cleans up", t => {
-  const { box, bin, agent, env } = shellBox(t);
-  const downloads = join(box, "downloads");
-  writeFileSync(join(bin, "curl"), `#!/bin/sh
-for arg in "$@"; do case "$arg" in https:*) url="$arg" ;; esac; done
-while [ "$#" -gt 0 ]; do if [ "$1" = -o ]; then shift; dest="$1"; fi; shift; done
-printf '%s\\n' "$dest" >> "${downloads}"
-case "$url" in
- */pi-preset.json) cp "${join(box, "preset.json")}" "$dest" ;;
- */sync.mjs) cp "${fileURLToPath(new URL("./sync.mjs", import.meta.url))}" "$dest" ;;
- *) exit 22 ;;
-esac
-`, { mode: 0o755 });
-  const script = readFileSync(new URL("../install.sh", import.meta.url), "utf8");
-  const result = spawnSync("sh", ["-s", "--", "--sync", "settings"], { input: script, encoding: "utf8", detached: true, env: { ...env, PATH: `${bin}:${env.PATH}` } });
-  assert.equal(result.status, 0, result.stderr);
-  const fetched = readFileSync(downloads, "utf8").trim().split("\n");
-  assert.deepEqual(fetched.map(path => path.split("/").pop()), ["pi-preset.json", "sync.mjs"]);
-  assert.ok(fetched.every(path => !existsSync(path)));
-  assert.deepEqual(JSON.parse(readFileSync(join(agent, "settings.json"), "utf8")), { retry: { maxRetries: 5 } });
+test("CLI fails cleanly when pi is missing unless --help is requested", t => {
+  const { box } = shellBox(t);
+  const cli = new URL("./cli.mjs", import.meta.url).pathname;
+  const emptyEnv = { PATH: "", PI_CODING_AGENT_DIR: join(box, "missing-agent") };
+  const missing = spawnSync(process.execPath, [cli, "--manifest", join(box, "preset.json"), "--dry-run"], { encoding: "utf8", detached: true, env: emptyEnv });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /'pi' is not on PATH/);
+  const help = spawnSync(process.execPath, [cli, "--help"], { encoding: "utf8", detached: true, env: emptyEnv });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /Usage: node scripts\/sync\.mjs/);
 });
 
-test("offline PTY drives the real installer and piped shell", { skip: process.platform === "win32", timeout: 60000 }, () => {
+test("offline PTY drives the real installer and CLI entry", { skip: process.platform === "win32", timeout: 60000 }, () => {
   const fixture = new URL("./install-pty.py", import.meta.url);
   const result = spawnSync("python3", [fixture.pathname], { encoding: "utf8", timeout: 55000 });
   assert.equal(result.status, 0, `${result.error ?? ""}\n${result.stdout}\n${result.stderr}`);

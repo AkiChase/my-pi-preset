@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { describe, it } from "node:test";
@@ -116,9 +117,33 @@ describe("package.json pi.extensions", () => {
 
   it("ships the plugin-owned manual internally without an independent pi.skills declaration", () => {
     assert.equal(Object.hasOwn(manifest, "skills"), false);
-    assert.equal(packageJson.files, undefined, "no package allowlist excludes internal resources");
+    assert.equal(packageJson.name, "@akichase/my-pi-preset");
+    assert.equal(packageJson.private, undefined);
+    assert.equal(packageJson.publishConfig?.access, "public");
+    assert.equal(packageJson.bin?.["my-pi-preset"], "scripts/cli.mjs");
+    assert.equal(preset.packages["npm:@akichase/my-pi-preset"], "latest");
     for (const file of ["SKILL.md", "references/delegation.md", "references/workflow-api.md", "references/patterns.md"]) {
       assert.ok(existsSync(join(root, "extensions/agent-tasks/skills/subagents", file)), file);
+    }
+    const packed = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json"], { cwd: root, encoding: "utf8" }))[0];
+    const paths = new Set(packed.files.map((entry) => entry.path));
+    for (const required of [
+      "package.json",
+      "pi-preset.json",
+      "scripts/cli.mjs",
+      "scripts/install.mjs",
+      "scripts/sync.mjs",
+      "extensions/agent-tasks/skills/subagents/SKILL.md",
+      "extensions/agent-tasks/skills/subagents/references/delegation.md",
+      "extensions/agent-tasks/skills/subagents/references/workflow-api.md",
+      "extensions/agent-tasks/skills/subagents/references/patterns.md",
+      "extensions/trellis/index.ts",
+    ]) {
+      assert.ok(paths.has(required), `packed tarball must include ${required}`);
+    }
+    for (const path of paths) {
+      assert.equal(path.includes("__tests__"), false, `packed tarball must exclude tests: ${path}`);
+      assert.equal(/^(\.trellis|\.pi|docs|local)\//.test(path), false, `packed tarball must exclude dev/doc path: ${path}`);
     }
   });
 
