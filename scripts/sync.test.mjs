@@ -104,17 +104,10 @@ test("extension dry-run is non-mutating and the default sync includes the extens
  assert.ok(existsSync(join(all.agent, "extensions/remove.js")));
 });
 
-test("removed --prune and conflicts are rejected before any side effect", t => {
- for (const args of [["--prune"], ["--prune", "settings"], ["--prune=all"]]) {
-  const result = cli(t, { args, files: { "settings.json": '{"safe":true}' } });
-  assert.equal(result.status, 1); assert.deepEqual(result.calls, []);
-  assert.match(result.stderr, /--prune was removed/);
- }
- const conflicts = cli(t, { manifest: { packages: {}, conflicts: ["npm:old"] } });
- assert.equal(conflicts.status, 1); assert.deepEqual(conflicts.calls, []);
- assert.match(conflicts.stderr, /"conflicts" is no longer supported/);
+test("an unknown manifest field is rejected before any side effect", t => {
  const unknown = cli(t, { manifest: { packages: {}, setings: {} } });
- assert.equal(unknown.status, 1); assert.match(unknown.stderr, /unknown field "setings"/);
+ assert.equal(unknown.status, 1); assert.deepEqual(unknown.calls, []);
+ assert.match(unknown.stderr, /unknown field "setings"/);
 });
 
 test("sync removes undeclared packages and settings but keeps pi-owned and preserved state", t => {
@@ -359,7 +352,6 @@ test("invalid profiles are rejected before pi runs or files change", t => {
   [{ packages: { [PRESET_SOURCE]: { enable: [] } } }, /unknown field "enable"/],
   [{ packages: { "npm:x": 1 } }, /version string, false/],
   [{ setings: {} }, /unknown field "setings"/],
-  [{ conflicts: [] }, /"conflicts" is no longer supported/],
   [{ files: { "x.json": 3 } }, /an object, a path to a JSON file, or false/],
   [{ files: { "auth.json": false } }, /auth\.json holds credentials/],
   [{ files: { "auth.json": { a: 1 } } }, /auth\.json holds credentials/],

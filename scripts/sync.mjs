@@ -244,9 +244,6 @@ function loadJsonObject(path, label) {
 
 function checkTopLevel(parsed, label) {
   for (const key of Object.keys(parsed)) {
-    if (key === "conflicts") {
-      fail(`${label} field "conflicts" is no longer supported: every undeclared user package is removed by sync`);
-    }
     if (!MANIFEST_FIELDS.has(key)) {
       fail(`${label} has unknown field "${key}"; use ${[...MANIFEST_FIELDS].join(", ")}`);
     }
@@ -1268,9 +1265,6 @@ function parseDomains(value, label) {
 }
 
 export function main(argv = process.argv.slice(2)) {
-if (argv.some((arg) => arg === "--prune" || arg.startsWith("--prune="))) {
-  fail("--prune was removed: every domain selected by --sync is always pruned");
-}
 const { values } = parseArgs({
   args: argv,
   options: {

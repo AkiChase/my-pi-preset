@@ -50,8 +50,6 @@ describe("package.json pi.extensions", () => {
   });
 
   it("keeps composition-owned packages out of the preset and its runtime copies", () => {
-    // Sync removes every undeclared user package, so no separate conflict list exists.
-    assert.equal(Object.hasOwn(preset, "conflicts"), false);
     for (const source of ["npm:pi-patty-bg-tasks", "npm:@heyhuynhgiabuu/pi-pretty", "npm:@tintinweb/pi-subagents"]) {
       assert.equal(Object.hasOwn(preset.packages, source), false);
     }

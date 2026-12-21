@@ -98,8 +98,8 @@ test("shell arguments run sync non-interactively and keep its exit code", t => {
   const applied = spawnSync("sh", [shell, "--manifest", join(box, "preset.json"), "--sync", "settings"], { encoding: "utf8", detached: true, env });
   assert.equal(applied.status, 0, applied.stderr);
   assert.deepEqual(JSON.parse(readFileSync(join(agent, "settings.json"), "utf8")), { retry: { maxRetries: 5 } });
-  const failed = spawnSync("sh", [shell, "--prune"], { encoding: "utf8", detached: true, env });
-  assert.equal(failed.status, 1); assert.match(failed.stderr, /--prune was removed/);
+  const failed = spawnSync("sh", [shell, "--manifest", join(box, "preset.json"), "--bogus"], { encoding: "utf8", detached: true, env });
+  assert.equal(failed.status, 1); assert.match(failed.stderr, /Unknown option '--bogus'/);
 });
 
 test("piped shell with arguments downloads only sync and the preset, then cleans up", t => {

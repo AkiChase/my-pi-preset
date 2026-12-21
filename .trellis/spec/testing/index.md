@@ -54,7 +54,7 @@ Lifecycle/resource changes require focused natural-exit tests, without `--test-f
 | Changed behavior | Required evidence |
 | --- | --- |
 | Entry/resource declaration | `scripts/pi-manifest.test.mjs` and affected actual-host loading tests |
-| Sync/config/package switching | `scripts/sync.test.mjs`: selection/pruning, removed `--prune`/`conflicts` refusal, profile composition/validation and secret redaction, protected leaves, matching no-write, fresh rereads, removal failure, checkout/ref/path cases and piped-installer rejection |
+| Sync/config/package switching | `scripts/sync.test.mjs`: selection/pruning, unknown-field refusal, profile composition/validation and secret redaction, protected leaves, matching no-write, fresh rereads, removal failure, checkout/ref/path cases and piped-installer rejection |
 | Editor/UI/renderers | Actual SDK component/focus/setter tests, narrow/wide text, controls, resize/themes, delegation order and rollback |
 | Execution/results/notifications | Actual owner and registered-boundary tests, cancellation/reentrancy/stale session, sink failure and owned cleanup |
 | Interactive installer | `scripts/install.test.mjs` and `scripts/install-pty.py`: default multiselect, direct review, review Enter-to-apply, local pnpm prerequisite visibility/order/failure, preview failure/limits/cancellation, pointer alignment/narrow layouts, no-TTY refusal without arguments, non-interactive argument passthrough and exit status, real local and piped shell with fake curl, three-/two-file cleanup, preview-before-write, and exclusive applying-child stdin (including `q` as a prompt answer) |
