@@ -73,7 +73,7 @@ node scripts/sync.mjs --profile ./my-profile.json
 {
   "packages": {
     "git:github.com/AkiChase/my-pi-preset": {
-      "disable": ["memory", "herdr-state", "trellis"]
+      "disable": ["memory", "trellis"]
     }
   }
 }

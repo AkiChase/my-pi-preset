@@ -18,8 +18,6 @@ SDK-facing changes also follow [SDK Compatibility Boundaries](sdk-compatibility.
 
 ## Extension Execution and State
 
-For direct Herdr state reporting, follow [Herdr State Extension Contract](herdr-state.md).
-
 - Keep one execution owner per tool. Appearance adapters do not re-register execution or alter model-visible results. Recognize narrow verified optional renderer envelopes and delegate unknown formats; preserve execution/result state, partial-to-final behavior and host shell/background contracts.
 - Validate schemas and untrusted input before effects. Fixed parameter objects (including nested fixed objects) use `additionalProperties: false`; keep free-form script data open. Tool names and display labels use lowercase snake_case.
 - Host `validateToolArguments` converts before validation: `Type.Integer` can truncate `1.5` to `1`. For integer-only input, use `Type.Number({ multipleOf: 1, ...bounds })` and retain direct-call safe-integer checks; verify numeric and string fractions against the actual host validator. String scalar conversion and optional-null normalization are host behavior, not proof of raw input validity.
