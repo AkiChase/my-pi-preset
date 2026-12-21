@@ -13,7 +13,7 @@
 curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.sh | sh
 ```
 
-安装器是交互式终端界面。它会依次让你选择来源、同步范围和清理范围，再展示真实 dry-run 计划；确认前不会修改本机。默认同步全部范围，不默认清理任何内容。
+安装器是交互式终端界面。它会依次让你选择来源和同步范围，再展示真实 dry-run 计划；确认前不会修改本机。默认同步全部范围。
 
 同步完成后，在 Pi 中运行 `/reload`，或重启 Pi。
 
@@ -63,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.
 
 ## 同步范围
 
-向导可分别同步 Packages、Settings、Keybindings、Config files 和 Extensions。默认模式只对齐清单中声明的内容，保留其他本机设置；只有在清理范围中明确勾选后，才会删除该范围内未声明的内容。清理前应先查看 dry-run 计划。
+向导可分别同步 Packages、Settings、Keybindings、Config files 和 Extensions。被选中的范围会与清单完全一致：清单未声明的内容会被删除，清单 `preserve` 中列出的项除外；未选中的范围不会改动。应用前请先查看 dry-run 计划。
 
 当前受管理的配置和完整说明见[同步范围与受管理配置](docs/preset.md)。
 

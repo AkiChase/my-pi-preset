@@ -49,9 +49,10 @@ describe("package.json pi.extensions", () => {
     assert.ok(existsSync(join(root, "extensions/at-path-completion/index.ts")));
   });
 
-  it("keeps composition-owned packages in conflicts, not standalone packages or runtime copies", () => {
+  it("keeps composition-owned packages out of the preset and its runtime copies", () => {
+    // Sync removes every undeclared user package, so no separate conflict list exists.
+    assert.equal(Object.hasOwn(preset, "conflicts"), false);
     for (const source of ["npm:pi-patty-bg-tasks", "npm:@heyhuynhgiabuu/pi-pretty", "npm:@tintinweb/pi-subagents"]) {
-      assert.ok(preset.conflicts.includes(source));
       assert.equal(Object.hasOwn(preset.packages, source), false);
     }
     assert.equal(Object.hasOwn(packageJson.dependencies, "@tintinweb/pi-subagents"), false);
@@ -82,7 +83,6 @@ describe("package.json pi.extensions", () => {
   it("loads session naming once and removes its external counterpart", () => {
     assert.equal(declaredExtensions().filter(path => path === "extensions/session-name.ts").length, 1);
     assert.equal(declaredExtensions().some(path => path.startsWith("extensions/session-assist/")), false);
-    assert.ok(preset.conflicts.includes("npm:pi-session-name"));
     assert.equal(Object.hasOwn(preset.packages, "npm:pi-session-name"), false);
     assert.equal(Object.hasOwn(preset.files, "session-name.json"), false);
   });
@@ -90,7 +90,6 @@ describe("package.json pi.extensions", () => {
   it("loads Recap once and replaces its external package without managing personal model configuration", () => {
     assert.equal(declaredExtensions().filter(path => path === "extensions/recap.ts").length, 1);
     assert.equal(declaredExtensions().some(path => path.startsWith("extensions/session-assist/")), false);
-    assert.ok(preset.conflicts.includes("npm:@tifan/pi-recap"));
     assert.equal(Object.hasOwn(preset.packages, "npm:@tifan/pi-recap"), false);
     assert.equal(Object.hasOwn(preset.files, "recap.json"), false);
     assert.equal(Object.hasOwn(preset.files, "pi-recap.json"), false);
@@ -104,7 +103,6 @@ describe("package.json pi.extensions", () => {
 
   it("loads Memory as a built-in extension and removes the external pi-memory package", () => {
     assert.equal(declaredExtensions().filter(path => path === "extensions/memory.ts").length, 1);
-    assert.ok(preset.conflicts.includes("npm:pi-memory"));
     assert.equal(Object.hasOwn(preset.packages, "npm:pi-memory"), false);
     assert.equal(Object.hasOwn(manifest, "tools"), false);
   });
@@ -113,7 +111,6 @@ describe("package.json pi.extensions", () => {
     assert.equal(declaredExtensions().filter(path => path === "extensions/trellis.ts").length, 1);
     assert.equal(declaredExtensions().some(path => path.startsWith("extensions/trellis/")), false);
     assert.ok(existsSync(join(root, "extensions/trellis/index.ts")));
-    assert.ok(preset.conflicts.includes("git:github.com/AkiChase/pi-trellis"));
     assert.equal(Object.keys(preset.packages).some(source => /pi-trellis/.test(source)), false);
     // Trellis skills are conditional project resources, never static package skills.
     assert.equal(Object.hasOwn(manifest, "skills"), false);

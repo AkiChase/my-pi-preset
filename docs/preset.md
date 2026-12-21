@@ -2,7 +2,17 @@
 
 同步只管理用户级包和 agent 目录中的受管内容，不修改项目 `.pi/`。
 
-安装器可分别同步 Packages、Settings、Keybindings、Config files 和 Extensions。默认模式只对齐清单中声明的内容，保留其他本机设置；只有在清理范围中明确勾选后，才会删除该范围内未声明的内容。清理前应先查看 dry-run 计划。
+安装器可分别同步 Packages、Settings、Keybindings、Config files 和 Extensions。被选中的范围会与清单完全一致，清单未声明的内容会被删除；未选中的范围不会改动。应用前请先查看 dry-run 计划。
+
+各范围的清理边界：
+
+- Packages：移除未声明的用户级包，项目 `.pi/` 中的包不受影响。
+- Settings：删除 `settings.json` 中未声明的项。`packages`、`lastChangelogVersion`、`extensionChangelogVersions` 由 Pi 自己维护，始终保留。
+- Keybindings：删除 `keybindings.json` 中未声明的快捷键。
+- Config files：只处理清单中列出的配置文件，删除这些文件里未声明的项；清单没有提到的文件不会读取、修改或删除。
+- Extensions：删除 `~/.pi/agent/extensions/` 下未保留的扩展入口，不会删除其中的 JSON 等普通文件。
+
+清单的 `preserve` 列出清理时保留本机值的项。当前保留的有：`settings.json` 中的 `theme`、`defaultProvider`、`defaultModel`、`defaultThinkingLevel`，`web-search.json` 中的 `exaApiKey`，以及 Orca 写入的 `orca-agent-status.ts`、`orca-prefill.ts`、`orca-titlebar-spinner.ts` 三个扩展。
 
 当前清单会管理以下配置：
 

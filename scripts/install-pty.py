@@ -44,7 +44,6 @@ with tempfile.TemporaryDirectory(prefix='installer-pty-') as temporary:
         expect('Choose your preset source'); send(b'\r')
         expect('Choose what to sync'); send(b'a\x1b[B ')
         expect('1 of 5 selected'); send(b'\r')
-        expect('Choose what to clean up'); send(b'\r')
         expect('Actual dry-run plan'); assert not (agent/'settings.json').exists()
         send(b'\r'); expect('Setup complete')
     session(['node', str(ROOT/'scripts/install.mjs'), '--manifest', str(manifest)], apply)
@@ -54,7 +53,6 @@ with tempfile.TemporaryDirectory(prefix='installer-pty-') as temporary:
     def cancel(expect, send):
         expect('Choose your preset source'); send(b'\r')
         expect('Choose what to sync'); send(b'\r')
-        expect('Choose what to clean up'); send(b'\r')
         expect('Actual dry-run plan'); send(b'q'); expect('\x1b[?1049l')
     session(['node', str(ROOT/'scripts/install.mjs'), '--manifest', str(manifest)], cancel)
     assert not (agent/'settings.json').exists()
@@ -105,7 +103,6 @@ else {
     def child_input(expect, send):
         expect('Choose your preset source'); send(b'\r')
         expect('Choose what to sync'); send(b'\r')
-        expect('Choose what to clean up'); send(b'\r')
         expect('Actual dry-run plan'); send(b'\r'); expect('Child answer: ')
         send(b'q\r'); expect('Received: q'); expect('Setup complete')
     session(['node', str(prompt_scripts/'install.mjs'), '--manifest', str(manifest)], child_input)
@@ -126,7 +123,6 @@ else {
     def local_apply(expect, send):
         expect('Choose your preset source'); send(b'\x1b[B\r')
         expect('Choose what to sync'); send(b'\r')
-        expect('Choose what to clean up'); send(b'\r')
         expect('First: pnpm install'); expect('Actual dry-run plan')
         assert 'pnpm' not in calls.read_text()
         send(b'\r')
@@ -141,7 +137,6 @@ else {
     def local_failure(expect, send):
         expect('Choose your preset source'); send(b'\x1b[B\r')
         expect('Choose what to sync'); send(b'\r')
-        expect('Choose what to clean up'); send(b'\r')
         expect('Actual dry-run plan'); send(b'\r')
         expect('Pi synchronization was not started')
     session(['node', str(checkout/'scripts/install.mjs'), '--manifest', str(local_manifest)], local_failure, {**local_env, 'PNPM_EXIT': '7', 'EXPECTED_EXIT': 7})
@@ -152,7 +147,6 @@ else {
         expect('Choose your preset source'); send(b'\x1b[B\r')
         expect('Choose what to sync'); send(b'a\x1b[B ')
         expect('1 of 5 selected'); send(b'\r')
-        expect('Choose what to clean up'); send(b'\r')
         expect('Actual dry-run plan'); send(b'\r'); expect('Setup complete')
     session(['node', str(checkout/'scripts/install.mjs'), '--manifest', str(local_manifest)], local_config, local_env)
     assert 'pnpm' not in calls.read_text()

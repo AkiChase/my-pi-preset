@@ -8,15 +8,6 @@
     "npm:@narumitw/pi-btw": "latest",
     "npm:@narumitw/pi-tui-kit": "latest"
   },
-  "conflicts": [
-    "npm:pi-patty-bg-tasks",
-    "npm:@heyhuynhgiabuu/pi-pretty",
-    "npm:@tintinweb/pi-subagents",
-    "npm:pi-session-name",
-    "npm:@tifan/pi-recap",
-    "git:github.com/AkiChase/pi-trellis",
-    "npm:pi-memory"
-  ],
   "settings": {
     "npmCommand": ["pnpm"],
     "retry": {
@@ -187,6 +178,10 @@
         "exaApiKey"
       ]
     },
-    "extensions": []
+    "extensions": [
+      "orca-agent-status.ts",
+      "orca-prefill.ts",
+      "orca-titlebar-spinner.ts"
+    ]
   }
 }

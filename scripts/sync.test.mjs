@@ -30,37 +30,36 @@ function cli(t, { manifest = { packages: {} }, args = [], list = "User packages:
  return { ...result, calls: readFileSync(calls, "utf8").trim().split("\n").filter(Boolean), agent };
 }
 
-test("package planning covers merge, prune, conflicts, pinned versions and local source switching", () => {
+test("package planning removes undeclared packages, keeps pins and switches local sources", () => {
  const installed = [
   { source: "npm:one", installedPath: "/one" }, { source: "npm:old", installedPath: "/old" },
-  { source: "npm:bundled", installedPath: "/bundled" }, { source: SELF, installedPath: "/remote" },
+  { source: "npm:pinned@1.0.0", installedPath: "/pinned" }, { source: SELF, installedPath: "/remote" },
  ];
- const normal = buildPackagePlan(["npm:one", "npm:two@1.2.3"], installed, true, ["npm:bundled"], undefined);
- assert.deepEqual(normal.map(step => [step.action, step.target]), [["remove", "npm:bundled"], ["update", "npm:one"], ["install", "npm:two@1.2.3"], ["remove", "npm:old"], ["remove", SELF]]);
- const local = buildPackagePlan(["/checkout"], installed, false, [], { root: "/checkout", dev: true });
+ const normal = buildPackagePlan(["npm:one", "npm:two@1.2.3", "npm:pinned@1.0.0"], installed, undefined);
+ assert.deepEqual(normal.map(step => [step.action, step.target]), [["update", "npm:one"], ["install", "npm:two@1.2.3"], ["keep", "npm:pinned@1.0.0"], ["remove", "npm:old"], ["remove", SELF]]);
+ const local = buildPackagePlan(["/checkout"], installed, { root: "/checkout", dev: true });
  assert.deepEqual(local[0], { domain: "packages", action: "remove", target: SELF, beforeInstall: true, reason: "switch this repo between remote and dev sources" });
  assert.ok(local.some(step => step.action === "install" && step.target === "/checkout"));
 });
 
-test("configuration planning covers nested merge, null, prune, preserve and flat bindings", () => {
+test("configuration planning covers nested leaves, null, undeclared removal, preserve and flat bindings", () => {
  const declared = leafEntries({ retry: { maxRetries: 5 }, markdown: { mermaid: null } }, { emptyObjectsAreLeaves: false });
- const steps = buildConfigPlan({ domain: "settings", declared, current: { retry: { maxRetries: 3, delay: 1 }, markdown: { mermaid: "on" }, theme: "dark" }, preserve: [["theme"]], prune: true });
+ const steps = buildConfigPlan({ domain: "settings", declared, current: { retry: { maxRetries: 3, delay: 1 }, markdown: { mermaid: "on" }, theme: "dark" }, preserve: [["theme"]] });
  assert.deepEqual(steps.filter(step => step.action !== "keep").map(step => [step.action, step.target]), [["set", "retry.maxRetries"], ["unset", "markdown.mermaid"], ["unset", "retry.delay"], ["preserve", "theme"]]);
- const bindings = buildConfigPlan({ domain: "keybindings", declared: [{ path: ["app.rename"], value: [] }], current: { "app.rename": "ctrl+r", old: "x" }, preserve: [["old"]], prune: true, flat: true, equals: (a, b) => JSON.stringify(normalizeKeybinding(a)) === JSON.stringify(normalizeKeybinding(b)) });
+ const bindings = buildConfigPlan({ domain: "keybindings", declared: [{ path: ["app.rename"], value: [] }], current: { "app.rename": "ctrl+r", old: "x" }, preserve: [["old"]], flat: true, equals: (a, b) => JSON.stringify(normalizeKeybinding(a)) === JSON.stringify(normalizeKeybinding(b)) });
  assert.deepEqual(bindings.map(step => [step.action, step.target]), [["set", "app.rename"], ["preserve", "old"]]);
 });
 
 test("direct extension planning preserves explicit roots and prunes the rest", () => {
  const entries = [
-  { path: "/agent/extensions/one.ts", target: "one.ts", directory: false, root: false },
-  { path: "/agent/extensions/two", target: "two", directory: true, root: false },
+  { path: "/agent/extensions/one.ts", target: "one.ts", directory: false },
+  { path: "/agent/extensions/two", target: "two", directory: true },
  ];
- const plan = buildExtensionPlan(entries, ["two"], true);
+ const plan = buildExtensionPlan(entries, ["two"]);
  assert.deepEqual(plan.map(step => [step.action, step.target]), [["remove", "one.ts"], ["preserve", "two"]]);
- assert.deepEqual(buildExtensionPlan(entries, [], false).map(step => step.action), ["keep", "keep"]);
 });
 
-test("CLI extension sync keeps merge entries and prunes only direct Pi roots", t => {
+test("CLI extension sync prunes only direct Pi roots", t => {
  const manifest = { packages: {}, preserve: { extensions: ["saved.ts"] } };
  const files = {
   "extensions/remove.ts": "export default () => {}\n",
@@ -73,12 +72,7 @@ test("CLI extension sync keeps merge entries and prunes only direct Pi roots", t
   "extensions/manifest/src/entry.ts": "export default () => {}\n",
   "extensions/support/nested.ts": "export default () => {}\n",
  };
- const merged = cli(t, { manifest, args: ["--sync", "extensions"], files });
- assert.equal(merged.status, 0, merged.stderr); assert.deepEqual(merged.calls, []);
- assert.ok(existsSync(join(merged.agent, "extensions/remove.ts")));
- assert.match(merged.stderr, /keep\s+extensions\s+remove\.ts/);
-
- const pruned = cli(t, { manifest, args: ["--sync", "extensions", "--prune", "extensions"], files });
+ const pruned = cli(t, { manifest, args: ["--sync", "extensions"], files });
  assert.equal(pruned.status, 0, pruned.stderr); assert.deepEqual(pruned.calls, []);
  assert.equal(existsSync(join(pruned.agent, "extensions/remove.ts")), false);
  assert.ok(existsSync(join(pruned.agent, "extensions/.hidden.ts")));
@@ -90,17 +84,44 @@ test("CLI extension sync keeps merge entries and prunes only direct Pi roots", t
  assert.ok(existsSync(join(pruned.agent, "extensions/support/nested.ts")));
 });
 
-test("extension dry-run is non-mutating and bare prune includes the extensions domain", t => {
+test("extension dry-run is non-mutating and the default sync includes the extensions domain", t => {
  const files = { "extensions/remove.js": "export default () => {}\n" };
- const scoped = cli(t, { manifest: { packages: {} }, args: ["--sync", "extensions", "--prune", "extensions", "--dry-run"], files });
+ const scoped = cli(t, { manifest: { packages: {} }, args: ["--sync", "extensions", "--dry-run"], files });
  assert.equal(scoped.status, 0, scoped.stderr); assert.deepEqual(scoped.calls, []);
  assert.ok(existsSync(join(scoped.agent, "extensions/remove.js")));
  assert.match(scoped.stderr, /remove\s+extensions\s+remove\.js/);
 
- const bare = cli(t, { manifest: { packages: {} }, args: ["--prune", "--dry-run"], files });
- assert.equal(bare.status, 0, bare.stderr); assert.deepEqual(bare.calls, ["list"]);
- assert.match(bare.stderr, /extensions prune/);
- assert.ok(existsSync(join(bare.agent, "extensions/remove.js")));
+ const all = cli(t, { manifest: { packages: {} }, args: ["--dry-run"], files });
+ assert.equal(all.status, 0, all.stderr); assert.deepEqual(all.calls, ["list"]);
+ assert.match(all.stderr, /sync\s+packages, settings, keybindings, files, extensions/);
+ assert.ok(existsSync(join(all.agent, "extensions/remove.js")));
+});
+
+test("removed --prune and conflicts are rejected before any side effect", t => {
+ for (const args of [["--prune"], ["--prune", "settings"], ["--prune=all"]]) {
+  const result = cli(t, { args, files: { "settings.json": '{"safe":true}' } });
+  assert.equal(result.status, 1); assert.deepEqual(result.calls, []);
+  assert.match(result.stderr, /--prune was removed/);
+ }
+ const conflicts = cli(t, { manifest: { packages: {}, conflicts: ["npm:old"] } });
+ assert.equal(conflicts.status, 1); assert.deepEqual(conflicts.calls, []);
+ assert.match(conflicts.stderr, /"conflicts" is no longer supported/);
+ const unknown = cli(t, { manifest: { packages: {}, setings: {} } });
+ assert.equal(unknown.status, 1); assert.match(unknown.stderr, /unknown field "setings"/);
+});
+
+test("sync removes undeclared packages and settings but keeps pi-owned and preserved state", t => {
+ const settings = { packages: ["npm:one"], lastChangelogVersion: "1", extensionChangelogVersions: { a: "1" }, theme: "dark", stray: true };
+ const result = cli(t, {
+  manifest: { packages: {}, preserve: { settings: ["theme"] } },
+  list: "User packages:\n  npm:one\n    /one\nProject packages:\n  npm:project\n    /project",
+  files: { "settings.json": JSON.stringify(settings) },
+ });
+ assert.equal(result.status, 0, result.stderr);
+ assert.deepEqual(result.calls, ["list", "remove npm:one"]);
+ const { stray, ...kept } = settings;
+ assert.equal(stray, true);
+ assert.deepEqual(JSON.parse(readFileSync(join(result.agent, "settings.json"), "utf8")), kept);
 });
 
 test("extension prune removes directory symlinks without following their targets", t => {
@@ -113,7 +134,7 @@ test("extension prune removes directory symlinks without following their targets
  writeFileSync(join(outside, "index.ts"), "export default () => {}\n");
  symlinkSync(outside, join(extensions, "linked"));
  writeFileSync(manifestPath, JSON.stringify({ packages: {} })); writeFileSync(calls, "");
- const result = spawnSync(process.execPath, [script, "--manifest", manifestPath, "--sync", "extensions", "--prune", "extensions"], {
+ const result = spawnSync(process.execPath, [script, "--manifest", manifestPath, "--sync", "extensions"], {
   encoding: "utf8", env: { ...process.env, PI_BIN: join(bin, "pi"), PI_CODING_AGENT_DIR: agent, PI_CALLS_FILE: calls, PI_LIST_OUTPUT: "User packages:" },
  });
  assert.equal(result.status, 0, result.stderr);
@@ -124,7 +145,7 @@ test("extension prune removes directory symlinks without following their targets
 test("extension prune refuses a package at the shared extensions root", t => {
  const result = cli(t, {
   manifest: { packages: {} },
-  args: ["--sync", "extensions", "--prune", "extensions"],
+  args: ["--sync", "extensions"],
   files: {
    "extensions/package.json": JSON.stringify({ pi: { extensions: ["root.ts"] } }),
    "extensions/root.ts": "export default () => {}\n",
@@ -168,7 +189,7 @@ test("unselected extensions do not inspect an extension package at the shared ro
 });
 
 test("CLI smoke applies package/config plan through the configured pi binary", t => {
- const result = cli(t, { manifest: { packages: { "npm:one": "latest" }, settings: { retry: { maxRetries: 5 } } }, list: "User packages:\n  npm:one\n    /installed", files: { "settings.json": JSON.stringify({ retry: { maxRetries: 1 }, theme: "dark" }) } });
+ const result = cli(t, { manifest: { packages: { "npm:one": "latest" }, settings: { retry: { maxRetries: 5 } }, preserve: { settings: ["theme"] } }, list: "User packages:\n  npm:one\n    /installed", files: { "settings.json": JSON.stringify({ retry: { maxRetries: 1 }, theme: "dark" }) } });
  assert.equal(result.status, 0, result.stderr); assert.deepEqual(result.calls, ["list", "update npm:one"]);
  assert.match(result.stderr, /reading Pi packages and configuration/);
  assert.deepEqual(JSON.parse(readFileSync(join(result.agent, "settings.json"), "utf8")), { retry: { maxRetries: 5 }, theme: "dark" });

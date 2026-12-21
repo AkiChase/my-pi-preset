@@ -8,19 +8,18 @@ import { createState, handleKey, syncArgs, renderFrame, runSync, cleanText, runI
 
 const key = (state, name, text = "") => handleKey(state, text, { name });
 
-test("default selections, keyboard toggles and cleanup intersection", () => {
+test("default selections, keyboard toggles and direct review", () => {
   const state = createState();
-  assert.equal(state.selected.size, 5); assert.equal(state.cleanup.size, 0);
+  assert.equal(state.selected.size, 5);
   key(state, "return"); assert.equal(state.page, "sync");
   key(state, "space"); assert.equal(state.selected.has("packages"), false);
-  key(state, "return"); assert.equal(state.page, "cleanup");
-  key(state, "space"); assert.ok(state.cleanup.has("settings"));
-  assert.deepEqual(syncArgs(state, "/preset.json"), ["--manifest", "/preset.json", "--sync", "settings,keybindings,files,extensions", "--prune", "settings"]);
-  key(state, "escape"); key(state, "down"); key(state, "space");
-  assert.equal(state.cleanup.has("settings"), false);
+  assert.deepEqual(syncArgs(state, "/preset.json"), ["--manifest", "/preset.json", "--sync", "settings,keybindings,files,extensions"]);
+  assert.equal(key(state, "return"), "preview"); assert.equal(state.page, "loading");
+  state.page = "review"; key(state, "escape"); assert.equal(state.page, "sync");
   key(state, "a"); key(state, "a");
   assert.equal(state.selected.size, 0);
   key(state, "return"); assert.equal(state.page, "sync"); assert.match(state.notice, /at least one/);
+  key(state, "escape"); assert.equal(state.page, "source");
 });
 
 test("source and review execution gates; failure cannot apply", () => {
@@ -44,7 +43,7 @@ test("pointer column, no borders, sanitized output and narrow layouts", () => {
   state.page = "review";
   assert.match(renderFrame(state, { columns: 35, rows: 20 }), /Enter Apply/);
   assert.match(renderFrame(state, { columns: 20, rows: 10 }), /Terminal too small/);
-  for (const page of ["source", "sync", "cleanup", "loading", "review", "error"]) {
+  for (const page of ["source", "sync", "loading", "review", "error"]) {
     state.page = page; state.plan = ["x".repeat(1000)];
     const narrow = renderFrame(state, { columns: 35, rows: 20, unicode: false });
     assert.ok(narrow.split("\n").every(line => line.length <= 35));

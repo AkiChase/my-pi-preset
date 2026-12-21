@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Reconcile this machine with the preset declared in pi-preset.json.
 //
-// Five domains, each selected independently and each running in one of two
-// modes:
+// Five domains, each selected independently:
 //
 //   packages     -> `pi install` / `pi update` / `pi remove`
 //   settings     -> <agent-dir>/settings.json
@@ -10,14 +9,12 @@
 //   files        -> <agent-dir>/<name>.json, one per extension that reads one
 //   extensions   -> direct entries under <agent-dir>/extensions/
 //
-//   merge (default)  only the declared entries are aligned; anything the
-//                    manifest does not mention is left alone. A declared
-//                    `null` is the only way to remove something.
-//   prune            the manifest is the whole truth for that domain; entries
-//                    it does not declare are removed.
+// A selected domain is owned completely by the manifest: whatever it does not
+// declare is removed, except the "preserve" lists and the keys pi maintains
+// itself. An unselected domain is never read or written.
 //
 // Usage:
-//   node scripts/sync.mjs [--manifest <path>] [--dev] [--sync <domains>] [--prune [<domains>]] [--dry-run]
+//   node scripts/sync.mjs [--manifest <path>] [--dev] [--sync <domains>] [--dry-run]
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
@@ -33,10 +30,12 @@ const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 const DOMAINS = ["packages", "settings", "keybindings", "files", "extensions"];
 const SELF_IDENTITY = "git:github.com/akichase/my-pi-preset";
 
-// pi owns these two keys in settings.json: `packages` is maintained by
-// `pi install` / `pi remove`, `lastChangelogVersion` is pi's own state. They
-// can be neither declared nor pruned.
-const PI_OWNED_SETTINGS = new Set(["packages", "lastChangelogVersion"]);
+// pi owns these keys in settings.json: `packages` is maintained by
+// `pi install` / `pi remove`; `lastChangelogVersion` and
+// `extensionChangelogVersions` record which changelogs pi has shown. They can
+// be neither declared nor pruned.
+const PI_OWNED_SETTINGS = new Set(["packages", "lastChangelogVersion", "extensionChangelogVersions"]);
+const MANIFEST_FIELDS = new Set(["packages", "settings", "keybindings", "files", "preserve"]);
 
 // The `files` domain writes extension config files in the agent directory, so
 // it must be a plain file name there -- no directory part, no traversal.
@@ -236,7 +235,17 @@ function readManifest(path) {
     fail(`manifest ${path} is not valid JSON: ${error.message}`);
   }
 
-  const packages = parsed?.packages;
+  if (!isPlainObject(parsed)) fail(`manifest ${path} must contain a JSON object`);
+  for (const key of Object.keys(parsed)) {
+    if (key === "conflicts") {
+      fail(`manifest ${path} field "conflicts" is no longer supported: every undeclared user package is removed by sync`);
+    }
+    if (!MANIFEST_FIELDS.has(key)) {
+      fail(`manifest ${path} has unknown field "${key}"; use ${[...MANIFEST_FIELDS].join(", ")}`);
+    }
+  }
+
+  const packages = parsed.packages;
   if (!packages || !isPlainObject(packages)) {
     fail(`manifest ${path} must have an object "packages" field`);
   }
@@ -250,20 +259,6 @@ function readManifest(path) {
       fail(`invalid version "${value}" for "${source}"`);
     }
     return UNPINNED.has(value) ? source : `${source}@${value}`;
-  });
-
-  const rawConflicts = parsed?.conflicts ?? [];
-  if (!Array.isArray(rawConflicts)) {
-    fail(`manifest ${path} field "conflicts" must be an array of sources`);
-  }
-  const conflicts = rawConflicts.map((source) => {
-    if (typeof source !== "string" || !(NPM_SOURCE.test(source) || GIT_SOURCE.test(source))) {
-      fail(`unsupported conflict source "${source}": use "npm:<name>" or "git:<host>/<path>"`);
-    }
-    if (entries.some((entry) => identityOf(entry) === identityOf(source))) {
-      fail(`"${source}" is listed in both "packages" and "conflicts"`);
-    }
-    return source;
   });
 
   const settings = parsed?.settings ?? {};
@@ -381,14 +376,13 @@ function readManifest(path) {
   }
 
   info(`${entries.length} packages declared: ${entries.join(", ")}`);
-  if (conflicts.length > 0) info(`${conflicts.length} must not be installed: ${conflicts.join(", ")}`);
   info(`${declaredSettings.length} settings key(s) declared, ${declaredKeybindings.length} keybinding(s) declared`);
   if (declaredFiles.length > 0) {
     const summary = declaredFiles.map((entry) => `${entry.file} (${entry.declared.length})`).join(", ");
     info(`${declaredFiles.length} extension config file(s) declared: ${summary}`);
   }
 
-  return { desired: entries, conflicts, declaredSettings, declaredKeybindings, declaredFiles, preserve };
+  return { desired: entries, declaredSettings, declaredKeybindings, declaredFiles, preserve };
 }
 
 // The local override is deliberately outside readManifest: arbitrary local
@@ -516,14 +510,14 @@ function readInstalled() {
   return entries;
 }
 
-export function buildPackagePlan(desired, installed, prune, conflicts, selfMode) {
+export function buildPackagePlan(desired, installed, selfMode) {
   const steps = [];
   const claimed = new Set();
   const switchedSources = new Set();
 
-  // Git and local paths have distinct pi identities. Remove only the opposite
-  // source for this checkout, even in merge mode, before installing the desired
-  // one; otherwise both copies register the same tools during /reload.
+  // Git and local paths have distinct pi identities. Remove the opposite source
+  // for this checkout before installing the desired one, not with the ordinary
+  // removals afterwards; otherwise both copies register the same tools during /reload.
   for (const entry of installed) {
     const opposite = selfMode && (selfMode.dev ? SELF_IDENTITY : identityOf(selfMode.root));
     if (!opposite || identityOf(entry.source) !== opposite) continue;
@@ -539,18 +533,6 @@ export function buildPackagePlan(desired, installed, prune, conflicts, selfMode)
     });
   }
   const byIdentity = new Map(installed.filter((entry) => !switchedSources.has(entry.source)).map((entry) => [identityOf(entry.source), entry]));
-
-  // Packages this repo bundles as its own npm dependencies and loads itself. Leaving
-  // them installed as pi packages registers their tools twice, which pi rejects as a
-  // conflict, so they are removed even in merge mode.
-  const conflicting = new Set(conflicts.map(identityOf));
-  const removedAsConflict = new Set();
-  for (const entry of installed) {
-    const identity = identityOf(entry.source);
-    if (!conflicting.has(identity) || switchedSources.has(entry.source)) continue;
-    removedAsConflict.add(identity);
-    steps.push({ domain: "packages", action: "remove", target: entry.source, reason: "bundled by this repo; must not be a pi package" });
-  }
 
   for (const source of desired) {
     const identity = identityOf(source);
@@ -576,12 +558,8 @@ export function buildPackagePlan(desired, installed, prune, conflicts, selfMode)
 
   for (const entry of installed) {
     const identity = identityOf(entry.source);
-    if (claimed.has(identity) || removedAsConflict.has(identity) || switchedSources.has(entry.source)) continue;
-    steps.push(
-      prune
-        ? { domain: "packages", action: "remove", target: entry.source, reason: "not in manifest" }
-        : { domain: "packages", action: "keep", target: entry.source, reason: "not in manifest (merge mode)" },
-    );
+    if (claimed.has(identity) || switchedSources.has(entry.source)) continue;
+    steps.push({ domain: "packages", action: "remove", target: entry.source, reason: "not in manifest" });
   }
 
   return steps;
@@ -645,12 +623,11 @@ function isDirectExtensionDirectory(directory) {
  * discovery semantics for every child, so prune refuses that ambiguous layout rather than
  * deleting unrelated support files beside it.
  */
-function readDirectExtensions(directory, prune) {
+function readDirectExtensions(directory) {
   if (!existsSync(directory)) return [];
   if (!isDirectory(directory)) fail(`extensions root ${directory} is not a directory`);
   if (isDirectExtensionDirectory(directory)) {
-    if (prune) fail(`cannot prune extensions: ${directory} is itself a Pi extension; move that package out of the shared extensions root first`);
-    return [{ path: directory, target: ".", directory: true, root: true }];
+    fail(`cannot prune extensions: ${directory} is itself a Pi extension; move that package out of the shared extensions root first`);
   }
 
   let names;
@@ -668,23 +645,17 @@ function readDirectExtensions(directory, prune) {
     if (name.startsWith(".") || name === "node_modules") continue;
     const path = join(directory, name);
     if (isFile(path) && DIRECT_EXTENSION_FILE.test(name)) {
-      entries.push({ path, target: name, directory: false, root: false });
+      entries.push({ path, target: name, directory: false });
     } else if (isDirectory(path) && isDirectExtensionDirectory(path)) {
-      entries.push({ path, target: name, directory: true, root: false });
+      entries.push({ path, target: name, directory: true });
     }
   }
   return entries;
 }
 
-export function buildExtensionPlan(entries, preserve, prune) {
+export function buildExtensionPlan(entries, preserve) {
   const protectedEntries = new Set(preserve);
   return entries.map((entry) => {
-    if (entry.root) {
-      return { domain: "extensions", action: "keep", target: entry.target, path: entry.path, directory: entry.directory, reason: "extensions root is itself a Pi extension" };
-    }
-    if (!prune) {
-      return { domain: "extensions", action: "keep", target: entry.target, path: entry.path, directory: entry.directory, reason: "not in manifest (merge mode)" };
-    }
     if (protectedEntries.has(entry.target)) {
       return { domain: "extensions", action: "preserve", target: entry.target, path: entry.path, directory: entry.directory, reason: "listed in preserve.extensions" };
     }
@@ -735,7 +706,7 @@ export function normalizeKeybinding(value) {
   return Array.isArray(value) ? value : [value];
 }
 
-export function buildConfigPlan({ domain, declared, current, preserve, prune, protectedTopKeys = new Set(), equals = deepEqual, flat = false, targetPrefix = "" }) {
+export function buildConfigPlan({ domain, declared, current, preserve, protectedTopKeys = new Set(), equals = deepEqual, flat = false, targetPrefix = "" }) {
   const steps = [];
   const declaredPaths = declared.map((entry) => entry.path);
 
@@ -763,8 +734,6 @@ export function buildConfigPlan({ domain, declared, current, preserve, prune, pr
       reason: `${render(existing.found ? existing.value : undefined)} -> ${render(entry.value)}`,
     });
   }
-
-  if (!prune) return steps;
 
   // keybindings.json is flat, so its entries are whole top-level keys. Walking
   // it to the leaves would invent dotted paths out of a malformed value.
@@ -884,7 +853,7 @@ function applyConfigPlan(file, steps) {
 // Command line
 // ---------------------------------------------------------------------------
 
-function parseDomains(value, label, universe = DOMAINS) {
+function parseDomains(value, label) {
   const parts = String(value)
     .split(/[,\s]+/)
     .map((part) => part.trim())
@@ -893,9 +862,7 @@ function parseDomains(value, label, universe = DOMAINS) {
   const selected = new Set();
   for (const part of parts) {
     if (part === "all") {
-      // For --prune, `all` means every domain being synced, so `--sync settings
-      // --prune` does not have to repeat the domain list.
-      for (const domain of universe) selected.add(domain);
+      for (const domain of DOMAINS) selected.add(domain);
     } else if (part === "none") {
       selected.clear();
     } else if (DOMAINS.includes(part)) {
@@ -907,25 +874,16 @@ function parseDomains(value, label, universe = DOMAINS) {
   return selected;
 }
 
-// `--prune` on its own means every synced domain. parseArgs has no optional
-// values, so the bare flag is rewritten before parsing -- but only when it is
-// really bare, so `--prune packages` still works.
-function expandBarePrune(argv) {
-  return argv.map((arg, index) => {
-    if (arg !== "--prune") return arg;
-    const next = argv[index + 1];
-    return next === undefined || next.startsWith("-") ? "--prune=all" : arg;
-  });
-}
-
 export function main(argv = process.argv.slice(2)) {
+if (argv.some((arg) => arg === "--prune" || arg.startsWith("--prune="))) {
+  fail("--prune was removed: every domain selected by --sync is always pruned");
+}
 const { values } = parseArgs({
-  args: expandBarePrune(argv),
+  args: argv,
   options: {
     manifest: { type: "string" },
     dev: { type: "boolean", default: false },
     sync: { type: "string" },
-    prune: { type: "string" },
     "dry-run": { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
@@ -937,28 +895,22 @@ if (values.help) {
   --manifest <path>   Manifest to apply (default: pi-preset.json next to this script's parent)
   --sync <domains>    Domains to reconcile: packages, settings, keybindings, files, extensions, all, none
                       (default: all)
-  --prune [<domains>] Domains the manifest owns completely; bare --prune, or --prune all,
-                      means every domain --sync selected (default: none)
   --dev               Load this repo from the executing script's git checkout; third-party
                       packages remain remote. Requires a local checkout.
   --dry-run           Print the plan without changing anything
 
-In a synced domain not listed in --prune, only declared entries are touched;
-a declared null removes one entry. In a pruned domain, whatever the manifest
-does not declare is removed, except the "preserve" lists and the settings keys
-pi maintains itself (packages, lastChangelogVersion). Pruning "files" reaches
-only the files "files" declares; a file the manifest never mentions is never
-read, written or removed. Pruning "extensions" reaches only direct Pi extension
-entries under the user extensions root; it never recursively treats JSON or other
-ordinary files as extensions.`);
+A synced domain is owned completely by the manifest: whatever it does not
+declare is removed, except the "preserve" lists and the settings keys pi
+maintains itself (packages, lastChangelogVersion, extensionChangelogVersions).
+An unsynced domain is never read or written. "files" reaches only the files
+"files" declares; a file the manifest never mentions is never read, written or
+removed. "extensions" reaches only direct Pi extension entries under the user
+extensions root; it never recursively treats JSON or other ordinary files as
+extensions.`);
   process.exit(0);
 }
 
 const syncDomains = parseDomains(values.sync ?? "all", "--sync");
-const pruneDomains = parseDomains(values.prune ?? "none", "--prune", syncDomains);
-for (const domain of pruneDomains) {
-  if (!syncDomains.has(domain)) fail(`--prune ${domain} needs --sync to include ${domain}`);
-}
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const manifestPath = values.manifest ? resolve(values.manifest) : join(scriptDir, "..", "pi-preset.json");
@@ -986,7 +938,7 @@ const fileTargets = syncDomains.has("files")
     })
   : [];
 const extensionEntries = syncDomains.has("extensions")
-  ? readDirectExtensions(join(agentDir, "extensions"), pruneDomains.has("extensions"))
+  ? readDirectExtensions(join(agentDir, "extensions"))
   : [];
 
 step("comparing manifest with this machine");
@@ -994,7 +946,7 @@ step("comparing manifest with this machine");
 const plan = [];
 
 if (syncDomains.has("packages")) {
-  plan.push(...buildPackagePlan(manifest.desired, installed, pruneDomains.has("packages"), manifest.conflicts, selfMode));
+  plan.push(...buildPackagePlan(manifest.desired, installed, selfMode));
 }
 
 if (syncDomains.has("settings")) {
@@ -1004,7 +956,6 @@ if (syncDomains.has("settings")) {
       declared: manifest.declaredSettings,
       current: currentSettings,
       preserve: manifest.preserve.settings,
-      prune: pruneDomains.has("settings"),
       protectedTopKeys: PI_OWNED_SETTINGS,
     }),
   );
@@ -1017,7 +968,6 @@ if (syncDomains.has("keybindings")) {
       declared: manifest.declaredKeybindings,
       current: currentKeybindings,
       preserve: manifest.preserve.keybindings,
-      prune: pruneDomains.has("keybindings"),
       equals: (a, b) => deepEqual(normalizeKeybinding(a), normalizeKeybinding(b)),
       flat: true,
     }),
@@ -1031,7 +981,6 @@ for (const target of fileTargets) {
       declared: target.declared,
       current: target.current,
       preserve: manifest.preserve.files[target.file] ?? [],
-      prune: pruneDomains.has("files"),
       // The plan table lists every domain together, so a bare "searchShortcut"
       // would not say which file it lives in.
       targetPrefix: `${target.file}:`,
@@ -1040,14 +989,12 @@ for (const target of fileTargets) {
 }
 
 if (syncDomains.has("extensions")) {
-  plan.push(...buildExtensionPlan(extensionEntries, manifest.preserve.extensions, pruneDomains.has("extensions")));
+  plan.push(...buildExtensionPlan(extensionEntries, manifest.preserve.extensions));
 }
 
-const modeLine = DOMAINS.filter((domain) => syncDomains.has(domain))
-  .map((domain) => `${domain} ${pruneDomains.has(domain) ? "prune" : "merge"}`)
-  .join(", ");
+const modeLine = DOMAINS.filter((domain) => syncDomains.has(domain)).join(", ");
 const skipped = DOMAINS.filter((domain) => !syncDomains.has(domain));
-console.error(`      mode     ${modeLine || "nothing selected"}`);
+console.error(`      sync     ${modeLine || "nothing selected"} (undeclared entries are removed)`);
 if (skipped.length > 0) console.error(`      skip     ${skipped.join(", ")} (not selected)`);
 console.error("");
 

@@ -61,8 +61,7 @@ There is no sync path back to upstream, and that is deliberate: the point of the
 is to rework the interaction model (notification timing, `Ctrl+B` and the hint line,
 `jobs` output, `monitor` streaming), which upstream's structure is not
 converging on. Edit these files in place. Do not add `pi-patty-bg-tasks` back as a
-dependency — it registers the same tool names and would conflict (see
-`pi-preset.json` → `conflicts`).
+dependency or a Pi package — it registers the same tool names and would conflict.
 
 ## Note on the version chosen
 

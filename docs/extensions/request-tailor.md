@@ -12,7 +12,7 @@ Request Tailor 在 Pi 发送 provider 请求前，按配置修改请求体和请
 
 设置 `PI_CODING_AGENT_DIR` 时，使用对应 Agent 目录。修改配置后执行 `/reload`。文件不存在时不修改请求；配置无效时扩展加载失败并报告具体规则和操作。
 
-本预设会同步此文件，默认规则不限 provider，仅对模型 ID 以 `claude-` 开头的 adaptive thinking 请求补充 block binding。同步使用合并模式，但 `rules` 是数组，会作为整体值对齐；如需长期自定义规则，应同时修改预设中的 `pi-preset.json`，否则下次同步会恢复预设规则。
+本预设会同步此文件，默认规则不限 provider，仅对模型 ID 以 `claude-` 开头的 adaptive thinking 请求补充 block binding。`rules` 是数组，同步时会作为整体值对齐，文件中未声明的其他项会被删除；如需长期自定义规则，应同时修改预设中的 `pi-preset.json`，否则下次同步会恢复预设规则。
 
 ## Claude thinking block binding
 

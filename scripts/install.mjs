@@ -30,21 +30,16 @@ export function localCheckout(scriptPath) {
 
 export function createState(checkout) {
   return {
-    page: "source", cursor: 0, selected: new Set(DOMAINS.map(({ id }) => id)), cleanup: new Set(),
+    page: "source", cursor: 0, selected: new Set(DOMAINS.map(({ id }) => id)),
     dev: false, checkout, notice: "", plan: [], scroll: 0,
   };
 }
 
 export function syncArgs(state, manifest) {
   const selected = DOMAINS.filter(({ id }) => state.selected.has(id)).map(({ id }) => id);
-  const cleanup = DOMAINS.filter(({ id }) => state.selected.has(id) && state.cleanup.has(id)).map(({ id }) => id);
   if (!selected.length) throw new Error("Select at least one area to continue.");
   if (state.dev && !state.checkout) throw new Error("Local source requires an independent checkout.");
-  return ["--manifest", manifest, "--sync", selected.join(","), "--prune", cleanup.join(",") || "none", ...(state.dev ? ["--dev"] : [])];
-}
-
-function listFor(state) {
-  return state.page === "cleanup" ? DOMAINS.filter(({ id }) => state.selected.has(id)) : DOMAINS;
+  return ["--manifest", manifest, "--sync", selected.join(","), ...(state.dev ? ["--dev"] : [])];
 }
 
 // Returns an effect to the terminal/process owner; no I/O happens in this reducer.
@@ -54,7 +49,7 @@ export function handleKey(state, text, key = {}) {
   state.notice = "";
   if (state.page === "loading") return key.name === "escape" ? "cancel-preview" : undefined;
   if (state.page === "review" || state.page === "error") {
-    if (key.name === "escape") { state.page = "cleanup"; state.cursor = 0; state.plan = []; }
+    if (key.name === "escape") { state.page = "sync"; state.cursor = 0; state.plan = []; }
     else if (key.name === "up") state.scroll = Math.max(0, state.scroll - 1);
     else if (key.name === "down") state.scroll += 1;
     else if (key.name === "pageup") state.scroll = Math.max(0, state.scroll - 10);
@@ -72,10 +67,10 @@ export function handleKey(state, text, key = {}) {
     }
     return;
   }
-  const list = listFor(state);
-  const checked = state.page === "cleanup" ? state.cleanup : state.selected;
-  if (key.name === "up" && list.length) state.cursor = (state.cursor + list.length - 1) % list.length;
-  else if (key.name === "down" && list.length) state.cursor = (state.cursor + 1) % list.length;
+  const list = DOMAINS;
+  const checked = state.selected;
+  if (key.name === "up") state.cursor = (state.cursor + list.length - 1) % list.length;
+  else if (key.name === "down") state.cursor = (state.cursor + 1) % list.length;
   else if (key.name === "space" && list[state.cursor]) {
     const id = list[state.cursor].id;
     if (checked.has(id)) checked.delete(id);
@@ -87,14 +82,12 @@ export function handleKey(state, text, key = {}) {
       else checked.add(id);
     }
   } else if (key.name === "escape") {
-    state.page = state.page === "cleanup" ? "sync" : "source";
+    state.page = "source";
     state.cursor = 0;
   } else if (key.name === "return") {
     if (!state.selected.size) state.notice = "Select at least one area to continue.";
-    else if (state.page === "sync") { state.page = "cleanup"; state.cursor = 0; }
     else { state.page = "loading"; state.scroll = 0; return "preview"; }
   }
-  for (const id of state.cleanup) if (!state.selected.has(id)) state.cleanup.delete(id);
 }
 
 export function cleanText(text) {
@@ -127,7 +120,7 @@ export function renderFrame(state, { columns = 80, rows = 24, color = false, uni
   const symbols = unicode ? { focus: "›", on: "◉", off: "○" } : { focus: ">", on: "[x]", off: "[ ]" };
   const lines = [];
   const add = (text = "", kind) => { for (const line of wrap(text, width)) lines.push(`  ${paint(line, kind)}`); };
-  const steps = { source: "SOURCE", sync: "01 / 03", cleanup: "02 / 03", loading: "03 / 03", review: "03 / 03", error: "PREVIEW FAILED" };
+  const steps = { source: "SOURCE", sync: "01 / 02", loading: "02 / 02", review: "02 / 02", error: "PREVIEW FAILED" };
   const footer = [];
   add();
   add(`pi preset    ${steps[state.page]}`, "accent");
@@ -143,24 +136,19 @@ export function renderFrame(state, { columns = 80, rows = 24, color = false, uni
     add(state.checkout ? `Local: ${state.checkout}` : "Local source requires running ./install.sh from a checkout.", "muted");
     add("Local Packages: pnpm install runs before Pi synchronization.", "muted");
     footer.push("Up/Down Move   Enter Next   Q Quit");
-  } else if (state.page === "sync" || state.page === "cleanup") {
-    const pruning = state.page === "cleanup";
-    const list = listFor(state);
-    const checked = pruning ? state.cleanup : state.selected;
-    add(pruning ? "Choose what to clean up" : "Choose what to sync", "title");
-    add(pruning ? "Optional. Unchecked areas use Merge." : "All areas selected by default. Uncheck to leave untouched.", "muted");
+  } else if (state.page === "sync") {
+    add("Choose what to sync", "title");
+    add("Selected areas match the preset exactly; unselected areas are left untouched.", "muted");
     add();
-    list.forEach((domain, i) => {
+    DOMAINS.forEach((domain, i) => {
       const active = i === state.cursor;
-      add(`${active ? symbols.focus : " "} ${checked.has(domain.id) ? symbols.on : symbols.off} ${domain.name}${pruning && checked.has(domain.id) ? "  Prune" : ""}`, active ? "focus" : pruning && checked.has(domain.id) ? "danger" : undefined);
+      add(`${active ? symbols.focus : " "} ${state.selected.has(domain.id) ? symbols.on : symbols.off} ${domain.name}`, active ? "focus" : undefined);
     });
     add();
-    add(list[state.cursor]?.detail ?? "No areas selected.", "muted");
-    if (pruning) {
-      add("Prune can remove undeclared local entries.", "danger");
-      add("Merge can also remove preset conflicts or declared null values.", "muted");
-    } else add(`${state.selected.size} of ${DOMAINS.length} selected`, "muted");
-    footer.push("Up/Down Move   Space Toggle   A All/None", `Enter ${pruning ? "Review" : "Next"}   Esc Back   Q Quit`);
+    add(DOMAINS[state.cursor]?.detail ?? "", "muted");
+    add("Undeclared local entries in selected areas are removed.", "danger");
+    add(`${state.selected.size} of ${DOMAINS.length} selected`, "muted");
+    footer.push("Up/Down Move   Space Toggle   A All/None", "Enter Review   Esc Back   Q Quit");
   } else if (state.page === "loading") {
     add("Reading your current Pi state", "title");
     add("Generating the real dry-run plan. No changes are being applied.", "muted");
@@ -170,7 +158,7 @@ export function renderFrame(state, { columns = 80, rows = 24, color = false, uni
     add(`Source: ${state.dev ? "local checkout" : "remote preset"}`, "muted");
     if (state.dev && state.selected.has("packages")) add("First: pnpm install in the local checkout.", "danger");
     for (const domain of DOMAINS) {
-      const mode = !state.selected.has(domain.id) ? "Skip" : state.cleanup.has(domain.id) ? "Prune" : "Merge";
+      const mode = state.selected.has(domain.id) ? "Prune" : "Skip";
       add(`${domain.name.padEnd(17)} ${mode}`, mode === "Prune" ? "danger" : mode === "Skip" ? "muted" : "good");
     }
     add();
@@ -300,7 +288,7 @@ export async function runInstaller({ manifest, script, input = process.stdin, ou
     const effect = handleKey(state, text, key);
     if (effect === "quit") { quit(); return; }
     if (effect === "cancel-preview") {
-      state.page = "cleanup"; state.cursor = 0;
+      state.page = "sync"; state.cursor = 0;
       active?.cancel();
       render();
       return;
