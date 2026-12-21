@@ -132,9 +132,9 @@ Task Panel operations beyond stop (steer, workflow pause/resume, child skip/retr
 
 For direct user-extension pruning, follow [Direct User Extension Sync Contract](direct-user-extensions.md).
 
-`pi-preset.json` owns desired state; `install.sh` without arguments is the interactive bootstrap and delegates to standard-library-only `scripts/install.mjs`; with any argument it needs no TTY, fetches only `pi-preset.json` and `sync.mjs` when not in a checkout, and runs `sync.mjs --manifest <preset> "$@"` (a caller `--manifest` wins), returning its exit status. The wizard owns source selection, sync multiselect (all selected), actual `sync.mjs --dry-run` preview and Enter-to-apply on the review screen; there is no cleanup selection because every selected domain is pruned. Local source with Packages selected runs `pnpm install` in the checkout only after confirmation, and aborts Pi sync on failure; config-only selection never installs dependencies. This prerequisite must be visible in the review, and missing pnpm never triggers tool installation. `scripts/sync.mjs` retains the internal CLI and owns reconciliation. User commands/action tables belong in README, not another sync manual.
+`pi-preset.json` owns desired state; `scripts/cli.mjs` (exposed as the npm `bin` entry `my-pi-preset` for `npx @akichase/my-pi-preset@latest` and local `./scripts/cli.mjs`) is the bootstrap entry: without arguments it requires a TTY and delegates to standard-library-only `scripts/install.mjs`; with any argument it needs no TTY and runs `sync.mjs --manifest <preset> "$@"` (a caller `--manifest` wins), returning its exit status. The wizard owns source selection, sync multiselect (all selected), actual `sync.mjs --dry-run` preview and Enter-to-apply on the review screen; there is no cleanup selection because every selected domain is pruned. Local source with Packages selected runs `pnpm install` in the checkout only after confirmation, and aborts Pi sync on failure; config-only selection never installs dependencies. This prerequisite must be visible in the review, and missing pnpm never triggers tool installation. `scripts/sync.mjs` retains the internal CLI and owns reconciliation. User commands/action tables belong in README, not another sync manual.
 
-- Interactive piped bootstrap connects Node to `/dev/tty`, refuses an absent TTY before downloads, and registers cleanup before fetching three runtime files (two on the non-interactive path). Canonicalize temporary paths: macOS `/var` symlinks otherwise defeat module entry guards. Local source is visible but unavailable for downloaded temporary scripts.
+- CLI bootstrap resolves `PI_BIN` (`PI_BIN` env → `<agent-dir>/bin/pi` → `PATH`), refuses missing TTY before launching the wizard, and uses `realpathSync` on `process.argv[1]` so symlinked `npx`/`node_modules/.bin` launches work. Local source is visible but unavailable outside an independent Git checkout (such as an `npx` cache copy).
 - Wizard input uses raw mode and 100ms Escape disambiguation. Reserve the pointer column, avoid character borders, sanitize external control text, scroll real plans, and block actions when terminal dimensions cannot show controls. Before applying, detach/pause the wizard reader and restore cooked mode so the subprocess exclusively owns stdin; retain signal cancellation. Cancellation covers the sync process group and descendants and waits for actual close. Failed/timed-out/oversized previews cannot reach confirmation; returning to choices invalidates the preview.
 
 - Packages reconcile user-scope `pi list` and install/update/remove only, never project entries. Settings use nested leaves and protect `packages`/`lastChangelogVersion`/`extensionChangelogVersions` (`PI_OWNED_SETTINGS`); keybindings use flat literal action IDs; files use nested leaves only in declared extension JSON files.
@@ -150,9 +150,33 @@ For direct user-extension pruning, follow [Direct User Extension Sync Contract](
 - JSON reads tolerate BOM/blank but refuse malformed/non-object content. Lock each file, reread under lock after package actions, apply operations to fresh state, then rename a same-directory temporary file. Do not publish the planning snapshot and lose package changes. Preserve lock/cleanup and matching-file no-write behavior; existing format is two-space JSON without a trailing newline.
 - Ordinary actions run install → update → remove and collect failures. Source-switch removal is a prerequisite and aborts before install/config writes on failure; ordinary removal of undeclared packages is not that prerequisite.
 
-Local paths are not valid published sources or global aliases. `checkoutRoot` comes from the sync script's real location, not cwd/manifest. Dev mode verifies package identity/explicit Pi declaration, Git, required paths and exactly one self Git source, overriding only that source in memory. Piped/downloaded installers cannot select temporary dev packages. Remove the opposite source for this checkout before selected installation; refuse switching inside a managed clone that removal would delete, and preserve other checkouts. Normal install switches this checkout back to remote only when packages are selected. Installation, personal sync and reload are state-changing actions, not automatic validation.
+Local paths are not valid published sources or global aliases. `checkoutRoot` comes from the sync script's real location, not cwd/manifest. Dev mode verifies package identity (`@akichase/my-pi-preset`), explicit Pi declaration, Git, required paths (`scripts/cli.mjs`, `pi-preset.json`, `extensions/`) and exactly one self preset source (`npm:@akichase/my-pi-preset`), overriding only that source in memory. Installed npm/cache copies cannot select dev packages. Remove the opposite source for this checkout before selected installation; refuse switching inside a managed install directory that removal would delete, and preserve other checkouts. Normal install switches this checkout back to remote only when packages are selected. Installation, personal sync and reload are state-changing actions, not automatic validation.
 
-Evidence: `scripts/sync.mjs` (`readManifest`, `leafEntries`, `buildConfigPlan`, `normalizeKeybinding`, `readJsonFile`, `applyConfigPlan`) and `scripts/sync.test.mjs`; entry ownership in `scripts/pi-manifest.test.mjs`.
+Evidence: `scripts/cli.mjs`, `scripts/sync.mjs` (`readManifest`, `leafEntries`, `buildConfigPlan`, `normalizeKeybinding`, `readJsonFile`, `applyConfigPlan`) and `scripts/sync.test.mjs`; entry and tarball ownership in `scripts/pi-manifest.test.mjs`.
+
+## Release and Publishing
+
+This package is published to npm as `@akichase/my-pi-preset` with `publishConfig` fixed to `access: "public"` and `registry: "https://registry.npmjs.org/"` (so local installs can keep using a mirror while publishing always targets the official registry). `package.json` `files` includes `extensions` (excluding `extensions/**/__tests__`), `scripts/cli.mjs`, `scripts/install.mjs`, `scripts/sync.mjs`, `pi-preset.json`, and `README.md`; `scripts/pi-manifest.test.mjs` verifies the real `npm pack --dry-run --json` output.
+
+### SemVer and Release Commands
+
+Use standard SemVer (`major.minor.patch`):
+- `patch`: bug fixes, small adjustments, or doc/spec tweaks that affect the published package.
+- `minor`: backward-compatible new features, extensions, or CLI/sync options.
+- `major`: breaking changes to preset behavior or public interfaces.
+
+Shortcut scripts in `package.json`:
+- `pnpm run pack:check` — inspect the exact tarball file list (`npm pack --dry-run`).
+- `pnpm run release:patch` — run `pnpm run check`, bump patch version + create commit and `vX.Y.Z` tag (`npm version patch`), and push branch + tag (`git push --follow-tags`) to trigger CI publish.
+- `pnpm run release:minor` — same for a minor release.
+- `pnpm run release:major` — same for a major release.
+- `pnpm run publish:local` — run `pnpm run check` and publish the current `package.json` version directly from the local machine (`pnpm publish`, useful for the initial publish or manual fallback).
+
+### Automated and Local Workflows
+
+1. **Preconditions**: working tree must be clean on the release branch (`npm version` refuses dirty trees), all checks must pass (`pnpm run check`), and `pnpm run pack:check` must contain only intended runtime files.
+2. **CI publish (`.github/workflows/publish.yml`)**: triggered by pushing a `v*` tag (or manual `workflow_dispatch` with optional `dry_run`). The workflow verifies that the tag matches `package.json` `version`, runs `npm pack --dry-run` and host-independent script tests (`pi-manifest`, `sync`, `install`, `package-manager`), and publishes via `npm publish --provenance --access public` (supporting npm Trusted Publishing OIDC with `id-token: write` or `secrets.NPM_TOKEN`).
+3. **Authorization boundary**: releasing, tagging, pushing, and publishing (`release:*`, `publish:local`, `npm publish`, `git push`) are externally visible actions and require explicit user authorization for each release. Never run them automatically after finishing code changes.
 
 ## Built-in Trellis
 

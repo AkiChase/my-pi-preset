@@ -7,10 +7,10 @@
 
 ## 安装
 
-机器上需已有 `pi`、`node` 和 `curl`：
+机器上需已有 `pi` 和 `node`：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.sh | sh
+npx @akichase/my-pi-preset@latest
 ```
 
 安装器是交互式终端界面。它会依次让你选择来源和同步范围，再展示真实 dry-run 计划；确认前不会修改本机。默认同步全部范围。
@@ -23,19 +23,19 @@ curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.
 
 ```sh
 # 先查看计划
-curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.sh | sh -s -- --dry-run
+npx @akichase/my-pi-preset@latest --dry-run
 # 带上自己的 profile 执行
-curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.sh | sh -s -- --profile ./my-profile.json
+npx @akichase/my-pi-preset@latest --profile ./my-profile.json
 ```
 
-参数与 `node scripts/sync.mjs --help` 相同：`--sync` 选择同步范围，`--profile` 叠加本地 profile，`--dry-run` 只显示计划。非交互模式不会再次确认，被选中的范围中未声明的内容会直接删除，建议先用 `--dry-run` 查看。失败时退出码非 0；成功时末尾输出一段摘要，列出已安装的包及版本、预设提交号、启用和关闭的内置插件，以及写入和删除的配置文件。profile 的写法见[同步范围与受管理配置](docs/preset.md#用-profile-定制)。
+参数与 `node scripts/sync.mjs --help` 相同：`--sync` 选择同步范围，`--profile` 叠加本地 profile，`--dry-run` 只显示计划。非交互模式不会再次确认，被选中的范围中未声明的内容会直接删除，建议先用 `--dry-run` 查看。失败时退出码非 0；成功时末尾输出一段摘要，列出已安装的包及版本、启用和关闭的内置插件，以及写入和删除的配置文件。profile 的写法见[同步范围与受管理配置](docs/preset.md#用-profile-定制)。
 
 ## 更新
 
 安装命令也是更新器。需要更新预设时，重新运行：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.sh | sh
+npx @akichase/my-pi-preset@latest
 ```
 
 向导会获取最新预设并在应用前展示计划。不要用 `pi update --extensions` 代替它：该命令只更新已经安装的扩展包，不会按最新预设重新同步。更新完成后运行 `/reload`，或重启 Pi。
@@ -86,9 +86,9 @@ curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.
 fork 后可克隆自己的仓库，在仓库根目录运行：
 
 ```sh
-./install.sh
+./scripts/cli.mjs
 ```
 
 如果你正在本地修改自己的 fork，想让 Pi 立即使用这些尚未提交或推送的改动，可在来源页选择 `Local checkout`。这样只会把本预设从当前仓库加载；第三方包仍按清单安装。
 
-这需要一个完整、独立的 Git 仓库，因为 Pi 要读取其中的源码和依赖。通过 `curl` 运行安装器得到的临时文件，以及 Pi 管理的克隆，都不能用于这种本地调试。
+这需要一个完整、独立的 Git 仓库，因为 Pi 要读取其中的源码和依赖。通过 `npx` 运行安装器得到的缓存包，以及 Pi 管理的安装副本，都不能用于这种本地调试。

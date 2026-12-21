@@ -7,7 +7,7 @@
 本预设已在 `pi-preset.json` 声明该包。运行本仓库的同步命令后，现有同步器会将它安装到用户级 Pi 环境：
 
 ```sh
-./install.sh
+npx @akichase/my-pi-preset@latest
 ```
 
 在同步范围中选中 `Packages`，审阅计划并按 Enter 执行。本仓库只维护所需包清单；不会通过项目 `.pi/settings.json` 自动加载该包，也不会在拉取代码时立即安装它。

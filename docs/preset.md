@@ -72,14 +72,14 @@ node scripts/sync.mjs --profile ./my-profile.json
 ```json
 {
   "packages": {
-    "git:github.com/AkiChase/my-pi-preset": {
+    "npm:@akichase/my-pi-preset": {
       "disable": ["memory", "trellis"]
     }
   }
 }
 ```
 
-- `version` 可选，不写时沿用预设中的版本，例如 `{ "version": "v1.2.0", "disable": ["memory"] }`。
+- `version` 可选，不写时沿用预设中的版本，例如 `{ "version": "0.2.0", "disable": ["memory"] }`。
 - 同步后，`settings.json` 中预设这一条会写成 Pi 的筛选形式，`pi list` 中显示 `(filtered)`。不再写 `disable` 时，这一条恢复为普通字符串。
 - 这一条由同步管理，在 `pi config` 中对预设插件做的勾选会在下次同步时被覆盖。
 - 插件名在预设中不存在时只输出警告，同步继续进行。
