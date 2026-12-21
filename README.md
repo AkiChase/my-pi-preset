@@ -17,6 +17,19 @@ curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.
 
 同步完成后，在 Pi 中运行 `/reload`，或重启 Pi。
 
+### 非交互安装
+
+给安装命令带上任意参数，就会跳过交互界面，直接按参数同步，不需要终端，适合脚本和 `docker build`：
+
+```sh
+# 先查看计划
+curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.sh | sh -s -- --dry-run
+# 带上自己的 profile 执行
+curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.sh | sh -s -- --profile ./my-profile.json
+```
+
+参数与 `node scripts/sync.mjs --help` 相同：`--sync` 选择同步范围，`--profile` 叠加本地 profile，`--dry-run` 只显示计划。非交互模式不会再次确认，被选中的范围中未声明的内容会直接删除，建议先用 `--dry-run` 查看。失败时退出码非 0；成功时末尾输出一段摘要，列出已安装的包及版本、预设提交号、启用和关闭的内置插件，以及写入和删除的配置文件。profile 的写法见[同步范围与受管理配置](docs/preset.md#用-profile-定制)。
+
 ## 更新
 
 安装命令也是更新器。需要更新预设时，重新运行：

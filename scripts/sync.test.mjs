@@ -125,7 +125,7 @@ test("sync removes undeclared packages and settings but keeps pi-owned and prese
   files: { "settings.json": JSON.stringify(settings) },
  });
  assert.equal(result.status, 0, result.stderr);
- assert.deepEqual(result.calls, ["list", "remove npm:one"]);
+ assert.deepEqual(result.calls, ["list", "remove npm:one", "list"]);
  const { stray, ...kept } = settings;
  assert.equal(stray, true);
  assert.deepEqual(JSON.parse(readFileSync(join(result.agent, "settings.json"), "utf8")), kept);
@@ -197,7 +197,7 @@ test("unselected extensions do not inspect an extension package at the shared ro
 
 test("CLI smoke applies package/config plan through the configured pi binary", t => {
  const result = cli(t, { manifest: { packages: { "npm:one": "latest" }, settings: { retry: { maxRetries: 5 } }, preserve: { settings: ["theme"] } }, list: "User packages:\n  npm:one\n    /installed", files: { "settings.json": JSON.stringify({ retry: { maxRetries: 1 }, theme: "dark" }) } });
- assert.equal(result.status, 0, result.stderr); assert.deepEqual(result.calls, ["list", "update npm:one"]);
+ assert.equal(result.status, 0, result.stderr); assert.deepEqual(result.calls, ["list", "update npm:one", "list"]);
  assert.match(result.stderr, /reading Pi packages and configuration/);
  assert.deepEqual(JSON.parse(readFileSync(join(result.agent, "settings.json"), "utf8")), { retry: { maxRetries: 5 }, theme: "dark" });
 });
@@ -208,9 +208,9 @@ test("pi runs from the agent directory, not the caller's pnpm workspace", t => {
  mkdirSync(workspace); writeFileSync(join(workspace, "pnpm-workspace.yaml"), "autoInstallPeers: false\n"); writeFileSync(cwdFile, "");
  const result = cli(t, { cwd: workspace, env: { PI_CWD_FILE: cwdFile }, manifest: { packages: { "npm:one": "latest", "npm:two": "latest" } }, list: "User packages:\n  npm:one\n    /installed" });
  assert.equal(result.status, 0, result.stderr);
- assert.deepEqual(result.calls, ["list", "install npm:two", "update npm:one"]);
+ assert.deepEqual(result.calls, ["list", "install npm:two", "update npm:one", "list"]);
  const cwds = readFileSync(cwdFile, "utf8").trim().split("\n");
- assert.equal(cwds.length, 3);
+ assert.equal(cwds.length, 4);
  for (const dir of cwds) assert.equal(dir, realpathSync(result.agent));
 });
 
@@ -298,7 +298,7 @@ test("CLI profile removes disabled packages, writes models.json from a path and 
   files: { "history.json": "{\"shortcut\":\"x\"}", "web.json": "{\"exaApiKey\":\"old-local-key\"}" },
  });
  assert.equal(result.status, 0, result.stderr);
- assert.deepEqual(result.calls, ["list", "update npm:keep", "remove npm:pi-btw"]);
+ assert.deepEqual(result.calls, ["list", "update npm:keep", "remove npm:pi-btw", "list"]);
  assert.equal(existsSync(join(result.agent, "history.json")), false);
  assert.deepEqual(JSON.parse(readFileSync(join(result.agent, "models.json"), "utf8")), { providers: { proxy: { baseUrl: "https://example.invalid", apiKey: secret } } });
  assert.match(result.stderr, /profile: .*profile\.json/);
@@ -417,4 +417,32 @@ test("an installed local package is identified by its install path, not the call
  assert.equal(result.status, 0, result.stderr);
  assert.match(result.stderr, /keep\s+packages\s+\S+\s+local checkout; loaded in place/);
  assert.doesNotMatch(result.stderr, /remove\s+packages/);
+});
+
+test("a completed sync ends with a sorted, line-comparable summary", t => {
+ const presetRoot = presetBox(t);
+ const npmRoot = mkdtempSync(join(tmpdir(), "sync-npm-root-")); t.after(() => rmSync(npmRoot, { recursive: true, force: true }));
+ writeFileSync(join(npmRoot, "package.json"), JSON.stringify({ version: "1.2.3" }));
+ const result = cli(t, {
+  manifest: { packages: { [PRESET_SOURCE]: "latest", "npm:zeta": "latest" }, files: { "b.json": { a: 1 }, "a.json": { a: 1 } } },
+  profile: { packages: { [PRESET_SOURCE]: { disable: ["memory"] } }, files: { "gone.json": false } },
+  list: `User packages:\n  npm:zeta\n    ${npmRoot}\n  ${PRESET_SOURCE}\n    ${presetRoot}`,
+  files: { "gone.json": "{}", "settings.json": JSON.stringify({ packages: [PRESET_SOURCE, "npm:zeta"] }) },
+ });
+ assert.equal(result.status, 0, result.stderr);
+ const summary = result.stderr.slice(result.stderr.indexOf("\nSummary\n") + 9).trimEnd().split("\n").map(line => line.replace(/\s+/g, " ").trim());
+ assert.deepEqual(summary, [
+  "package npm:zeta 1.2.3",
+  `preset ${PRESET_SOURCE} unknown`,
+  "builtin disabled memory",
+  "builtin enabled status-bar",
+  "builtin enabled trellis",
+  "file written a.json",
+  "file written b.json",
+  "file deleted gone.json",
+ ]);
+ const again = cli(t, { manifest: { packages: {} }, files: { "settings.json": "{}" } });
+ assert.equal(again.status, 0, again.stderr);
+ assert.match(again.stderr, /Already up to date/);
+ assert.doesNotMatch(again.stderr, /Summary/);
 });

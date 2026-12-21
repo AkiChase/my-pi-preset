@@ -663,13 +663,17 @@ function isPinned(source) {
 
 // Parse `pi list`, which prints two-space indented sources with an optional
 // four-space indented install path underneath.
-function readInstalled() {
+// `soft` is for reads after changes were applied: a failure there must not turn
+// a completed sync into an error exit, so it returns undefined instead.
+function readInstalled({ soft = false } = {}) {
   const result = spawnSync(PI, ["list"], { cwd: resolvePiCwd(), encoding: "utf8", timeout: COMMAND_TIMEOUT_MS });
   if (result.error) {
     const detail = result.error.code === "ETIMEDOUT" ? `timed out after ${COMMAND_TIMEOUT_MS / 1000}s` : result.error.message;
+    if (soft) return undefined;
     fail(`cannot run pi: ${detail}`);
   }
   if (result.status !== 0) {
+    if (soft) return undefined;
     fail(`pi list failed with exit code ${result.status}`);
   }
 
@@ -1168,6 +1172,59 @@ function applySelfFilter(file, selfSource, disable, agentDir) {
 }
 
 // ---------------------------------------------------------------------------
+// Final summary
+//
+// One fact per line, sorted, so two runs (two image builds, say) can be
+// compared with a plain diff.
+// ---------------------------------------------------------------------------
+
+function packageVersion(path) {
+  try {
+    return JSON.parse(readFileSync(join(path, "package.json"), "utf8")).version;
+  } catch {
+    return undefined;
+  }
+}
+
+function gitCommit(path) {
+  const result = spawnSync("git", ["-C", path, "rev-parse", "--short", "HEAD"], { encoding: "utf8", timeout: 10_000 });
+  return result.status === 0 ? result.stdout.trim() || undefined : undefined;
+}
+
+export function summaryLines({ packages, selfSource, selfRoot, selfDisable, files, deletedFiles }) {
+  const lines = [];
+  if (packages) {
+    const rows = [];
+    for (const entry of packages) {
+      const isSelf = selfSource !== undefined && installedIdentity(entry) === identityOf(selfSource);
+      const path = entry.installedPath;
+      const version = !path
+        ? "missing"
+        : NPM_SOURCE.test(entry.source)
+          ? packageVersion(path) ?? "unknown"
+          : gitCommit(path) ?? packageVersion(path) ?? "unknown";
+      rows.push(`${isSelf ? "preset " : "package"}  ${entry.source}  ${version}`);
+    }
+    lines.push(...rows.sort());
+    if (selfSource && selfRoot) {
+      const names = bundledExtensionNames(selfRoot) ?? [];
+      for (const name of names) lines.push(`builtin  ${selfDisable.includes(name) ? "disabled" : "enabled "}  ${name}`);
+    }
+  }
+  for (const name of [...files].sort()) lines.push(`file     written  ${name}`);
+  for (const name of [...deletedFiles].sort()) lines.push(`file     deleted  ${name}`);
+  return lines;
+}
+
+function printSummary(context) {
+  const lines = summaryLines(context);
+  if (lines.length === 0) return;
+  console.error("");
+  console.error("Summary");
+  for (const line of lines) console.error(`  ${line}`);
+}
+
+// ---------------------------------------------------------------------------
 // Command line
 // ---------------------------------------------------------------------------
 
@@ -1386,9 +1443,27 @@ const writeTargets = [
 ].filter(([, , steps]) => steps.length > 0);
 const totalSteps = packageSteps.length + filterSteps.length + writeTargets.length + fileDeleteSteps.length + extensionSteps.length;
 
+const finish = () => {
+  const packagesAfter = syncDomains.has("packages")
+    ? (totalSteps === 0 ? installed : readInstalled({ soft: true }))
+    : undefined;
+  if (selfSource && !selfRoot && packagesAfter) {
+    selfRoot = packagesAfter.find((entry) => installedIdentity(entry) === identityOf(selfSource))?.installedPath;
+  }
+  printSummary({
+    packages: packagesAfter,
+    selfSource,
+    selfRoot,
+    selfDisable: manifest.selfDisable,
+    files: syncDomains.has("files") ? manifest.declaredFiles.map((entry) => entry.file) : [],
+    deletedFiles: fileDeleteSteps.map((entry) => entry.target),
+  });
+};
+
 if (totalSteps === 0) {
   console.error("");
   console.error("Already up to date. Nothing to do.");
+  finish();
   process.exit(0);
 }
 
@@ -1426,7 +1501,7 @@ for (const entry of filterSteps) {
   step(`filter ${entry.target}`, totalSteps);
   try {
     if (!selfRoot) {
-      selfRoot = readInstalled().find((candidate) => installedIdentity(candidate) === identityOf(selfSource))?.installedPath;
+      selfRoot = readInstalled({ soft: true })?.find((candidate) => installedIdentity(candidate) === identityOf(selfSource))?.installedPath;
       if (selfRoot) warnUnknownBundled(entry.disable, selfRoot);
     }
     const { changed } = applySelfFilter(settingsFile, selfSource, entry.disable, agentDir);
@@ -1476,6 +1551,7 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.error(`Done. ${totalSteps} step(s) applied. Run /reload in pi, or restart it, to pick up changes.`);
+finish();
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

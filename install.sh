@@ -1,16 +1,20 @@
 #!/bin/sh
-# Bootstrap the interactive Node installer. Reconciliation belongs to sync.mjs.
-# Usage: curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.sh | sh
+# Bootstrap the installer. Reconciliation belongs to sync.mjs.
+# Interactive:     curl -fsSL https://raw.githubusercontent.com/AkiChase/my-pi-preset/main/install.sh | sh
+# Non-interactive: curl -fsSL .../install.sh | sh -s -- [sync.mjs options], e.g. --profile ./p.json --dry-run
 set -eu
 
 RAW="https://raw.githubusercontent.com/AkiChase/my-pi-preset/main"
 log() { printf '[install] %s\n' "$*"; }
 die() { printf '[install] %s\n' "$*" >&2; exit 1; }
 
-[ "$#" -eq 0 ] || die "This installer is interactive and takes no arguments. Run ./install.sh or curl | sh."
+# Any argument selects the non-interactive path: the arguments go to sync.mjs
+# unchanged and no terminal is required (docker build, CI, scripts).
+interactive=true
+[ "$#" -eq 0 ] || interactive=false
 # Never consume the shell source pipe as keyboard input.
-if ! ( : < /dev/tty > /dev/tty ) 2>/dev/null; then
-  die "Interactive installation needs a terminal. Run this command in an interactive shell."
+if [ "$interactive" = true ] && ! ( : < /dev/tty > /dev/tty ) 2>/dev/null; then
+  die "Interactive installation needs a terminal. Run this command in an interactive shell, or pass sync options to run non-interactively."
 fi
 command -v node >/dev/null 2>&1 || die "'node' is not on PATH."
 command -v curl >/dev/null 2>&1 || die "'curl' is not on PATH."
@@ -45,16 +49,27 @@ trap 'exit 143' TERM
 if [ "$local_checkout" = true ]; then
   manifest="$script_dir/pi-preset.json"
   installer="$script_dir/scripts/install.mjs"
+  sync="$script_dir/scripts/sync.mjs"
 else
   cleanup=$(mktemp -d)
   # macOS temporary roots can be symlinked; Node resolves module URLs physically.
   cleanup=$(CDPATH= cd -- "$cleanup" && pwd -P)
   manifest="$cleanup/pi-preset.json"
   installer="$cleanup/install.mjs"
+  sync="$cleanup/sync.mjs"
   log "downloading installer and preset"
   curl -fsSL "$RAW/pi-preset.json" -o "$manifest" || die "could not download pi-preset.json"
-  curl -fsSL "$RAW/scripts/sync.mjs" -o "$cleanup/sync.mjs" || die "could not download scripts/sync.mjs"
-  curl -fsSL "$RAW/scripts/install.mjs" -o "$installer" || die "could not download scripts/install.mjs"
+  curl -fsSL "$RAW/scripts/sync.mjs" -o "$sync" || die "could not download scripts/sync.mjs"
+  if [ "$interactive" = true ]; then
+    curl -fsSL "$RAW/scripts/install.mjs" -o "$installer" || die "could not download scripts/install.mjs"
+  fi
+fi
+
+if [ "$interactive" = false ]; then
+  # A --manifest given by the caller comes later and wins.
+  status=0
+  node "$sync" --manifest "$manifest" "$@" || status=$?
+  exit "$status"
 fi
 
 node "$installer" --manifest "$manifest" < /dev/tty > /dev/tty 2>&1
