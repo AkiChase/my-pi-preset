@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildConfigPlan, buildExtensionPlan, buildPackagePlan, composeManifest, isSensitivePath, leafEntries, normalizeKeybinding } from "./sync.mjs";
+import { buildConfigPlan, buildExtensionPlan, buildPackagePlan, buildSelfFilterPlan, composeManifest, desiredSelfEntry, isSensitivePath, leafEntries, normalizeKeybinding } from "./sync.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const script = join(root, "scripts/sync.mjs");
@@ -343,4 +343,78 @@ test("invalid profiles are rejected before pi runs or files change", t => {
   assert.match(result.stderr, pattern);
   assert.equal(readFileSync(join(result.agent, "settings.json"), "utf8"), '{"safe":true}');
  }
+});
+
+test("preset filter planning writes object form only when bundled extensions are disabled", () => {
+ const other = "npm:other";
+ assert.deepEqual(desiredSelfEntry(PRESET_SOURCE, []), PRESET_SOURCE);
+ assert.deepEqual(desiredSelfEntry(PRESET_SOURCE, ["memory"]), { source: PRESET_SOURCE, extensions: ["!extensions/memory.ts"] });
+ const toObject = buildSelfFilterPlan([other, PRESET_SOURCE], PRESET_SOURCE, ["memory"], "/agent");
+ assert.deepEqual(toObject.map(step => [step.action, step.reason]), [["filter", 'all -> ["!extensions/memory.ts"]']]);
+ const filtered = { source: "https://github.com/akichase/my-pi-preset", extensions: ["!extensions/memory.ts"] };
+ assert.equal(buildSelfFilterPlan([filtered], PRESET_SOURCE, ["memory"], "/agent")[0].action, "keep");
+ assert.deepEqual(buildSelfFilterPlan([filtered], PRESET_SOURCE, [], "/agent").map(step => [step.action, step.reason]), [["filter", '["!extensions/memory.ts"] -> all']]);
+ assert.deepEqual(buildSelfFilterPlan([other], PRESET_SOURCE, [], "/agent"), []);
+ assert.match(buildSelfFilterPlan([other], PRESET_SOURCE, ["memory"], "/agent")[0].reason, /after install/);
+});
+
+function presetBox(t) {
+ const dir = mkdtempSync(join(tmpdir(), "sync-preset-root-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
+ mkdirSync(join(dir, "extensions"));
+ for (const name of ["memory", "trellis", "status-bar"]) writeFileSync(join(dir, "extensions", `${name}.ts`), "");
+ return dir;
+}
+
+test("CLI disables bundled extensions on the preset entry only and restores the string form", t => {
+ const installedRoot = presetBox(t);
+ const settings = { packages: ["npm:other", { source: "npm:filtered", skills: [] }, PRESET_SOURCE], theme: "dark" };
+ const common = {
+  manifest: { packages: { [PRESET_SOURCE]: "latest", "npm:other": "latest", "npm:filtered": "latest" }, preserve: { settings: ["theme"] } },
+  list: `User packages:\n  ${PRESET_SOURCE}\n    ${installedRoot}\n  npm:other\n    /other\n  npm:filtered (filtered)\n    /filtered`,
+  args: ["--sync", "packages"],
+ };
+ const disabled = cli(t, { ...common, profile: { packages: { [PRESET_SOURCE]: { disable: ["memory", "nope"] } } }, files: { "settings.json": JSON.stringify(settings) } });
+ assert.equal(disabled.status, 0, disabled.stderr);
+ assert.match(disabled.stderr, /warning: bundled extension "nope" is not in this preset; ignored/);
+ const written = JSON.parse(readFileSync(join(disabled.agent, "settings.json"), "utf8"));
+ assert.deepEqual(written, { ...settings, packages: ["npm:other", { source: "npm:filtered", skills: [] }, { source: PRESET_SOURCE, extensions: ["!extensions/memory.ts", "!extensions/nope.ts"] }] });
+
+ const restored = cli(t, { ...common, files: { "settings.json": JSON.stringify(written) } });
+ assert.equal(restored.status, 0, restored.stderr);
+ assert.deepEqual(JSON.parse(readFileSync(join(restored.agent, "settings.json"), "utf8")), settings);
+
+ const dry = cli(t, { ...common, args: ["--sync", "packages", "--dry-run"], profile: { packages: { [PRESET_SOURCE]: { disable: ["memory"] } } }, files: { "settings.json": JSON.stringify(settings) } });
+ assert.match(dry.stderr, /filter\s+packages\s+git:github\.com\/AkiChase\/my-pi-preset \(bundled extensions\)/);
+ assert.deepEqual(JSON.parse(readFileSync(join(dry.agent, "settings.json"), "utf8")), settings);
+});
+
+test("CLI preset filter follows a --dev local entry stored relative to the agent directory", t => {
+ const result = cli(t, {
+  manifest: { packages: { [PRESET_SOURCE]: "latest" } },
+  profile: { packages: { [PRESET_SOURCE]: { disable: ["memory"] } } },
+  args: ["--dev", "--sync", "packages"],
+  list: `User packages:\n  ${root}\n    ${root}`,
+  prepareAgent: agent => writeFileSync(join(agent, "settings.json"), JSON.stringify({ packages: [relative(agent, root)] })),
+ });
+ assert.equal(result.status, 0, result.stderr);
+ assert.doesNotMatch(result.stderr, /warning/);
+ const packages = JSON.parse(readFileSync(join(result.agent, "settings.json"), "utf8")).packages;
+ assert.deepEqual(packages, [{ source: relative(result.agent, root), extensions: ["!extensions/memory.ts"] }]);
+});
+
+test("an installed local package is identified by its install path, not the caller's cwd", t => {
+ const cwd = mkdtempSync(join(tmpdir(), "sync-deep-cwd-")); t.after(() => rmSync(cwd, { recursive: true, force: true }));
+ const nested = join(cwd, "a", "b"); mkdirSync(nested, { recursive: true });
+ // pi prints the source relative to the agent directory; resolved from this cwd it names another path.
+ const printed = relative(join(tmpdir(), "elsewhere"), root);
+ assert.notEqual(resolve(nested, printed), root);
+ const result = cli(t, {
+  cwd: nested,
+  manifest: { packages: { [PRESET_SOURCE]: "latest" } },
+  args: ["--dev", "--sync", "packages", "--dry-run"],
+  list: `User packages:\n  ${printed}\n    ${root}`,
+ });
+ assert.equal(result.status, 0, result.stderr);
+ assert.match(result.stderr, /keep\s+packages\s+\S+\s+local checkout; loaded in place/);
+ assert.doesNotMatch(result.stderr, /remove\s+packages/);
 });

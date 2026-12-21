@@ -65,6 +65,28 @@ node scripts/sync.mjs --profile ./my-profile.json
 | `files` | 写对象时与预设的同一文件合并，规则同 `settings`；写字符串时从该路径读取 JSON 内容，相对路径从 profile 所在目录算起；写 `false` 时不再写入这个文件，并删除本机已有的这个文件。 |
 | `preserve` | 与预设的列表合并。profile 给某一项写了值时，以 profile 为准；profile 把某一项列入 `preserve` 时，保留本机的值，不再使用预设的值。 |
 
+### 关掉预设自带的插件
+
+预设本身是一个 Pi 包，里面的插件默认全部启用。要关掉其中几个，在 profile 中把预设这个包写成对象，`disable` 列出插件名，也就是 `extensions/<名字>.ts` 中的名字：
+
+```json
+{
+  "packages": {
+    "git:github.com/AkiChase/my-pi-preset": {
+      "disable": ["memory", "herdr-state", "trellis"]
+    }
+  }
+}
+```
+
+- `version` 可选，不写时沿用预设中的版本，例如 `{ "version": "v1.2.0", "disable": ["memory"] }`。
+- 同步后，`settings.json` 中预设这一条会写成 Pi 的筛选形式，`pi list` 中显示 `(filtered)`。不再写 `disable` 时，这一条恢复为普通字符串。
+- 这一条由同步管理，在 `pi config` 中对预设插件做的勾选会在下次同步时被覆盖。
+- 插件名在预设中不存在时只输出警告，同步继续进行。
+- 对象写法只能用于预设本身，用于其他包会报错。
+
+### 其他说明
+
 - `models.json` 只在预设或 profile 写到它时才会被同步。没有写到时，同步不会读取、修改或删除它。写到之后，`/cache-optimizer fix` 对它做的修改会在下一次同步时被覆盖。
 - `auth.json`、`trust.json`、`models-store.json` 不能通过同步管理。
 - 计划和执行输出中，`models.json` 的值、从路径读取的文件的值，以及键名像密钥的值（如 `apiKey`、`token`、`Authorization`）都显示为 `***`。

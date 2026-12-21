@@ -702,6 +702,16 @@ function readInstalled() {
   return entries;
 }
 
+// `pi list` prints user-scope local sources relative to the agent directory,
+// with the resolved install path underneath. Identify a local entry by that
+// path, never by resolving the printed source against this process's cwd:
+// a mismatch would make sync remove a declared local package as undeclared.
+export function installedIdentity(entry) {
+  if (NPM_SOURCE.test(entry.source) || GIT_SOURCE.test(entry.source)) return identityOf(entry.source);
+  const path = entry.installedPath ?? resolve(resolveAgentDir(), entry.source);
+  return `local:${realOrResolved(path)}`;
+}
+
 export function buildPackagePlan(desired, installed, selfMode) {
   const steps = [];
   const claimed = new Set();
@@ -712,7 +722,7 @@ export function buildPackagePlan(desired, installed, selfMode) {
   // removals afterwards; otherwise both copies register the same tools during /reload.
   for (const entry of installed) {
     const opposite = selfMode && (selfMode.dev ? SELF_IDENTITY : identityOf(selfMode.root));
-    if (!opposite || identityOf(entry.source) !== opposite) continue;
+    if (!opposite || installedIdentity(entry) !== opposite) continue;
     // pi remove deletes a managed git checkout. Running --dev inside that
     // checkout would delete the very local package we are about to register.
     if (selfMode.dev && entry.installedPath && resolve(entry.installedPath) === selfMode.root) {
@@ -724,7 +734,7 @@ export function buildPackagePlan(desired, installed, selfMode) {
       reason: "switch this repo between remote and dev sources",
     });
   }
-  const byIdentity = new Map(installed.filter((entry) => !switchedSources.has(entry.source)).map((entry) => [identityOf(entry.source), entry]));
+  const byIdentity = new Map(installed.filter((entry) => !switchedSources.has(entry.source)).map((entry) => [installedIdentity(entry), entry]));
 
   for (const source of desired) {
     const identity = identityOf(source);
@@ -749,7 +759,7 @@ export function buildPackagePlan(desired, installed, selfMode) {
   }
 
   for (const entry of installed) {
-    const identity = identityOf(entry.source);
+    const identity = installedIdentity(entry);
     if (claimed.has(identity) || switchedSources.has(entry.source)) continue;
     steps.push({ domain: "packages", action: "remove", target: entry.source, reason: "not in manifest" });
   }
@@ -1051,6 +1061,113 @@ function applyConfigPlan(file, steps) {
 }
 
 // ---------------------------------------------------------------------------
+// bundled extensions of this preset
+//
+// The preset is one Pi package; its bundled extensions are turned off through
+// Pi's own package filter on the preset's entry in settings.json:
+//   { "source": "<preset>", "extensions": ["!extensions/memory.ts"] }
+// Only that entry's shape is written here; every other package entry (and the
+// preset's source string itself) stays owned by `pi install` / `pi remove`.
+// ---------------------------------------------------------------------------
+
+function realOrResolved(path) {
+  try {
+    return realpathSync(path);
+  } catch {
+    return resolve(path);
+  }
+}
+
+// Pi stores user-scope local package paths relative to the agent directory.
+function isSelfSettingsSource(source, selfSource, agentDir) {
+  if (typeof source !== "string") return false;
+  if (NPM_SOURCE.test(selfSource) || GIT_SOURCE.test(selfSource)) {
+    return GIT_SOURCE.test(source) && identityOf(source) === identityOf(selfSource);
+  }
+  if (NPM_SOURCE.test(source) || GIT_SOURCE.test(source)) return false;
+  return realOrResolved(resolve(agentDir, source)) === realOrResolved(selfSource);
+}
+
+function sourceOf(entry) {
+  return typeof entry === "string" ? entry : isPlainObject(entry) ? entry.source : undefined;
+}
+
+export function desiredSelfEntry(source, disable) {
+  return disable.length === 0 ? source : { source, extensions: disable.map((name) => `!extensions/${name}.ts`) };
+}
+
+export function bundledExtensionNames(packageRoot) {
+  try {
+    return readdirSync(join(packageRoot, "extensions"))
+      .filter((name) => /\.ts$/.test(name) && !name.startsWith("."))
+      .map((name) => name.replace(/\.ts$/, ""))
+      .sort();
+  } catch {
+    return undefined;
+  }
+}
+
+function warnUnknownBundled(disable, packageRoot) {
+  const names = bundledExtensionNames(packageRoot);
+  if (!names) return;
+  for (const name of disable) {
+    if (!names.includes(name)) console.error(`  warning: bundled extension "${name}" is not in this preset; ignored`);
+  }
+}
+
+export function buildSelfFilterPlan(settingsPackages, selfSource, disable, agentDir) {
+  const list = Array.isArray(settingsPackages) ? settingsPackages : [];
+  const current = list.find((entry) => isSelfSettingsSource(sourceOf(entry), selfSource, agentDir));
+  const target = `${selfSource} (bundled extensions)`;
+  const describe = (entry) => {
+    const filters = isPlainObject(entry) ? entry.extensions : undefined;
+    return Array.isArray(filters) ? JSON.stringify(filters) : "all";
+  };
+  const wanted = disable.length === 0 ? "all" : JSON.stringify(desiredSelfEntry("", disable).extensions);
+  if (current === undefined) {
+    if (disable.length === 0) return [];
+    return [{ domain: "packages", action: "filter", target, disable, reason: `all -> ${wanted} (after install)` }];
+  }
+  if (deepEqual(current, desiredSelfEntry(sourceOf(current), disable))) {
+    return [{ domain: "packages", action: "keep", target, reason: `= ${wanted}` }];
+  }
+  return [{ domain: "packages", action: "filter", target, disable, reason: `${describe(current)} -> ${wanted}` }];
+}
+
+function applySelfFilter(file, selfSource, disable, agentDir) {
+  return withLock(file, () => {
+    const raw = existsSync(file) ? readFileSync(file, "utf8").replace(/^\uFEFF/, "") : "";
+    let current = {};
+    if (raw.trim() !== "") {
+      try {
+        current = JSON.parse(raw);
+      } catch (error) {
+        throw new Error(`${file} became invalid JSON (${error.message})`);
+      }
+    }
+    if (!isPlainObject(current)) throw new Error(`${file} must contain a JSON object`);
+    const list = Array.isArray(current.packages) ? current.packages : [];
+    const index = list.findIndex((entry) => isSelfSettingsSource(sourceOf(entry), selfSource, agentDir));
+    if (index === -1) throw new Error(`the preset package is not registered in ${file}`);
+    const next = desiredSelfEntry(sourceOf(list[index]), disable);
+    if (deepEqual(list[index], next)) return { changed: false };
+    const before = JSON.stringify(current, null, 2);
+    current.packages = list.map((entry, position) => (position === index ? next : entry));
+    const after = JSON.stringify(current, null, 2);
+    if (after === before) return { changed: false };
+    const tmp = `${file}.my-pi-preset.tmp`;
+    writeFileSync(tmp, after, "utf8");
+    try {
+      renameSync(tmp, file);
+    } catch (error) {
+      rmSync(tmp, { force: true });
+      throw error;
+    }
+    return { changed: true };
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Command line
 // ---------------------------------------------------------------------------
 
@@ -1148,8 +1265,21 @@ step("comparing manifest with this machine");
 
 const plan = [];
 
+// The preset entry this run declares: its git source, or the checkout with --dev.
+const selfSource = manifest.desired.find((source) => identityOf(source) === SELF_IDENTITY || (selfMode?.dev && source === selfMode.root));
+let selfRoot = selfMode?.dev ? selfMode.root : undefined;
+
 if (syncDomains.has("packages")) {
   plan.push(...buildPackagePlan(manifest.desired, installed, selfMode));
+  if (selfSource) {
+    selfRoot ??= installed.find((entry) => installedIdentity(entry) === identityOf(selfSource))?.installedPath;
+    if (selfRoot) warnUnknownBundled(manifest.selfDisable, selfRoot);
+    else if (manifest.selfDisable.length > 0) info("bundled extension names are checked after the preset is installed");
+    const settingsSnapshot = syncDomains.has("settings") ? currentSettings : readJsonFile(settingsFile, "the preset package filter");
+    plan.push(...buildSelfFilterPlan(settingsSnapshot.packages, selfSource, manifest.selfDisable, agentDir));
+  } else if (manifest.selfDisable.length > 0) {
+    console.error("  warning: \"disable\" applies to the preset package, which this manifest does not install; ignored");
+  }
 }
 
 if (syncDomains.has("settings")) {
@@ -1239,7 +1369,8 @@ if (values["dry-run"]) {
   process.exit(0);
 }
 
-const packageSteps = plan.filter((entry) => entry.domain === "packages" && entry.action !== "keep");
+const packageSteps = plan.filter((entry) => entry.domain === "packages" && entry.action !== "keep" && entry.action !== "filter");
+const filterSteps = plan.filter((entry) => entry.domain === "packages" && entry.action === "filter");
 const extensionSteps = plan.filter((entry) => entry.domain === "extensions" && entry.action === "remove");
 const fileDeleteSteps = plan.filter((entry) => entry.domain === "files" && entry.action === "delete");
 const isWrite = (entry) => entry.action === "set" || entry.action === "unset";
@@ -1253,7 +1384,7 @@ const writeTargets = [
     plan.filter((entry) => entry.domain === "files" && entry.file === target.path && isWrite(entry)),
   ]),
 ].filter(([, , steps]) => steps.length > 0);
-const totalSteps = packageSteps.length + writeTargets.length + fileDeleteSteps.length + extensionSteps.length;
+const totalSteps = packageSteps.length + filterSteps.length + writeTargets.length + fileDeleteSteps.length + extensionSteps.length;
 
 if (totalSteps === 0) {
   console.error("");
@@ -1288,6 +1419,21 @@ for (const action of ["install", "update", "remove"]) {
     } else {
       info("ok");
     }
+  }
+}
+
+for (const entry of filterSteps) {
+  step(`filter ${entry.target}`, totalSteps);
+  try {
+    if (!selfRoot) {
+      selfRoot = readInstalled().find((candidate) => installedIdentity(candidate) === identityOf(selfSource))?.installedPath;
+      if (selfRoot) warnUnknownBundled(entry.disable, selfRoot);
+    }
+    const { changed } = applySelfFilter(settingsFile, selfSource, entry.disable, agentDir);
+    info(changed ? "ok" : "already matched on disk; nothing written");
+  } catch (error) {
+    console.error(`  failed: ${error.message}`);
+    failures.push(`${entry.target}: ${error.message}`);
   }
 }
 
