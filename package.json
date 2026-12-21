@@ -1,11 +1,31 @@
 {
-  "name": "my-pi-preset",
+  "name": "@akichase/my-pi-preset",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "My personal pi preset: packages manifest, sync script and extensions",
   "keywords": [
     "pi-package"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AkiChase/my-pi-preset.git"
+  },
+  "homepage": "https://github.com/AkiChase/my-pi-preset#readme",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "bin": {
+    "my-pi-preset": "scripts/cli.mjs"
+  },
+  "files": [
+    "extensions",
+    "!extensions/**/__tests__",
+    "scripts/cli.mjs",
+    "scripts/install.mjs",
+    "scripts/sync.mjs",
+    "pi-preset.json",
+    "README.md"
   ],
   "pi": {
     "extensions": [
@@ -17,6 +37,11 @@
     "typecheck": "node scripts/link-pi-sdk.mjs && tsc -p tsconfig.json",
     "test": "node scripts/link-pi-sdk.mjs && node --test --test-concurrency=8 --test-force-exit \"extensions/**/__tests__/*.test.ts\" \"extensions/**/__tests__/*.test.mjs\" \"scripts/*.test.mjs\"",
     "test:low-cpu": "node scripts/link-pi-sdk.mjs && node --test --test-concurrency=4 --test-force-exit \"extensions/**/__tests__/*.test.ts\" \"extensions/**/__tests__/*.test.mjs\" \"scripts/*.test.mjs\"",
+    "pack:check": "npm pack --dry-run",
+    "release:patch": "pnpm run check && npm version patch && git push --follow-tags",
+    "release:minor": "pnpm run check && npm version minor && git push --follow-tags",
+    "release:major": "pnpm run check && npm version major && git push --follow-tags",
+    "publish:local": "pnpm run check && pnpm publish",
     "check": "pnpm run typecheck && pnpm run test"
   },
   "peerDependencies": {

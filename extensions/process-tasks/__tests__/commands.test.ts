@@ -31,7 +31,7 @@ void describe("commands", () => {
         assert.ok(commands.has("process-tasks-config"));
         // Reports the preset's version, not a process-tasks package version: vendored in, there is
         // no separate manifest for it any more.
-        assert.match(notices[0] ?? "", /^my-pi-preset@\d+\.\d+\.\d+ process-tasks loaded from /);
+        assert.match(notices[0] ?? "", /^@akichase\/my-pi-preset@\d+\.\d+\.\d+ process-tasks loaded from /);
         assert.match(notices[0] ?? "", /extensions\/process-tasks$/);
     });
 });
