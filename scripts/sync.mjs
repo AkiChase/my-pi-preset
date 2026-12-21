@@ -112,6 +112,12 @@ function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// JSON.parse quotes the text around a syntax error, and these files can hold
+// credentials (models.json, a profile's secret file). Keep the position only.
+function jsonErrorDetail(error) {
+  return String(error.message).replace(/,?\s*(?:\.\.\.)?"[\s\S]*"(?:\.\.\.)?\s+is not valid JSON$/, " (excerpt hidden)");
+}
+
 function deepEqual(a, b) {
   if (a === b) return true;
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
@@ -230,7 +236,7 @@ function loadJsonObject(path, label) {
   try {
     parsed = JSON.parse(raw.replace(/^\uFEFF/, ""));
   } catch (error) {
-    fail(`${label} ${path} is not valid JSON: ${error.message}`);
+    fail(`${label} ${path} is not valid JSON: ${jsonErrorDetail(error)}`);
   }
   if (!isPlainObject(parsed)) fail(`${label} ${path} must contain a JSON object`);
   return parsed;
@@ -364,6 +370,16 @@ export function composeManifest(preset, profile, profileDir, label = "profile") 
   const ownPreserveFiles = profilePreserve.files ?? {};
   if (!isPlainObject(ownPreserveFiles)) fail(`"${label}.preserve.files" must be an object keyed by file name`);
   const profileFiles = objectField(profile, "files", label);
+  // A profile `preserve.files` entry takes that key back from the preset's
+  // declaration before the profile's own declarations are merged in, so an
+  // overlap with the profile's own value is still reported by validation.
+  for (const [name, list] of Object.entries(ownPreserveFiles)) {
+    if (!Array.isArray(list)) fail(`"${label}.preserve.files.${name}" must be an array`);
+    for (const [index, entry] of list.entries()) {
+      const path = splitPath(entry, `"${label}.preserve.files.${name}[${index}]"`);
+      if (isPlainObject(files[name])) dropOverlapping(files[name], path);
+    }
+  }
   for (const [name, value] of Object.entries(profileFiles)) {
     if (!FILE_NAME.test(name)) fail(`"${label}.files.${name}" must be a plain "<name>.json" file name in the agent directory`);
     if (value === false) {
@@ -390,12 +406,6 @@ export function composeManifest(preset, profile, profileDir, label = "profile") 
     }
   }
   for (const [name, list] of Object.entries(ownPreserveFiles)) {
-    if (!Array.isArray(list)) fail(`"${label}.preserve.files.${name}" must be an array`);
-    const presetBlock = files[name] && !Object.hasOwn(profileFiles, name) ? files[name] : undefined;
-    for (const [index, entry] of list.entries()) {
-      const path = splitPath(entry, `"${label}.preserve.files.${name}[${index}]"`);
-      if (presetBlock) dropOverlapping(presetBlock, path);
-    }
     preserveFiles[name] = [...(preserveFiles[name] ?? []), ...list];
   }
   result.files = files;
@@ -895,7 +905,7 @@ function readJsonFile(file, label) {
   } catch (error) {
     // Refuse rather than overwrite: a broken file is more likely a half-finished
     // hand edit than something to throw away.
-    fail(`${file} is not valid JSON (${error.message}); fix it before syncing ${label}`);
+    fail(`${file} is not valid JSON (${jsonErrorDetail(error)}); fix it before syncing ${label}`);
   }
   if (!isPlainObject(parsed)) fail(`${file} must contain a JSON object`);
   return parsed;
@@ -907,7 +917,7 @@ function render(value) {
 
 // Plan output goes to terminals and build logs. Values under a key that looks
 // like a credential are never printed, whatever file they live in.
-const SENSITIVE_KEY = /api[-_]?key|secret|password|passwd|credential|bearer|authorization|token$/i;
+const SENSITIVE_KEY = /api[-_]?key|key$|secret|password|passwd|credential|bearer|authorization|token$/i;
 
 export function isSensitivePath(path) {
   return path.some((segment) => SENSITIVE_KEY.test(segment));
@@ -922,7 +932,15 @@ export function normalizeKeybinding(value) {
 
 export function buildConfigPlan({ domain, declared, current, preserve, protectedTopKeys = new Set(), equals = deepEqual, flat = false, targetPrefix = "", redact = () => false }) {
   const steps = [];
-  const show = (path, value) => (value !== undefined && redact(path) ? "***" : render(value));
+  // A value can be a whole subtree (a declared null or a scalar replacing a
+  // section), so credential keys nested inside it are masked too.
+  const mask = (path, value) => {
+    if (redact(path)) return "***";
+    if (Array.isArray(value)) return value.map((child) => mask(path, child));
+    if (!isPlainObject(value)) return value;
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, mask([...path, key], child)]));
+  };
+  const show = (path, value) => (value === undefined ? render(value) : redact(path) ? "***" : render(mask(path, value)));
   const declaredPaths = declared.map((entry) => entry.path);
 
   for (const entry of declared) {
@@ -1035,7 +1053,7 @@ function applyConfigPlan(file, steps) {
         try {
           current = JSON.parse(raw);
         } catch (error) {
-          throw new Error(`${file} became invalid JSON (${error.message})`);
+          throw new Error(`${file} became invalid JSON (${jsonErrorDetail(error)})`);
         }
       }
     }
@@ -1146,7 +1164,7 @@ function applySelfFilter(file, selfSource, disable, agentDir) {
       try {
         current = JSON.parse(raw);
       } catch (error) {
-        throw new Error(`${file} became invalid JSON (${error.message})`);
+        throw new Error(`${file} became invalid JSON (${jsonErrorDetail(error)})`);
       }
     }
     if (!isPlainObject(current)) throw new Error(`${file} must contain a JSON object`);

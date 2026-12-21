@@ -6,7 +6,7 @@
 
 ## 本预设设置
 
-预设将搜索键设为 **Alt+R**，不同于上游默认 **Ctrl+R**。清单只声明 `pi-input-history.json` 的 `searchShortcut: "alt+r"`，其他字段保留上游默认值或本机配置。
+预设将搜索键设为 **Alt+R**，不同于上游默认 **Ctrl+R**。清单只声明 `pi-input-history.json` 的 `searchShortcut: "alt+r"`，其他字段使用上游默认值；同步 Config files 时，这个文件里未声明的字段会被删除。
 
 ## 使用方法
 

@@ -108,7 +108,7 @@ Response Trace 为每次模型请求在当前 session 中写一条 trace 记录�
 
 配置是严格校验的：未知字段、非法正则、非法路径、未知 `source` 或 `mode` 都会使整份配置无效，错误信息会指出位置，例如 `rules[1].operations[0].from`。配置无效时，启动 session 会显示警告，本 session 不写任何记录，也不会改写配置文件。
 
-修改文件后在 Pi 中运行 `/reload`。预设同步不会发放或覆盖此文件。
+修改文件后在 Pi 中运行 `/reload`。本预设会同步此文件的 `rules`，同步 Config files 时本机修改会被预设内容覆盖；需要长期自定义时，在自己的 profile 中写入 `response-trace.json`（见[同步范围与受管理配置](../preset.md#用-profile-定制)）。
 
 ## `/trace`：查看并复制
 

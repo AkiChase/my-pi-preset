@@ -161,6 +161,7 @@ export function renderFrame(state, { columns = 80, rows = 24, color = false, uni
       const mode = state.selected.has(domain.id) ? "Prune" : "Skip";
       add(`${domain.name.padEnd(17)} ${mode}`, mode === "Prune" ? "danger" : mode === "Skip" ? "muted" : "good");
     }
+    add("Prune removes undeclared local entries in that area.", "muted");
     add();
     add("Actual dry-run plan", "title");
     const planLines = state.plan.flatMap((line) => wrap(line, width));

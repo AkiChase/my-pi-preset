@@ -322,6 +322,36 @@ test("preserved credential values are not printed", t => {
  assert.equal(result.stderr.includes("exa-local-secret"), false);
 });
 
+test("a malformed credential file is reported without quoting its content", t => {
+ const result = cli(t, {
+  profile: { files: { "models.json": "./models.json" } },
+  profileFiles: { "models.json": '{"apiKey": sk-malformed-secret}' },
+ });
+ assert.equal(result.status, 1);
+ assert.match(result.stderr, /is not valid JSON/);
+ assert.equal(result.stderr.includes("malformed-secret"), false);
+ assert.equal(result.stderr.includes("apiKey"), false);
+});
+
+test("credential keys nested in a replaced or removed subtree are masked", () => {
+ const plan = buildConfigPlan({
+  domain: "settings",
+  declared: [{ path: ["auth"], value: null }, { path: ["provider"], value: "plain" }],
+  current: { auth: { privateKey: "leak-1", mode: "m" }, provider: { token: "leak-2" } },
+  preserve: [], redact: isSensitivePath,
+ });
+ assert.deepEqual(plan.map(step => step.reason), ['was {"privateKey":"***","mode":"m"} (declared null)', '{"token":"***"} -> "plain"']);
+ assert.ok(isSensitivePath(["key"])); assert.ok(isSensitivePath(["privateKey"]));
+});
+
+test("a profile preserve entry takes a key back from a preset file the profile also declares", () => {
+ const preset = { packages: {}, files: { "w.json": { a: 1, b: 2 } } };
+ const composed = composeManifest(preset, { files: { "w.json": { a: 3 } }, preserve: { files: { "w.json": ["b"] } } }, "/profile");
+ assert.deepEqual(composed.manifest.files, { "w.json": { a: 3 } });
+ assert.deepEqual(composed.manifest.preserve.files, { "w.json": ["b"] });
+ assert.deepEqual(preset.files, { "w.json": { a: 1, b: 2 } });
+});
+
 test("invalid profiles are rejected before pi runs or files change", t => {
  const cases = [
   [{ packages: { "npm:other": { disable: ["x"] } } }, /only the preset itself/],
@@ -445,4 +475,11 @@ test("a completed sync ends with a sorted, line-comparable summary", t => {
  assert.equal(again.status, 0, again.stderr);
  assert.match(again.stderr, /Already up to date/);
  assert.doesNotMatch(again.stderr, /Summary/);
+});
+
+test("credential keys inside arrays of objects are masked", () => {
+ const steps = buildConfigPlan({ domain: "files", declared: [{ path: ["providers"], value: null }], current: { providers: [{ name: "a", apiKey: "array-secret" }] }, preserve: [], redact: isSensitivePath });
+ assert.equal(steps.length, 1);
+ assert.equal(steps[0].reason.includes("array-secret"), false);
+ assert.match(steps[0].reason, /"name":"a"/);
 });
