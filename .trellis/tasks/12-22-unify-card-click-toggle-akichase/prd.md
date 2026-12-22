@@ -39,3 +39,4 @@ Beautify 工具卡与通知卡中，有背景色的整块区域（标题、正�
 - 首次全量测试有 1 项失败：`diagnostic-report.test.mjs` 依赖正文在创建时生成；正文改为渲染时生成后，测试改为实际渲染并验证点击切换。
 - 新增 `card-click.test.ts` 逐行验证卡片左右边缘与正文点击。
 - 在独立 `tmux`（120×55，fullscreen，dark 主题，离线隔离目录，`pi` 1.10.0 显式加载本仓库 `extensions/beautify.ts` 与 `extensions/task-composition.ts`）中通过注入 SGR 鼠标序列验证 14/14 通过：bash、通用工具卡与 process 通知卡的上下留白/左边缘/正文均可展开收起，空行不触发，拖动选择不收起，`Ctrl+O` 全局切换正常，`Ctrl+C` 正常退出并已清理 tmux server 与临时目录。注意：SGR 鼠标序列属于模拟输入，不是物理鼠标端到端验证。
+- 独立 tmux server 实测真实 `pi 1.10.0`（fullscreen、`dark` 主题、`100x48`、隔离 HOME/`PI_CODING_AGENT_DIR`/cwd、`--offline -ne -ns -np -nc --no-mcp`、显式 `-e extensions/beautify.ts -e extensions/task-composition.ts`，加载预构造 v3 session，通过 SGR 鼠标序列模拟点击与拖选）：14/14 PASS。覆盖 bash 卡（上留白展开、空行不触发、展开正文拖选不收起、左边距收起）、通用工具卡（左边距展开、拖选不收起、右边距收起）、进程通知卡（上留白展开、拖选不收起、正文收起、单卡点击后 `Ctrl+O` 全局同步）及正常 `/quit` 退出与清理。注：SGR 字节注入属于模拟鼠标输入，不等同物理鼠标实测。
