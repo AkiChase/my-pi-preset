@@ -1,7 +1,8 @@
 import { executionConfigRows } from "../execution-config.ts";
 import { keyHint, type Theme, type ToolRenderers } from "@earendil-works/pi-coding-agent";
-import { Box, Container, Text, type Component } from "@earendil-works/pi-tui";
+import { Container, Text, type Component } from "@earendil-works/pi-tui";
 import { clean, clip, toolHeading, wrap } from "../layout.ts";
+import { createToolCardBox } from "../card-shell.ts";
 import { textPreview } from "../card-primitives.ts";
 import { text, type Args, type RenderContext } from "../types.ts";
 import { component, type Metadata } from "./shared.ts";
@@ -91,15 +92,14 @@ export function optionalRenderers(name: string, original: ToolRenderers | undefi
       }
       if (result && cell.resultDisplay) children.push(cell.resultDisplay);
     }
-    // Pi 1.2 selects its shell BEFORE call/result and renderShell has no context.
-    // Only an original self renderer needs a local Box: same-round switching
-    // must remove that Box for delegation. All other adapters use the host Box.
-    const shell = ownShell && cell.meta ? new Box(ctx.outputPad, 1, line => theme.bg(ctx.isPartial ? "toolPendingBg" : ctx.isError ? "toolErrorBg" : "toolSuccessBg", line)) : new Container();
+    // The host selects the shell before call/result, so always own the framing.
+    // Only delegation to an original self renderer must stay unframed.
+    const shell = ownShell && !cell.meta ? new Container() : createToolCardBox(ctx, theme);
     children.forEach(child => shell.addChild(child));
     cell.shell = shell;
   };
   return {
-    renderShell: ownShell ? "self" : "default",
+    renderShell: "self",
     renderCall: (_args, theme, context) => {
       const cell = getCell(theme, context as RenderContext); cell.callDelegated = false;
       // With a result, the host immediately calls renderResult in this round.
@@ -110,12 +110,6 @@ export function optionalRenderers(name: string, original: ToolRenderers | undefi
         render: width => cell.shell.render(width),
         invalidate() { cell.shell.invalidate(); },
         handleMouse(event) {
-          if (ownShell && cell.meta) {
-            const pad = cell.ctx.outputPad, height = cell.shell.render(event.width).length;
-            // The host wraps a self component in one MouseRegion. Suppress its
-            // fallback click on Box padding, matching the real default shell.
-            if (event.x < pad || event.x >= event.width - pad || event.y < 1 || event.y >= height - 1) return { handled: true, render: false };
-          }
           return cell.shell.handleMouse?.(event);
         },
       };

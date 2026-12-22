@@ -36,7 +36,6 @@ test("self-shell fallback owns a generic title/body card without changing host i
   assert.ok(bodyY > 0);
   component.handleMouse({ type: "click", button: "left", x: 3, y: bodyY, width: 100, height: rendered.length });
   assert.match(visibleRows(component).join("\n"), /line 14/);
-  component.setExpanded(false);
   component.handleMouse({ type: "click", button: "left", x: 0, y: 1, width: 100, height: component.render(100).length });
   assert.doesNotMatch(visibleRows(component).join("\n"), /line 14/);
 

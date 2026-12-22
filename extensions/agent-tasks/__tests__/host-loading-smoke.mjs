@@ -70,7 +70,7 @@ const assertRoot = (result) => {
   assert.deepEqual([...ext.tools.keys()].sort(), rootToolNames);
   assert.ok(ext.tools.get("bash").definition.parameters.properties.background_after_seconds); assert.equal(ext.tools.get("bash").definition.parameters.properties.run_in_background, undefined);
   assert.equal(ext.toolRenderers.length, 1);
-  assert.equal(ext.toolRenderers[0]("bash", () => undefined).renderShell, "default");
+  assert.equal(ext.toolRenderers[0]("bash", () => undefined).renderShell, "self");
   assert.ok(ext.commands.has("agents-config"));
   assert.ok(ext.commands.has("agents-create"));
   assert.equal(ext.commands.has("agents"), false, "legacy /agents is removed");

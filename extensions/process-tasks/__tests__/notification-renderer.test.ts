@@ -24,11 +24,11 @@ describe("process notification cards", () => {
     assert.doesNotMatch(compact, /│ one/);
     assert.match(compact, /│ two/);
     assert.match(compact, /│ three/);
-    assert.match(compact, /1 tail line hidden, expand/);
+    assert.match(compact, /1 tail line hidden, (?:\S+ )?to expand/);
 
     const full = renderProcessNotification(message, expanded, theme, config).render(100).join("\n");
     assert.match(full, /│ one/);
-    assert.doesNotMatch(full, /hidden, expand/);
+    assert.doesNotMatch(full, /hidden, .*expand/);
   });
 
   it("renders a monitor batch as one neutral card without inventing an aggregate state", () => {
@@ -51,7 +51,7 @@ describe("process notification cards", () => {
     }, collapsed, theme, config).render(100);
     const text = lines.join("\n");
     assert.match(text, /monitor.*watch.*absent/);
-    assert.match(text, /1 more lines, expand/);
+    assert.match(text, /1 more lines, (?:\S+ )?to expand/);
     assert.doesNotMatch(text, /\u001b/);
     for (const width of [1, 7, 100]) {
       for (const line of renderProcessNotification({ content: "one\ntwo\nthree\nfour", details: { monitor: { state: "progress", description: "watch" } } }, collapsed, theme, config).render(width)) {

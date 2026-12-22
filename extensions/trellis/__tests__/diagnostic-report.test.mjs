@@ -80,9 +80,12 @@ test('menu Check registers renderer and publishes one persistent message, no not
  await commands.get('trellis-init').handler('',ctx);
  assert.equal(messages.length,1);assert.equal(messages[0].length,1);assert.equal(messages[0][0].customType,CHECK_REPORT_TYPE);assert.equal(messages[0][0].display,true);
  assert.equal(messages[0][0].content,formatDiagnostics(r));assert.ok(isDiagnosticReport(messages[0][0].details));assert.deepEqual(notices,[]);assert.equal(refreshes,0);
- // Invoke the registered callback without mounting/rendering a TUI or running a host menu flow.
+ // Invoke the registered callback without mounting a TUI or running a host menu flow.
  const colors=[];const theme={fg:(tone,s)=>{colors.push(tone);return s;},bg:(_tone,s)=>s};
- renderers.get(CHECK_REPORT_TYPE)(messages[0][0],{expanded:false,outputPad:2},theme);
+ const card=renderers.get(CHECK_REPORT_TYPE)(messages[0][0],{expanded:false,outputPad:2},theme);
+ const compact=card.render(100).join('\n');
+ card.handleMouse({type:'click',button:'left',x:0,y:0,width:100,height:3});assert.notEqual(card.render(100).join('\n'),compact);
+ card.handleMouse({type:'click',button:'left',x:0,y:0,width:100,height:3});assert.equal(card.render(100).join('\n'),compact);
  assert.ok(colors.includes('warning'));assert.ok(colors.includes('muted'));assert.ok(colors.includes('text'));
  assert.doesNotMatch(JSON.stringify(messages[0][0]),/\\u001b/);
 });

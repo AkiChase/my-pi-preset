@@ -275,7 +275,7 @@ void it("message card renders kind, label and a collapsed body", () => {
   const data = { agentId: "a", label: "explore", requestId: null, text: "1\n2\n3\n4\n5", at: 0 };
   const collapsed = renderSubagentMessageCard(data, false, theme)!.render(80).map(line => line.trimEnd()).filter(line => line.trim());
   assert.match(collapsed[0]!, /subagent_message.*explore.*notice/);
-  assert.ok(collapsed.includes("… (2 more lines, expand)"));
+  assert.match(collapsed.join("\n"), /… \(2 more lines, (?:\S+ )?to expand\)/);
   const expanded = renderSubagentMessageCard({ ...data, requestId: "req_1" }, true, theme)!.render(80).map(line => line.trimEnd()).filter(line => line.trim());
   assert.match(expanded[0]!, /subagent_message.*explore/);
   assert.ok(expanded.some(line => /reply req_1/.test(line)));

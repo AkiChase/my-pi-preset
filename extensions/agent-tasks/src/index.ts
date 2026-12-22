@@ -1,6 +1,6 @@
 import { executionConfigRows } from "../../beautify/execution-config.ts";
 import { clean, clip, wrap } from "../../beautify/layout.ts";
-import { textPreview } from "../../beautify/card-primitives.ts";
+import { expandHint, textPreview } from "../../beautify/card-primitives.ts";
 import { createNotificationCard } from "../../beautify/notification-card.ts";
 import { component } from "../../beautify/tools/shared.ts";
 import { copyAgentExecutionConfig, agentExecutionSummary } from "../../runtime-tasks/execution-config.ts";
@@ -549,14 +549,14 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     }
     const result = cleanNotificationText(d.resultPreview);
     const outputFile = d.outputFile ? cleanNotificationText(d.outputFile) : undefined;
-    const body = component(width => {
+    const body = (expanded: boolean) => component(width => {
       const rows = stats.length
         ? wrap(stats.join(" · "), width).map(row => theme.fg("muted", row))
         : [];
-      const preview = textPreview(result, width, { expanded: options.expanded });
+      const preview = textPreview(result, width, { expanded });
       rows.push(...preview.rows.map(row => theme.fg(isError ? "error" : "muted", row)));
       if (preview.hidden) {
-        rows.push(...wrap(`… (${preview.omittedRows} more lines, expand)`, width).map(row => theme.fg("muted", row)));
+        rows.push(...wrap(`… (${preview.omittedRows} more lines, ${expandHint()})`, width).map(row => theme.fg("muted", row)));
       }
       if (outputFile) rows.push(...wrap(`transcript: ${outputFile}`, width).map(row => theme.fg("muted", row)));
       return rows;

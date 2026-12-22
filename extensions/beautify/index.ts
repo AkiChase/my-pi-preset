@@ -5,6 +5,7 @@ import { createBashRenderers } from "./tools/bash.ts";
 import { createToolClock } from "./tool-clock.ts";
 import { createFindRenderers } from "./tools/find.ts";
 import { createGrepRenderers } from "./tools/grep.ts";
+import { withClickableShell } from "./card-shell.ts";
 import { createToolCardRenderers, withToolCardTiming } from "./tool-card.ts";
 import { optionalRenderers } from "./tools/optional.ts";
 import { monitorContract } from "./tools/monitor.ts";
@@ -16,10 +17,10 @@ export default function beautify(pi: ExtensionAPI): void {
   const clock = createToolClock(pi);
   const timing = (ctx: Parameters<typeof clock.display>[0]) => clock.display(ctx);
   const tools = {
-    read: readRenderers(highlighter, timing),
-    bash: createBashRenderers(timing),
-    find: createFindRenderers(timing),
-    grep: createGrepRenderers(timing),
+    read: withClickableShell(readRenderers(highlighter, timing)),
+    bash: withClickableShell(createBashRenderers(timing)),
+    find: withClickableShell(createFindRenderers(timing)),
+    grep: withClickableShell(createGrepRenderers(timing)),
   };
   pi.registerToolRenderer((name, next) => {
     if (Object.hasOwn(tools, name)) return tools[name as keyof typeof tools];

@@ -1,7 +1,12 @@
-import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+import { keyText, type Theme, type ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { clean, clip, wrap } from "./layout.ts";
+
+/** Plain hint naming the live expansion key; usable before theme initialization. */
+export function expandHint(): string {
+  return `${keyText("app.tools.expand")} to expand`.trim();
+}
 
 /** Semantic display colors supported by the public Pi theme contract. */
 export type CardTone = Extract<ThemeColor, "accent" | "muted" | "success" | "warning" | "error">;

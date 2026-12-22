@@ -43,7 +43,7 @@ for (const fixture of fixtures) {
       const output = rows(component).join("\n"), heading = rows(component)[0]!;
       for (const [key, field] of fixture.fields) assert.equal(heading.includes(field), Object.hasOwn(arrived, key), output);
       assert.doesNotMatch(output, rawDump);
-      assert.doesNotMatch(output, /undefined|more lines, expand/);
+      assert.doesNotMatch(output, /undefined|more lines, (?:\S+ )?to expand/);
       if (fixture.name === "bash") {
         assert.equal((output.match(/Command:/g) ?? []).length, Object.hasOwn(arrived, "command") ? 1 : 0);
         if (Object.hasOwn(arrived, "command")) assert.match(output, /Command: printf first\n {2}printf second/);
@@ -120,7 +120,7 @@ test("tool-specific expanded calls sanitize controls and do not dump unknown fie
     const args = { ...fixture.args, description: hostile, command: hostile, path: hostile, pattern: hostile, glob: hostile, unknown: { nested: true } };
     const component = new ToolExecutionComponent(fixture.name, "controls", args, {}, fixture.renderer, screen, "/fixture");
     component.setExpanded(true);
-    assert.doesNotMatch(rows(component).join("\n"), /unknown:|nested:|more lines, expand/);
+    assert.doesNotMatch(rows(component).join("\n"), /unknown:|nested:|more lines, (?:\S+ )?to expand/);
     for (const width of [1, 2, 8, 20, 40, 80, 120]) for (const row of component.render(width)) {
       assert.ok(visibleWidth(row) <= Math.max(width, 5)); assert.equal(row.includes("\n"), false);
       assert.doesNotMatch(plain(row), /[\x00-\x08\x0b-\x1f\x7f]/); assert.doesNotMatch(row, /\x1b\]/);

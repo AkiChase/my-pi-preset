@@ -87,7 +87,7 @@ void it("renders the actual registered completed card with stats and a three-row
     assert.match(output, /^subagent\s+Inspect parser\s+completed · 6m45s/m);
     assert.match(output, /Explore · 26\/50 turns · 27 tool uses · 442.8k tokens/);
     assert.equal(output.split("\n").length, 7, "heading, stats, three previews, hint, transcript");
-    assert.match(output, /2 more lines, expand/);
+    assert.match(output, /2 more lines, (?:\S+ )?to expand/);
     assert.match(output, /transcript: \/tmp\/agent\.output/);
     assert.doesNotMatch(output, /⎿|✓|✗|\$|tool use\b/);
     assert.match(component.render(90)[0]!, /\x1b\[48;2;1;2;3m/);

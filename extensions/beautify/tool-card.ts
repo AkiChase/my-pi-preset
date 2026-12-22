@@ -1,6 +1,7 @@
 import type { Theme, ToolRenderers } from "@earendil-works/pi-coding-agent";
-import { Box, type Component } from "@earendil-works/pi-tui";
-import { createCardHeading, textPreview, type CardField, type CardSummary } from "./card-primitives.ts";
+import type { Component } from "@earendil-works/pi-tui";
+import { createToolCardBox } from "./card-shell.ts";
+import { createCardHeading, expandHint, textPreview, type CardField, type CardSummary } from "./card-primitives.ts";
 import { clean, clip } from "./layout.ts";
 import { text, type Args, type RenderContext } from "./types.ts";
 import type { ToolTiming } from "./tool-clock.ts";
@@ -96,7 +97,7 @@ function bodyComponent(cell: Cell): Component | undefined {
       const tone = cell.context.isError ? "error" : "toolOutput";
       const rows = preview.rows.map(row => cell.theme.fg(tone, row));
       if (preview.hidden) {
-        const hint = clip(`… (${preview.omittedRows} more lines, expand)`, width, "");
+        const hint = clip(`… (${preview.omittedRows} more lines, ${expandHint()})`, width, "");
         if (hint) rows.push(cell.theme.fg("muted", hint));
       }
       return rows;
@@ -112,10 +113,7 @@ function cardComponent(cell: Cell, timing: ToolTimingSource | undefined): Compon
       ...(cell.description.statistics ?? []),
       ...(currentTiming ? [{ label: `${currentTiming.kind} ${(currentTiming.durationMs / 1000).toFixed(1)}s`, tone: "muted" as const }] : []),
     ];
-    const box = new Box(cell.context.outputPad, 1, line => cell.theme.bg(
-      cell.context.isPartial ? "toolPendingBg" : cell.context.isError ? "toolErrorBg" : "toolSuccessBg",
-      line,
-    ));
+    const box = createToolCardBox(cell.context, cell.theme);
     box.addChild(createCardHeading({
       identity: cell.description.identity ?? "tool",
       summary: cell.description.summary,
@@ -128,18 +126,8 @@ function cardComponent(cell: Cell, timing: ToolTimingSource | undefined): Compon
     if (body) box.addChild(body);
     return box.render(width);
   };
-  return {
-    invalidate() {},
-    render,
-    handleMouse(event) {
-      const pad = cell.context.outputPad;
-      const height = render(event.width).length;
-      // The host wraps this component in a result MouseRegion. Consume only the
-      // self-owned border/padding so clicks on text retain the host toggle rule.
-      if (event.x < pad || event.x >= event.width - pad || event.y < 1 || event.y >= height - 1) return { handled: true, render: false };
-      return undefined;
-    },
-  };
+  // No mouse handling: the host region around this component owns the toggle.
+  return { invalidate() {}, render };
 }
 
 /**

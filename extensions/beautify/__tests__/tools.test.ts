@@ -47,7 +47,7 @@ test("actual loader/resolver owns six display adapters, original tool execution/
     assert.equal(generic.renderShell, "self"); assert.ok(generic.renderCall); assert.ok(generic.renderResult);
     const foreign = { renderShell: "self" as const, renderCall: () => ({ invalidate() {}, render: () => ["foreign"] }) };
     assert.equal(runner.resolveToolRenderers("foreign_tool", () => foreign), foreign);
-    for (const name of ["read", "bash", "find", "grep"]) assert.equal(runner.resolveToolRenderers(name, () => base).renderShell, "default");
+    for (const name of ["read", "bash", "find", "grep"]) assert.equal(runner.resolveToolRenderers(name, () => base).renderShell, "self");
     let reads = 0;
     const definition = createReadToolDefinition(dir, { operations: { async access() {}, async readFile() { reads++; return Buffer.from("const x = 1;\nlast"); }, async detectImageMimeType() { return undefined; } } });
     const execute = definition.execute, params = definition.parameters, guidelines = definition.promptGuidelines;

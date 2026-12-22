@@ -1,5 +1,6 @@
 import type { MessageRenderOptions, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
+import { expandHint } from "../beautify/card-primitives.ts";
 import { createNotificationCard } from "../beautify/notification-card.ts";
 import { clean, wrap } from "../beautify/layout.ts";
 import type { ProcessTasksConfig } from "./config.ts";
@@ -56,18 +57,18 @@ function toneFor(state: string): Tone {
   return "accent";
 }
 
-function terminalBody(details: ProcessDetails, options: MessageRenderOptions, theme: Theme, config: Pick<ProcessTasksConfig, "failureTailLinesShown">): Component {
+function terminalBody(details: ProcessDetails, expanded: boolean, theme: Theme, config: Pick<ProcessTasksConfig, "failureTailLinesShown">): Component {
   return {
     invalidate() {},
     render(width) {
       const rows: string[] = [];
       if (details.outputFile) rows.push(...wrap(`log: ${clean(details.outputFile)}`, width).map(row => theme.fg("muted", row)));
       const tail = details.outputTail ? clean(details.outputTail).split(/\r\n|\n|\r/) : [];
-      const shown = options.expanded ? tail : config.failureTailLinesShown > 0 ? tail.slice(-config.failureTailLinesShown) : [];
+      const shown = expanded ? tail : config.failureTailLinesShown > 0 ? tail.slice(-config.failureTailLinesShown) : [];
       for (const line of shown) rows.push(...wrap(`  │ ${line}`, width).map(row => theme.fg("muted", row)));
-      if (!options.expanded && shown.length < tail.length) {
+      if (!expanded && shown.length < tail.length) {
         const omitted = tail.length - shown.length;
-        rows.push(...wrap(`… (${omitted} tail line${omitted === 1 ? "" : "s"} hidden, expand)`, width).map(row => theme.fg("muted", row)));
+        rows.push(...wrap(`… (${omitted} tail line${omitted === 1 ? "" : "s"} hidden, ${expandHint()})`, width).map(row => theme.fg("muted", row)));
       }
       return rows;
     },
@@ -108,7 +109,7 @@ export function renderProcessNotification(
       identity: "process",
       summary: details.summary,
       marker: { label: details.status, tone: toneFor(details.status) },
-      body: terminalBody(details, options, theme, config),
+      body: expanded => terminalBody(details, expanded, theme, config),
     }, options, theme);
   }
   return createNotificationCard({

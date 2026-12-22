@@ -31,7 +31,7 @@ test("notification card owns title framing and physical text preview without too
       assert.equal(compact.length, 5, "one title, three body rows, and a separate hint");
       assert.match(compact.join("\n"), /first row/);
       assert.doesNotMatch(compact.join("\n"), /fifth row/);
-      assert.match(compact.join("\n"), /2 more lines, expand/);
+      assert.match(compact.join("\n"), /2 more lines, (?:\S+ )?to expand/);
       assert.match(full.join("\n"), /fifth row/);
     }
   }

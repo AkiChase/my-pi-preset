@@ -223,7 +223,7 @@ test("actual registered process task_manage produces seven action envelopes with
 });
 test.after(() => screen.stop());
 
-test("self compatibility shell has exactly the default host padding hit bounds and backgrounds", () => {
+test("self compatibility shell toggles across the whole card and keeps host backgrounds", () => {
   const args = { action: "list" };
   for (const original of [undefined, { renderShell: "self" as const }]) {
     const c = new ToolExecutionComponent("task_manage", "hits", args, { outputPad: 2 }, optionalRenderers("task_manage", original, taskManageContract), screen, "/fixture");
@@ -235,7 +235,7 @@ test("self compatibility shell has exactly the default host padding hit bounds a
       assert.equal(y, 2); assert.equal(rendered.length, 4);
       for (const row of rendered.slice(1)) { assert.ok(row.includes(themeSdk.theme.getBgAnsi(color))); assert.equal(visibleWidth(row), 80); }
       if (!result) continue;
-      for (const [x, row, handled] of [[0, y, false], [1, y, false], [78, y, false], [79, y, false], [3, 0, false], [3, 1, false], [3, 3, false], [2, y, true], [77, y, true]] as const) {
+      for (const [x, row, handled] of [[0, y, true], [1, y, true], [78, y, true], [79, y, true], [3, 0, false], [3, 1, true], [3, 3, true], [2, y, true], [77, y, true]] as const) {
         c.setExpanded(false); c.render(80);
         c.handleMouse({ type: "click", button: "left", x, y: row, width: 80, height: 4 });
         assert.equal(rows(c).length > 1, handled, `${original?.renderShell ?? "default"} ${x},${row} expansion`);

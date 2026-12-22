@@ -28,20 +28,23 @@ export function diagnosticReportLines(details: unknown, content: unknown, expand
 }
 export function registerDiagnosticReport(pi: ExtensionAPI): void {
 	pi.registerMessageRenderer(CHECK_REPORT_TYPE, (message, { expanded, outputPad }, theme) => {
-		const lines = diagnosticReportLines(message.details, message.content, expanded);
-		const styled = lines.map(line => {
-			// Counts carry their own status colors; zero errors/warnings are not alerts.
-			if (!/^[✗⊘]/u.test(line.text) || line.text.includes("[")) return theme.fg(line.tone, line.text);
-			return line.text.replace(/(Errors|Warnings|Passed|Blocked|Skipped|Cancelled) (\d+)/g, (match, label: string, count: string) => {
-				const tone = count === "0" ? "muted" : label === "Errors" ? "error" : label === "Warnings" || label === "Blocked" ? "warning" : label === "Passed" ? "success" : "muted";
-				return theme.fg(tone, match);
+		const body = (open: boolean) => {
+			const lines = diagnosticReportLines(message.details, message.content, open);
+			const styled = lines.map(line => {
+				// Counts carry their own status colors; zero errors/warnings are not alerts.
+				if (!/^[✗⊘]/u.test(line.text) || line.text.includes("[")) return theme.fg(line.tone, line.text);
+				return line.text.replace(/(Errors|Warnings|Passed|Blocked|Skipped|Cancelled) (\d+)/g, (match, label: string, count: string) => {
+					const tone = count === "0" ? "muted" : label === "Errors" ? "error" : label === "Warnings" || label === "Blocked" ? "warning" : label === "Passed" ? "success" : "muted";
+					return theme.fg(tone, match);
+				});
 			});
-		});
+			return new Text(styled.join("\n"), 0, 0);
+		};
 		// The diagnostic builder already owns compact/expanded selection and report
 		// budgets. Keep its rich text body opaque to the shared notification shell.
 		return createNotificationCard({
 			identity: "trellis_check",
-			body: new Text(styled.join("\n"), 0, 0),
+			body,
 		}, { expanded, outputPad }, theme);
 	});
 }
