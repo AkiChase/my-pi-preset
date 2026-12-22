@@ -37,4 +37,5 @@ Beautify 工具卡与通知卡中，有背景色的整块区域（标题、正�
 - 隔离 `PI_CODING_AGENT_DIR`、指定现有 `PI_SDK_DIR`（Pi 1.10.0）执行 `pnpm check`：退出码 0，1949 项全部通过；`host-loading-smoke.mjs` 通过。
 - 首次 `pnpm check` 因隔离目录后未设置 `PI_SDK_DIR` 而找不到 SDK，补上后正常。
 - 首次全量测试有 1 项失败：`diagnostic-report.test.mjs` 依赖正文在创建时生成；正文改为渲染时生成后，测试改为实际渲染并验证点击切换。
-- 新增 `card-click.test.ts` 逐行验证卡片左右边缘与正文点击。均为组件级模拟事件，未在真实终端用物理鼠标验证。
+- 新增 `card-click.test.ts` 逐行验证卡片左右边缘与正文点击。
+- 在独立 `tmux`（120×55，fullscreen，dark 主题，离线隔离目录，`pi` 1.10.0 显式加载本仓库 `extensions/beautify.ts` 与 `extensions/task-composition.ts`）中通过注入 SGR 鼠标序列验证 14/14 通过：bash、通用工具卡与 process 通知卡的上下留白/左边缘/正文均可展开收起，空行不触发，拖动选择不收起，`Ctrl+O` 全局切换正常，`Ctrl+C` 正常退出并已清理 tmux server 与临时目录。注意：SGR 鼠标序列属于模拟输入，不是物理鼠标端到端验证。
