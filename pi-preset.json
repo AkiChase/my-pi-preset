@@ -12,6 +12,9 @@
     "npmCommand": ["pnpm"],
     "retry": {
       "maxRetries": 5
+    },
+    "terminal": {
+      "showImages": false
     }
   },
   "keybindings": {

@@ -16,7 +16,7 @@
 
 当前清单会管理以下配置：
 
-- `settings.json` 中的 `retry.maxRetries: 5`；
+- `settings.json` 中的 `retry.maxRetries: 5`、`terminal.showImages: false`（关闭 `read` 等工具结果的自动内联图片渲染以减少终端卡顿，不影响模型看图）；
 - `keybindings.json` 中的 `tui.editor.jumpForward: []`；
 - `cost-display.json` 中的 `currency: "CNY"`、`rate: 7`：将状态栏、Task Panel 与 Agent 任务展示中的费用按 1 USD = 7 CNY 换算为 `¥` 显示（底层 `models.json` 仍保持 USD）；
 - `pi-input-history.json` 中的 `searchShortcut: "alt+r"`；
