@@ -346,8 +346,8 @@ class PresentBody implements Component {
           return { handled: true };
         }));
         const zoomHint = effectiveMode === "fit"
-          ? `fit (${hitColumns} cols) · click image for ${COMPACT_IMAGE_WIDTH_CELLS} cols`
-          : `${hitColumns} cols · click image for fit`;
+          ? `fit (${hitColumns} cols) · click image for ${COMPACT_IMAGE_WIDTH_CELLS} cols · click here to collapse`
+          : `${hitColumns} cols · click image for fit · click outside to collapse`;
         container.addChild(new Text(theme.fg("muted", clip(zoomHint, width)), 0, 0));
       } else {
         container.addChild(imageComp);
