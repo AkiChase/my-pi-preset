@@ -47,7 +47,17 @@ test('trellis state card reflects active task transitions and error diagnostics 
   const activeLines = renderTrellisStateCard(active, { expanded: false, outputPad: 1 }, theme)
     .render(100).map(stripTerminalSequences).filter(line => line.trim().length > 0);
   assert.equal(activeLines.length, 1);
-  assert.match(activeLines[0], /trellis\s+task state\s+12-23-demo · in_progress/);
+  assert.match(activeLines[0], /trellis\s+12-23-demo\s+in_progress/);
+
+  const startupActive = makeMessage(
+    'Active task: .trellis/tasks/12-23-demo — Demo\nStatus: planning\n',
+    '<session-overview>\nActive task: 12-23-demo\n</session-overview>',
+    ['overview', 'workflow', 'state'],
+  );
+  const startupActiveLines = renderTrellisStateCard(startupActive, { expanded: false, outputPad: 1 }, theme)
+    .render(100).map(stripTerminalSequences).filter(line => line.trim().length > 0);
+  assert.equal(startupActiveLines.length, 1);
+  assert.match(startupActiveLines[0], /trellis\s+12-23-demo\s+planning · startup/);
 
   const expandedRaw = renderTrellisStateCard(active, { expanded: true, outputPad: 1 }, theme).render(100).join('\n');
   assert.doesNotMatch(expandedRaw, /\x1b\[31m/);

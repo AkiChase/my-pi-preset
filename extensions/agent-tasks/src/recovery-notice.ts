@@ -226,7 +226,7 @@ export function renderSubagentRecoveryCard(
 
   return createNotificationCard({
     identity: "subagent",
-    summary: `${count} interrupted`,
+    summary: `${count} subagent${count === 1 ? "" : "s"}`,
     marker: { label: "interrupted", tone: "warning" },
     statistics: reason ? [{ label: reason, tone: "muted" }] : [],
     body: (expanded) => component(width => {

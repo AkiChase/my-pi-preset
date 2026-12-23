@@ -137,8 +137,8 @@ describe("subagent recovery card renderer", () => {
     assert.ok(collapsed);
     const collapsedText = collapsed.render(100).map(stripTerminalSequences).join("\n");
     assert.match(collapsedText, /subagent/);
-    assert.match(collapsedText, /4 interrupted/);
-    assert.match(collapsedText, /reload/);
+    assert.match(collapsedText, /4 subagents/);
+    assert.match(collapsedText, /interrupted · reload/);
     assert.match(collapsedText, /explore-0, plan-1, general-purpose-2 \+1 more/);
     assert.doesNotMatch(collapsedText, /agent_explore_3_11223344/);
 
@@ -165,7 +165,7 @@ describe("subagent recovery card renderer", () => {
     const card = renderSubagentRecoveryCard(legacy, { expanded: true, outputPad: 1 }, theme);
     assert.ok(card);
     const text = card.render(80).map(stripTerminalSequences).join("\n");
-    assert.match(text, /1 interrupted/);
+    assert.match(text, /1 subagent\s+interrupted/);
     assert.match(text, /Explore \(agent_explore_0_old\)/);
     assert.doesNotMatch(text, /reload/);
 

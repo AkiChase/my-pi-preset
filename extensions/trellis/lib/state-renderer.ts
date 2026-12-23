@@ -26,22 +26,30 @@ function isStartupMessage(details: unknown): boolean {
   return Array.isArray(parts) && (parts.includes("overview") || parts.includes("workflow"));
 }
 
-function stateMarker(details: unknown, text: string): CardField {
+function parseStateHeading(details: unknown, text: string, startup: boolean): { summary: string; marker: CardField; statistics: CardField[] } {
   const rawState = details && typeof details === "object" && typeof (details as { state?: unknown }).state === "string"
     ? (details as { state: string }).state
     : text;
   const state = clean(rawState);
-  if (/^Status:\s*task_error\b/m.test(state)) return { label: "error", tone: "warning" };
-  if (/^No active task\b/m.test(state)) return { label: "no active task", tone: "muted" };
+  const fallbackSummary = startup ? "startup context" : "task state";
+  if (/^Status:\s*task_error\b/m.test(state)) {
+    return { summary: fallbackSummary, marker: { label: "error", tone: "warning" }, statistics: [] };
+  }
+  if (/^No active task\b/m.test(state)) {
+    return { summary: fallbackSummary, marker: { label: "no active task", tone: "muted" }, statistics: [] };
+  }
   const active = state.match(/^Active task:\s*([^\n—]+)/m);
   const status = state.match(/^Status:\s*(\S+)/m)?.[1];
   if (active) {
     const rawPath = active[1].trim();
     const name = basename(rawPath) || rawPath;
-    const label = status ? `${name} · ${status}` : name;
-    return { label, tone: status === "in_progress" ? "accent" : "muted" };
+    return {
+      summary: name,
+      marker: { label: status ?? "active", tone: status === "in_progress" ? "accent" : "muted" },
+      statistics: startup ? [{ label: "startup", tone: "muted" }] : [],
+    };
   }
-  return { label: "updated", tone: "muted" };
+  return { summary: fallbackSummary, marker: { label: "updated", tone: "muted" }, statistics: [] };
 }
 
 /** Compact 1-line collapsed card for Trellis startup context and task-state transitions. */
@@ -51,12 +59,12 @@ export function renderTrellisStateCard(
   theme: Theme,
 ): Component {
   const text = contentText(message.content);
-  const summary = isStartupMessage(message.details) ? "startup context" : "task state";
-  const marker = stateMarker(message.details, text);
+  const { summary, marker, statistics } = parseStateHeading(message.details, text, isStartupMessage(message.details));
   return createNotificationCard({
     identity: "trellis",
     summary,
     marker,
+    statistics,
     body: (expanded) => component(width => expanded && text ? wrap(text, width).map(row => theme.fg("muted", row)) : []),
   }, options, theme);
 }
