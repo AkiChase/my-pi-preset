@@ -326,7 +326,18 @@ describe("present_file renderer and extension", () => {
     sendMouse(card, width, 5, fitImageRow, "click", "left");
     assert.match(plain(card.render(width).join("\n")), /60 cols · click image for fit/);
 
-    // Left click on heading row (row 2) collapses the card.
+    // Clicking empty space to the right of the 60-col image (x = 80) must collapse the card, not zoom.
+    const compactImageRow = card.render(width).findIndex((line: string) => line.includes("\x1b_G"));
+    assert.ok(compactImageRow > 0);
+    sendMouse(card, width, 80, compactImageRow, "click", "left");
+    const collapsedByRightSpace = plain(card.render(width).join("\n"));
+    assert.doesNotMatch(collapsedByRightSpace, /click image for/);
+
+    // Re-expand and verify clicking heading row (row 2) also collapses the card.
+    sendMouse(card, width, 5, 2, "click", "left");
+    card.render(width);
+    await new Promise(r => setTimeout(r, 10));
+    assert.match(plain(card.render(width).join("\n")), /click image for fit/);
     sendMouse(card, width, 5, 2, "click", "left");
     const collapsedAgain = plain(card.render(width).join("\n"));
     assert.doesNotMatch(collapsedAgain, /click image for/);

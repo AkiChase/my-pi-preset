@@ -2,11 +2,13 @@ import { highlightCode, type Theme, type ToolRenderers } from "@earendil-works/p
 import {
   Container,
   getCapabilities,
+  getCellDimensions,
   Image,
   Markdown,
   MouseRegion,
   Text,
   type Component,
+  type ImageDimensions,
   type MarkdownTheme,
   type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
@@ -41,6 +43,39 @@ function isPresentDetails(value: unknown): value is PresentFileDetails {
     && typeof record.resolvedPath === "string"
     && (record.kind === "image" || record.kind === "markdown" || record.kind === "code" || record.kind === "text")
     && typeof record.fileBytes === "number";
+}
+
+function chooseLessDistortedCellCount(upperCount: number, idealCount: number): number {
+  if (upperCount <= 1) return upperCount;
+  const lowerCount = upperCount - 1;
+  const upperDistortion = Math.max(upperCount / idealCount, idealCount / upperCount);
+  const lowerDistortion = Math.max(lowerCount / idealCount, idealCount / lowerCount);
+  return lowerDistortion < upperDistortion ? lowerCount : upperCount;
+}
+
+/** Mirror pi-tui's Image cell-column calculation so click hit-testing stays inside the actual image bounds. */
+function renderedImageColumns(
+  dims: ImageDimensions,
+  availableWidth: number,
+  maxWidthCells: number,
+  maxHeightCells: number,
+  optimizeAspectRatio: boolean,
+): number {
+  const maxWidth = Math.max(1, Math.min(Math.max(1, availableWidth - 2), Math.floor(maxWidthCells)));
+  const maxHeight = Math.max(1, Math.floor(maxHeightCells));
+  const cell = getCellDimensions();
+  const imageWidth = Math.max(1, dims.widthPx);
+  const imageHeight = Math.max(1, dims.heightPx);
+  const widthScale = (maxWidth * cell.widthPx) / imageWidth;
+  const heightScale = (maxHeight * cell.heightPx) / imageHeight;
+  const scale = Math.min(widthScale, heightScale);
+  let columns = Math.max(1, Math.min(maxWidth, Math.ceil((imageWidth * scale) / cell.widthPx)));
+  let rows = Math.min(maxHeight, Math.max(1, Math.ceil((imageHeight * scale) / cell.heightPx)));
+  if (optimizeAspectRatio && widthScale > heightScale) {
+    const idealColumns = (rows * cell.heightPx * imageWidth) / (imageHeight * cell.widthPx);
+    columns = chooseLessDistortedCellCount(columns, idealColumns);
+  }
+  return columns;
 }
 
 function createMarkdownTheme(theme: Theme): MarkdownTheme {
@@ -191,7 +226,7 @@ class PresentBody implements Component {
 
     this.cacheKey = key;
     this.cachedWidth = width;
-    this.container = this.buildExpandedContainer(width, Boolean(caps.images));
+    this.container = this.buildExpandedContainer(width, caps.images);
     const rendered = this.container.render(width);
     this.cachedLines = rendered;
     return [...rendered];
@@ -239,9 +274,10 @@ class PresentBody implements Component {
     );
   }
 
-  private buildExpandedContainer(width: number, supportsImages: boolean): Container {
+  private buildExpandedContainer(width: number, imageProtocol: ReturnType<typeof getCapabilities>["images"]): Container {
     const container = new Container();
     const { theme, details } = this;
+    const supportsImages = Boolean(imageProtocol);
 
     // Show path line when a custom title replaced the path in the card summary.
     if (details.title) {
@@ -280,6 +316,13 @@ class PresentBody implements Component {
       const dims = this.preview.widthPx && this.preview.heightPx
         ? { widthPx: this.preview.widthPx, heightPx: this.preview.heightPx }
         : undefined;
+      const hitColumns = renderedImageColumns(
+        dims ?? { widthPx: 800, heightPx: 600 },
+        width,
+        maxWidthCells,
+        maxHeightCells,
+        imageProtocol === "kitty",
+      );
 
       const imageComp = new Image(
         this.preview.base64,
@@ -292,6 +335,7 @@ class PresentBody implements Component {
       if (canZoom) {
         container.addChild(new MouseRegion(imageComp, event => {
           if (event.type !== "click" || event.button !== "left") return undefined;
+          if (event.x < 0 || event.x >= hitColumns) return undefined;
           this.zoomMode = this.zoomMode === "compact" ? "fit" : "compact";
           this.clearRenderCache();
           try {
@@ -302,8 +346,8 @@ class PresentBody implements Component {
           return { handled: true };
         }));
         const zoomHint = effectiveMode === "fit"
-          ? `fit (${maxWidthCells} cols) · click image for ${COMPACT_IMAGE_WIDTH_CELLS} cols`
-          : `${compactWidth} cols · click image for fit`;
+          ? `fit (${hitColumns} cols) · click image for ${COMPACT_IMAGE_WIDTH_CELLS} cols`
+          : `${hitColumns} cols · click image for fit`;
         container.addChild(new Text(theme.fg("muted", clip(zoomHint, width)), 0, 0));
       } else {
         container.addChild(imageComp);
