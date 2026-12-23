@@ -55,6 +55,7 @@ import { matchesResumeKey, parseAgentInput } from "./mention.ts";
 import { describeModel, type ModelRegistry, resolveModel } from "./model-resolver.ts";
 import { checkModelScope, isScopeModelsEnabled, setScopeModelsEnabled } from "./model-scope.ts";
 import { registryLocatorForRootSession } from "./subagent-registry.ts";
+import { buildSubagentRecoveryMessage, renderSubagentRecoveryCard, selectUnreportedInterrupted, SUBAGENT_RECOVERY_TYPE, type SubagentRecoveryDetails } from "./recovery-notice.ts";
 import { getMaxSubagentDepth, setMaxSubagentDepth } from "./nested-tools.ts";
 import { createOutputFilePath, ensureOutputFile, getOutputTranscriptDefault, sessionTaskDir, setOutputTranscriptDefault, streamToOutputFile, writeInitialEntry } from "./output-file.ts";
 import { applyAndEmitLoaded, loadSettings, type SubagentsSettings, saveAndEmitChanged } from "./settings.ts";
@@ -597,6 +598,11 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     }
   );
 
+  pi.registerMessageRenderer<SubagentRecoveryDetails>(
+    SUBAGENT_RECOVERY_TYPE,
+    (message, options, theme) => renderSubagentRecoveryCard(message, options, theme),
+  );
+
   // ---- Workflow run rendered as a session entry ----
   // A workflow launched from the CLI flag has no tool call to hang its result
   // card on, so it renders here instead — through the SAME layout the tool
@@ -1001,7 +1007,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
   // Capture ctx from session_start for the RPC spawn handler.
   // This also wires the RPC handlers and broadcasts readiness — on the first
   // bound session_start, so a filtered-out activation never advertises (#142).
-  pi.on("session_start", async (_event, ctx) => {
+  pi.on("session_start", async (event, ctx) => {
     if (!active()) return;
     activeCwd = ctx.cwd;
     currentCtx = ctx;
@@ -1046,15 +1052,14 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
         const locator = registryLocatorForRootSession(rootSessionFile);
         manager.setRootRegistryLocator(locator);
         const restored = manager.hydratePersistentAgents(locator, null);
-        const interrupted = restored.filter(record => record.status === "interrupted");
+        const branch = ctx.sessionManager?.getBranch?.() ?? [];
+        const interrupted = selectUnreportedInterrupted(restored, branch);
         if (!rootRecoveryNoticeDelivered && interrupted.length) {
           rootRecoveryNoticeDelivered = true;
-          void pi.sendMessage({
-            customType: "subagent_recovery",
-            content: JSON.stringify({ kind: "interrupted_children", children: interrupted.map(record => ({ agent_id: record.id, type: record.type, status: record.status })) }),
-            display: false,
-            details: { kind: "interrupted_children", children: interrupted.map(record => record.id) },
-          }, { triggerTurn: false });
+          void pi.sendMessage(
+            buildSubagentRecoveryMessage(interrupted, event.reason),
+            { triggerTurn: false },
+          );
         }
       } catch (error) {
         // A malformed/missing sidecar is not a reason to create guessed agents.
