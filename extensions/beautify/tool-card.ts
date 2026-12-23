@@ -106,6 +106,7 @@ function bodyComponent(cell: Cell): Component | undefined {
 }
 
 function cardComponent(cell: Cell, timing: ToolTimingSource | undefined): Component {
+  let lastBox: ReturnType<typeof createToolCardBox> | undefined;
   const render = (width: number) => {
     const marker = cell.description.marker ?? callMarker(cell);
     const currentTiming = timing?.(cell.context);
@@ -124,10 +125,16 @@ function cardComponent(cell: Cell, timing: ToolTimingSource | undefined): Compon
     }));
     const body = bodyComponent(cell);
     if (body) box.addChild(body);
+    lastBox = box;
     return box.render(width);
   };
-  // No mouse handling: the host region around this component owns the toggle.
-  return { invalidate() {}, render };
+  // Forward mouse events to cooperating bodies (for example interactive image zoom);
+  // non-interactive bodies return undefined so the host region toggles expansion.
+  return {
+    invalidate() { lastBox?.invalidate(); },
+    render,
+    handleMouse: event => lastBox?.handleMouse(event),
+  };
 }
 
 /**

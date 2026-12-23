@@ -106,6 +106,13 @@ describe("package.json pi.extensions", () => {
     assert.equal(Object.hasOwn(manifest, "tools"), false);
   });
 
+  it("loads Present once through its thin entry without loading helper modules", () => {
+    assert.equal(declaredExtensions().filter(path => path === "extensions/present.ts").length, 1);
+    assert.equal(declaredExtensions().some(path => path.startsWith("extensions/present/")), false);
+    assert.ok(existsSync(join(root, "extensions/present/index.ts")));
+    assert.equal(preset.settings?.terminal?.showImages, false);
+  });
+
   it("loads Trellis once through its thin entry and replaces the standalone pi-trellis package", () => {
     assert.equal(declaredExtensions().filter(path => path === "extensions/trellis.ts").length, 1);
     assert.equal(declaredExtensions().some(path => path.startsWith("extensions/trellis/")), false);
