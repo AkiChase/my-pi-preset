@@ -55,6 +55,7 @@ npx @akichase/my-pi-preset@latest
 | [Recap](docs/extensions/recap.md) | 会话结束并空闲后生成简短回顾，帮助恢复工作。 |
 | [Task Composition](docs/extensions/task-composition.md) | 在共享面板中统一管理命令、持续监听、子智能体和工作流；支持后台执行、查看与控制，以及运行提醒。 |
 | [Beautify](docs/extensions/beautify.md) | 精简工具结果展示，并美化输入框。 |
+| [Present](docs/extensions/present.md) | 以默认折叠卡片按需展示本地图片、Markdown、代码与文本，支持图片点击缩放。 |
 | [At Path Completion](docs/extensions/at-path-completion.md) | 接受 `@` 目录后继续显示原生补全候选。 |
 | [Status Bar](docs/extensions/status-bar.md) | 汇总路径、Git、上下文、用量和扩展状态。 |
 | [SSE Normalize](docs/extensions/sse-normalize.md) | 规整 SSE 响应换行，减少特定流解析错误。 |

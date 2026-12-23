@@ -21,6 +21,7 @@
   - [子 Agent 与 workflow](extensions/task-composition.md#子-agent-与-workflow)
   - [后台任务提醒](extensions/task-composition.md#后台任务提醒)
 - [Beautify](extensions/beautify.md)
+- [Present：按需折叠展示本地文件](extensions/present.md)
 - [At Path Completion](extensions/at-path-completion.md)
 - [Status Bar](extensions/status-bar.md)
 - [SSE Normalize](extensions/sse-normalize.md)
