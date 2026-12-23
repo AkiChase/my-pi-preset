@@ -9,6 +9,7 @@ import { closed, registerMemoryTools } from "./memory/tools.ts";
 import { readEnabled } from "./memory/config.ts";
 import { registerMemoryCommand } from "./memory/command.ts";
 import { MEMORY_RULES, MEMORY_SECTION, MEMORY_STARTUP, buildMemoryPrompt, memoryDiagnostic, unavailableMemoryPrompt } from "./memory/prompt.ts";
+import { renderMemoryStartupCard } from "./memory/render.ts";
 
 export default function memory(pi: ExtensionAPI): void {
   let epoch = 0;
@@ -44,6 +45,7 @@ export default function memory(pi: ExtensionAPI): void {
     return { ...origin, store: origin.store!, assertActive: () => check(origin, signal) };
   }
   registerMemoryTools(pi, access);
+  pi.registerMessageRenderer?.(MEMORY_STARTUP, (message, options, theme) => renderMemoryStartupCard(message, options, theme));
   const commands = registerMemoryCommand(pi, async cwd => {
     const origin = state;
     if (!origin || retired || origin.cwd !== cwd) return closed();
@@ -108,7 +110,7 @@ export default function memory(pi: ExtensionAPI): void {
       else { content = unavailableMemoryPrompt(origin.diagnostic!); outcome = "unavailable"; }
     } catch (error) { content = unavailableMemoryPrompt(memoryDiagnostic(error)); outcome = "unavailable"; }
     check(origin);
-    return { message: { customType: MEMORY_STARTUP, content, display: false, details: startupDetails(MEMORY_SECTION, origin.key, ["index"], outcome) } };
+    return { message: { customType: MEMORY_STARTUP, content, display: true, details: startupDetails(MEMORY_SECTION, origin.key, ["index"], outcome) } };
   });
   pi.on("session_shutdown", () => { retired = true; ++epoch; state = undefined; commands.close(); });
 }

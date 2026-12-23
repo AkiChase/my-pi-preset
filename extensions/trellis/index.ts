@@ -39,6 +39,7 @@ import { checkedPath } from "./lib/initialization/engine.ts";
 import { resourceRoot } from "./lib/paths.ts";
 import { findProjectRoot, requireProjectRuntime } from "./lib/project-state.ts";
 import { hasTrellisStartup, hasTrellisWorkflow, latestTrellisState, trellisContextDetails, trellisWorkflowHash, TRELLIS_CONTEXT_MESSAGE, TRELLIS_RULE_SECTION, TRELLIS_RULES } from "./lib/model-context.ts";
+import { renderTrellisStateCard } from "./lib/state-renderer.ts";
 import { detectLegacyRuntime } from "./lib/legacy-runtime.ts";
 
 /** The slice of pi's Theme this extension uses. Narrow on purpose: `ctx.ui.theme` is always present, even in the no-op UI. */
@@ -1020,9 +1021,11 @@ export default function (pi: ExtensionAPI): void {
 
 	// ---- M1: ordinary startup context and persisted task-state appends -------
 
+	pi.registerMessageRenderer?.(STATE_MESSAGE_TYPE, (message, options, theme) => renderTrellisStateCard(message, options, theme));
+
 	const stateMessage = (ctx: ExtensionContext, origin: string, state: string, content = state, parts?: string[], workflowHash?: string) => {
 		if (!parts && latestTrellisState(ctx.sessionManager.getBranch(), origin) === state) return;
-		return { message: { customType: STATE_MESSAGE_TYPE, content, display: false, details: trellisContextDetails(origin, state, parts, workflowHash) } };
+		return { message: { customType: STATE_MESSAGE_TYPE, content, display: true, details: trellisContextDetails(origin, state, parts, workflowHash) } };
 	};
 
 	pi.on("before_agent_start", async (event, ctx) => {

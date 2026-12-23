@@ -49,11 +49,11 @@ async function factory(showCost = false) {
   writeFileSync(join(config, "agent-tasks.json"), JSON.stringify({ outputTranscript: false, showCost }));
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = config;
-  let renderer!: MessageRenderer<NotificationDetails>;
+  const renderers = new Map<string, MessageRenderer<NotificationDetails>>();
   const handlers = new Map<string, ((...args: unknown[]) => unknown)[]>();
   const pi = {
     registerTool() {}, registerFlag() {}, registerEntryRenderer() {},
-    registerMessageRenderer(_type: string, value: MessageRenderer<NotificationDetails>) { renderer = value; },
+    registerMessageRenderer(type: string, value: MessageRenderer<NotificationDetails>) { renderers.set(type, value); },
     registerCommand() {},
     on(name: string, handler: (...args: unknown[]) => unknown) { const list = handlers.get(name) ?? []; list.push(handler); handlers.set(name, list); },
     events: { emit() {}, on() { return () => {}; } }, sendMessage() {}, appendEntry() {},
@@ -64,6 +64,8 @@ async function factory(showCost = false) {
   const ctx = { cwd, hasUI: false, mode: "print", ui: { setWidget() {}, setStatus() {}, notify() {} },
     sessionManager: { getSessionId: () => "notification-test", getBranch: () => [], getSessionFile: () => sessionFile }, modelRegistry: {} } as unknown as ExtensionContext;
   for (const handler of handlers.get("session_start") ?? []) await handler(undefined, ctx);
+  const renderer = renderers.get("subagent-notification")!;
+  assert.ok(renderer);
   const render = (value: NotificationDetails, expanded = false, outputPad = 0, width = 90) => {
     const component = renderer({ role: "custom", customType: "subagent-notification", content: "notification", display: true, details: value, timestamp: 0 }, { expanded, outputPad, keyText: () => "", keyHint: () => "" }, theme);
     assert.ok(component);

@@ -1,7 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
-import type { ExtensionAPI, NormalizedBuildSystemPromptOptions, Skill } from "@earendil-works/pi-coding-agent";
+import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import type { ExtensionAPI, MessageRenderer, NormalizedBuildSystemPromptOptions, Skill, Theme } from "@earendil-works/pi-coding-agent";
+import type { Component } from "@earendil-works/pi-tui";
+import { clean, wrap } from "../beautify/layout.ts";
+import { createNotificationCard, type NotificationCardOptions } from "../beautify/notification-card.ts";
+import { component } from "../beautify/tools/shared.ts";
 
 export const SESSION_CD_BASELINE = "preset.session-cd.baseline.v1";
 export const SESSION_CD_CHANGED = "preset.session-cd.cwd-changed.v1";
@@ -227,9 +231,52 @@ function changedMessage(
   return { content: lines.join("\n"), details: { version: 1, fromCwd, toCwd } };
 }
 
+export type SessionCdChangedMessage = Parameters<MessageRenderer<unknown>>[0];
+
+function messageContentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map(part => (part && typeof part === "object" && "text" in part && typeof (part as { text?: unknown }).text === "string"
+      ? (part as { text: string }).text
+      : ""))
+    .join("");
+}
+
+function shortDirLabel(path: string, segments = 1): string {
+  const parts = clean(path).split(/[\\/]+/).filter(Boolean);
+  if (!parts.length) return clean(path) || "/";
+  return parts.slice(-segments).join("/");
+}
+
+function dirTransitionSummary(details: unknown): string {
+  if (!isTransition(details)) return "directory changed";
+  const fromBase = basename(clean(details.fromCwd)) || clean(details.fromCwd);
+  const toBase = basename(clean(details.toCwd)) || clean(details.toCwd);
+  if (fromBase !== toBase) return `${fromBase} → ${toBase}`;
+  return `${shortDirLabel(details.fromCwd, 2)} → ${shortDirLabel(details.toCwd, 2)}`;
+}
+
+/** Compact 1-line collapsed card for /cd directory transitions; expands to full injected notice. */
+export function renderSessionCdChangedCard(
+  message: SessionCdChangedMessage,
+  options: NotificationCardOptions,
+  theme: Theme,
+): Component {
+  const text = messageContentText(message.content);
+  const refreshed = text.includes("System prompt context and skills were reloaded");
+  return createNotificationCard({
+    identity: "session-cd",
+    summary: dirTransitionSummary(message.details),
+    marker: refreshed ? { label: "system refreshed", tone: "warning" } : { label: "cache preserved", tone: "muted" },
+    body: (expanded) => component(width => expanded && text ? wrap(text, width).map(row => theme.fg("muted", row)) : []),
+  }, options, theme);
+}
+
 /** Pin prompt construction inputs only when context stays compatible; reload system prompt on cross-project or large shifts. */
 export function registerPromptCachePreservation(pi: ExtensionAPI, cacheOptions: PromptCacheOptions = {}): void {
   const resolveRepository = cacheOptions.resolveRepository ?? gitCommonDir;
+  pi.registerMessageRenderer?.(SESSION_CD_CHANGED, (message, options, theme) => renderSessionCdChangedCard(message, options, theme));
   pi.on("before_agent_start", (event, ctx) => {
     const entries = ctx.sessionManager.getBranch();
     const established = hasLeadingSystem(entries);
@@ -253,12 +300,12 @@ export function registerPromptCachePreservation(pi: ExtensionAPI, cacheOptions: 
       catch { /* A failed state append must not fail the model turn. */ }
       if (!needsNotice) return;
       const message = changedMessage(fromCwd, toCwd, decision);
-      return { message: { customType: SESSION_CD_CHANGED, content: message.content, display: false, details: message.details } };
+      return { message: { customType: SESSION_CD_CHANGED, content: message.content, display: true, details: message.details } };
     }
 
     const message = needsNotice ? changedMessage(fromCwd, toCwd, decision) : undefined;
     if (canonicalPath(baseline.cwd) !== toCwd) pin(baseline, event.systemPromptOptions);
     if (!message) return;
-    return { message: { customType: SESSION_CD_CHANGED, content: message.content, display: false, details: message.details } };
+    return { message: { customType: SESSION_CD_CHANGED, content: message.content, display: true, details: message.details } };
   });
 }
