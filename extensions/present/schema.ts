@@ -4,7 +4,7 @@ export const DEFAULT_TEXT_LINES = 200;
 export const MAX_TEXT_LINES = 1000;
 export const MAX_TEXT_BYTES = 128 * 1024;
 export const MAX_LINE_COUNT_SCAN_BYTES = 2 * 1024 * 1024;
-export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 export const COMPACT_IMAGE_WIDTH_CELLS = 60;
 export const COMPACT_IMAGE_HEIGHT_CELLS = 30;
