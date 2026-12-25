@@ -3,6 +3,41 @@
 const cjk = /[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}\p{Script_Extensions=Bopomofo}]/u;
 const punctuation = new RegExp(`(?:(?=\\p{Punctuation})${cjk.source}|[，．：；！？（）［］｛｝“”‘’…—])`, 'u');
 const autocompleteSeparatorRegex = new RegExp(`(?:\\s|${punctuation.source})`, 'u');
+const unquotedAutocompleteSuffixRegex = new RegExp(`(?:(?!${autocompleteSeparatorRegex.source}).)*`, 'u');
+// Mirrors Pi 1.11's removedTriggerTokenRegex: an unquoted path or an open quoted one.
+const removedTriggerTokenRegex = new RegExp(`^(?:"[^"]*|${unquotedAutocompleteSuffixRegex.source})$`, 'u');
+
+export interface RemovedTrigger {
+  trigger: string;
+  line: number;
+  col: number;
+  before: string;
+  inserted: string;
+}
+
+export function isAutocompleteSeparator(ch: string): boolean {
+  return delimiters.has(ch) || autocompleteSeparatorRegex.test(ch);
+}
+
+export function isRemovedTriggerValid(trigger: RemovedTrigger, lines: string[], cursorLine: number, cursorCol: number): boolean {
+  const line = lines[cursorLine] ?? '';
+  const token = line.slice(trigger.col, cursorCol);
+  return trigger.line === cursorLine && cursorCol >= trigger.col && line.startsWith(trigger.before) &&
+    token.startsWith(trigger.inserted) && removedTriggerTokenRegex.test(token);
+}
+
+export function applyRemovedTriggerView(
+  trigger: RemovedTrigger | undefined,
+  lines: string[],
+  cursorLine: number,
+  cursorCol: number,
+): { lines: string[]; cursorCol: number; trigger?: RemovedTrigger } {
+  if (!trigger || !isRemovedTriggerValid(trigger, lines, cursorLine, cursorCol)) return { lines, cursorCol };
+  const viewLines = [...lines];
+  const line = lines[cursorLine] ?? '';
+  viewLines[cursorLine] = trigger.before + trigger.trigger + line.slice(trigger.col);
+  return { lines: viewLines, cursorCol: cursorCol + trigger.trigger.length, trigger };
+}
 
 const delimiters = new Set([' ', '\t', '"', "'", '=']);
 const wrappers: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}', '<': '>', '`': '`' };

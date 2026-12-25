@@ -144,3 +144,51 @@ for (const cancel of ['escape', 'type', 'mouse', 'replace', 'shutdown', 'editor'
     await pause(); assert.equal(h.counts.query.length, 1); assert.equal(editor.isShowingAutocomplete(), false);
   } finally { await h.close(); }
 });
+
+void it('Pi 1.11 trigger removal continues directory follow-up, typed slash, force Tab and expires after space', async () => {
+  const h = harness();
+  try {
+    h.setSuggestions(async (lines, line, col) => {
+      const prefix = lines[line]!.slice(0, col);
+      return {
+        prefix,
+        items: [{ value: prefix.endsWith('/') ? `${prefix}child/` : `${prefix}/`, label: 'directory/', trigger: '@' }],
+      };
+    });
+    h.install(); await h.start();
+
+    // Directory acceptance removes leading '@' and still opens the follow-up list.
+    h.editor.setText('@local'); h.editor.handleInput('l'); await pause();
+    assert.equal(h.editor.isShowingAutocomplete(), true);
+    h.editor.handleInput('\r'); await pause();
+    assert.equal(h.editor.getText(), 'locall/');
+    assert.equal(h.editor.isShowingAutocomplete(), true);
+    assert.equal(h.counts.query.length, 2);
+    assert.equal(h.counts.query[1]!.prefix, '@locall/');
+
+    // Closing the list and typing a nested path + '/' still triggers via removedTrigger view.
+    h.editor.handleInput('\x1b'); await pause();
+    assert.equal(h.editor.isShowingAutocomplete(), false);
+    h.editor.handleInput('s'); h.editor.handleInput('u'); h.editor.handleInput('b');
+    h.editor.handleInput('/'); await pause();
+    assert.equal(h.editor.getText(), 'locall/sub/');
+    assert.equal(h.editor.isShowingAutocomplete(), true);
+    assert.equal(h.counts.query.at(-1)!.prefix, '@locall/sub/');
+
+    // Force-Tab single-directory acceptance under removedTrigger also triggers ordinary follow-up.
+    h.editor.handleInput('\x1b'); await pause();
+    const beforeTab = h.counts.query.length;
+    h.editor.handleInput('\t'); await pause();
+    assert.equal(h.editor.getText(), 'locall/sub/child/');
+    assert.equal(h.editor.isShowingAutocomplete(), true);
+    assert.deepEqual(h.counts.query.slice(beforeTab).map(q => q.force), [true, false]);
+
+    // A whitespace boundary expires removedTrigger so later prose '/' does not trigger.
+    h.editor.handleInput('\x1b'); await pause();
+    const beforeProse = h.counts.query.length;
+    h.editor.handleInput(' '); h.editor.handleInput('a'); h.editor.handleInput('/'); await pause();
+    assert.equal(h.editor.getText(), 'locall/sub/child/ a/');
+    assert.equal(h.editor.isShowingAutocomplete(), false);
+    assert.equal(h.counts.query.length, beforeProse);
+  } finally { await h.close(); }
+});

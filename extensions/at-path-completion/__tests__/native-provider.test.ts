@@ -27,8 +27,23 @@ void it('actual native fd provider keeps ignored scoped, dot/parent/absolute/quo
       assert.equal(h.editor.isShowingAutocomplete(), true, prefix);
       const expected = await native.getSuggestions([prefix], 0, prefix.length, { signal: new AbortController().signal });
       assert.ok(expected?.items.length); assert.ok(expected.items.some(item => item.label === (prefix.includes('space') ? 'file.txt' : 'leaf.txt')), 'native recursive descendants retained');
-      h.editor.handleInput('\r'); await pause(180);
-      assert.ok(h.editor.getText().startsWith('@')); assert.equal(h.counts.submit.length, 0);
+      h.editor.handleInput('\r');
+      const expectedTextPrefix = prefix.slice(1);
+      if (prefix.includes('space')) {
+        await pause(180);
+        assert.equal(h.editor.getText(), '"space dir/file.txt" ', prefix);
+        assert.equal(h.editor.isShowingAutocomplete(), false, prefix);
+        assert.equal(h.counts.submit.length, 0);
+      } else {
+        for (let i = 0; i < 100 && !h.editor.isShowingAutocomplete(); i++) await pause(20);
+        assert.equal(h.editor.getText(), `${expectedTextPrefix}nested/`, prefix);
+        assert.equal(h.editor.isShowingAutocomplete(), true, `${prefix} directory follow-up`);
+        assert.equal(h.counts.submit.length, 0);
+        h.editor.handleInput('\r'); await pause(180);
+        assert.equal(h.editor.getText(), `${expectedTextPrefix}nested/leaf.txt `, `${prefix} child file`);
+        assert.equal(h.editor.isShowingAutocomplete(), false, `${prefix} child file closes list`);
+        assert.equal(h.counts.submit.length, 0);
+      }
     }
     const ignored = await native.getSuggestions(['@local'], 0, 6, { signal: new AbortController().signal });
     assert.equal(ignored, null, 'ignored local is excluded in unscoped search');

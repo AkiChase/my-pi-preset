@@ -1,8 +1,14 @@
 import { decodeKittyPrintable, getKeybindings, isKeyRelease, matchesKey, type AutocompleteProvider, type EditorComponent, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { interpose } from "../editor-handoff/index.ts";
 import { pathEditor, requestCapability, type FocusScreen } from "./compat.ts";
-import { atDirectory, atPrefix } from "./token.ts";
+import { atDirectory, atPrefix, applyRemovedTriggerView, isAutocompleteSeparator } from "./token.ts";
 import { ready, type Cell, type Lease } from "./provider.ts";
+
+function editorView(lease: Lease, lines: string[], line: number, col: number): { lines: string[]; cursorCol: number } {
+  const view = applyRemovedTriggerView(lease.removedTrigger, lines, line, col);
+  if (lease.removedTrigger && !view.trigger) lease.removedTrigger = undefined;
+  return view;
+}
 
 function slash(data: string): boolean {
   // Pi also supports xterm modifyOtherKeys; accept only its unmodified printable '/'.
@@ -14,7 +20,10 @@ function slash(data: string): boolean {
 }
 function cancelClosedRequest(lease: Lease): void {
   const editor = lease.editor;
-  if (editor && lease.provider && !editor.isShowingAutocomplete() && (lease.scheduled || lease.queries > 0 || lease.tabGeneration !== undefined)) lease.cancelRequest?.();
+  if (editor && lease.provider && !editor.isShowingAutocomplete() && (lease.scheduled || lease.queries > 0 || lease.tabGeneration !== undefined)) {
+    lease.cancelRequest?.();
+    lease.removedTrigger = undefined;
+  }
   lease.scheduled = false;
 }
 function invalidate(cell: Cell, lease: Lease): void { cell.revision++; lease.generation++; lease.tabGeneration = undefined; lease.pending = undefined; }
@@ -25,7 +34,15 @@ function inputWrapper(cell: Cell, lease: Lease, original: EditorComponent['handl
     // Copy is a native no-op: keep a pending provider request, but still retire
     // an enhancement microtask like every later input.
     const copy = getKeybindings().matches(data, 'tui.input.copy');
-    try { if (!copy) cancelClosedRequest(lease); } catch { cell.fail(); original.call(this, data); return; }
+    const paste = lease.paste || data.includes('\x1b[200~');
+    const isSlash = !paste && slash(data);
+    // Replaying setAutocompleteProvider clears Pi 1.11's removedTrigger; while continuing
+    // a removed-trigger token, let Editor reset its own debounce without clearing the trigger.
+    const continuesRemovedTrigger = !!lease.removedTrigger && !paste && !isKeyRelease(data) &&
+      !getKeybindings().matches(data, 'tui.select.cancel') && !matchesKey(data, 'escape') &&
+      (isSlash || (data.length === 1 && data >= ' ' && data !== '\x7f' &&
+        (lease.removedTrigger.inserted.startsWith('"') ? data !== '"' : !isAutocompleteSeparator(data))));
+    try { if (!copy && !continuesRemovedTrigger) cancelClosedRequest(lease); } catch { cell.fail(); original.call(this, data); return; }
     if (!copy) {
       lease.queryRevision++;
       cell.queryAllowed = !getKeybindings().matches(data, 'tui.select.cancel') && !matchesKey(data, 'escape');
@@ -33,10 +50,9 @@ function inputWrapper(cell: Cell, lease: Lease, original: EditorComponent['handl
     invalidate(cell, lease);
     const editor = lease.editor;
     const before = editor.getText(), cursor = editor.getCursor(), open = editor.isShowingAutocomplete();
-    const paste = lease.paste || data.includes('\x1b[200~');
     if (data.includes('\x1b[200~')) lease.paste = true;
-    const isSlash = !paste && slash(data);
-    if (!paste && getKeybindings().matches(data, 'tui.input.tab') && atPrefix(editor.getLines()[cursor.line] ?? '', cursor.col) !== undefined) lease.tabGeneration = lease.generation;
+    const beforeView = editorView(lease, editor.getLines(), cursor.line, cursor.col);
+    if (!paste && getKeybindings().matches(data, 'tui.input.tab') && atPrefix(beforeView.lines[cursor.line] ?? '', beforeView.cursorCol) !== undefined) lease.tabGeneration = lease.generation;
     lease.depth++;
     try { original.call(this, data); }
     finally { lease.depth--; if (data.includes('\x1b[201~')) lease.paste = false; }
@@ -44,13 +60,15 @@ function inputWrapper(cell: Cell, lease: Lease, original: EditorComponent['handl
     // so retirement/cancel can stop it before getSuggestions is ever invoked.
     if (!paste && !open && editor.getText() !== before) {
       const after = editor.getCursor();
-      if (atPrefix(editor.getLines()[after.line] ?? '', after.col) !== undefined) lease.scheduled = true;
+      const afterView = editorView(lease, editor.getLines(), after.line, after.col);
+      if (atPrefix(afterView.lines[after.line] ?? '', afterView.cursorCol) !== undefined) lease.scheduled = true;
     }
     if (!isSlash || open || !ready(cell, lease)) return;
     const afterCursor = editor.getCursor(), lines = editor.getLines();
+    const afterView = editorView(lease, lines, afterCursor.line, afterCursor.col);
     const offset = before.split('\n').slice(0, cursor.line).reduce((n, line) => n + line.length + 1, 0) + cursor.col;
     if (editor.getText() === before.slice(0, offset) + '/' + before.slice(offset) && afterCursor.line === cursor.line && afterCursor.col === cursor.col + 1 &&
-      atDirectory(lines, afterCursor.line, afterCursor.col) && !editor.isShowingAutocomplete()) lease.request?.();
+      atDirectory(afterView.lines, afterCursor.line, afterView.cursorCol) && !editor.isShowingAutocomplete()) lease.request?.();
   };
 }
 function mouseWrapper(cell: Cell, lease: Lease, original: NonNullable<EditorComponent['handleMouse']>) {
@@ -61,9 +79,12 @@ function mouseWrapper(cell: Cell, lease: Lease, original: NonNullable<EditorComp
     try { return original.call(this, event); } finally { lease.depth--; }
   };
 }
-function setterWrapper(cell: Cell, lease: Lease, original: (text: string) => void) {
+function setterWrapper(cell: Cell, lease: Lease, original: (text: string) => void, clearTrigger: boolean) {
   return function (this: EditorComponent, text: string) {
-    if (lease.editor && this === lease.editor && !cell.closed) { invalidate(cell, lease); lease.queryRevision++; cell.queryAllowed = true; }
+    if (lease.editor && this === lease.editor && !cell.closed) {
+      invalidate(cell, lease); lease.queryRevision++; cell.queryAllowed = true;
+      if (clearTrigger) lease.removedTrigger = undefined;
+    }
     original.call(this, text);
   };
 }
@@ -71,7 +92,7 @@ function providerSetter(cell: Cell, lease: Lease, original: (provider: Autocompl
   const wrapper = function (this: EditorComponent, provider: AutocompleteProvider) {
     original.call(this, provider);
     if (this === lease.editor) {
-      invalidate(cell, lease); lease.queryRevision++; lease.provider = provider;
+      invalidate(cell, lease); lease.queryRevision++; lease.removedTrigger = undefined; lease.provider = provider;
       // A later delegating setter may transform the provider before reaching us.
       // Replay this exact public argument at this layer, not through it twice.
       lease.providerOwner = this.setAutocompleteProvider;
@@ -98,7 +119,7 @@ export function decorate(cell: Cell, screen: FocusScreen, component: EditorCompo
       // public argument, not private registry/state, so cleanup preserves even later chains.
       try { lease.cancelRequest?.(); }
       catch { console.error('[at-path-completion] Native request cancellation failed.'); }
-      lease.scheduled = false; lease.provider = undefined; lease.providerOwner = undefined; lease.cancelRequest = undefined;
+      lease.scheduled = false; lease.removedTrigger = undefined; lease.provider = undefined; lease.providerOwner = undefined; lease.cancelRequest = undefined;
       lease.editor = undefined; lease.screen = undefined; lease.request = undefined;
       for (const restore of restores.splice(0).reverse()) {
         try { restore(); } catch { console.error('[at-path-completion] Editor cleanup failed; keeping inactive delegate.'); }
@@ -112,7 +133,7 @@ export function decorate(cell: Cell, screen: FocusScreen, component: EditorCompo
     if (component.handleMouse) restores.push(interpose(component, 'handleMouse', { writable: true, value: mouseWrapper(cell, lease, component.handleMouse) }));
     for (const key of ['setText', 'insertTextAtCursor'] as const) {
       const original = component[key];
-      if (original) restores.push(interpose(component, key, { writable: true, value: setterWrapper(cell, lease, original) }));
+      if (original) restores.push(interpose(component, key, { writable: true, value: setterWrapper(cell, lease, original, key === 'setText') }));
     }
   } catch (error) { lease.release(); throw error; }
   return lease;
