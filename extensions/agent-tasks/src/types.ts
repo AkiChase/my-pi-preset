@@ -265,8 +265,7 @@ export interface NotificationDetails {
   totalTokens: number;
   /**
    * Estimated cost in USD, from pi's per-message `usage.cost.total`. Always
-   * populated (0 when the model has no pricing); the renderer decides whether
-   * to show it, per the `showCost` setting.
+   * populated (0 when the model has no pricing); omitted visually when 0.
    */
   totalCost?: number;
   durationMs: number;

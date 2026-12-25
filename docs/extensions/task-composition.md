@@ -190,7 +190,7 @@ workflow 用脚本编排多步工作，可以调用 Agent，也可以不启动 A
 
 空输入框 Down 不可用时仍可用 `/tasks` 或 `Shift+Down`；第三方编辑器不一定支持这个增强。
 
-Task Panel 详情头部的费用以及 Agent 工具结果／通知中的费用展示，统一读取 `~/.pi/agent/cost-display.json` 的币种与汇率配置（见 [Status Bar 配置与限制](status-bar.md#配置与限制)）；面向模型的 `<estimated_cost_usd>` XML 保持 USD 不变。
+Task Panel 详情头部的费用以及 Agent 工具结果／通知中的费用默认在模型存在计价时展示，统一读取 `~/.pi/agent/cost-display.json` 的币种与汇率配置（见 [Status Bar 配置与限制](status-bar.md#配置与限制)）；面向模型的 `<estimated_cost_usd>` XML 保持 USD 不变。子 Agent 每次助手响应的用量与费用会实时通过 `pi.appendUsage()` 计入主会话（保留子 Agent 的实际 provider 与模型，不影响主会话上下文窗口占比）。
 
 ### 进程
 

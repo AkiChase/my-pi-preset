@@ -80,7 +80,7 @@ import {
   type Theme,
 } from "./activity.ts";
 import { renderWorkflowBody, renderWorkflowCard, renderWorkflowEntryCard } from "./ui/workflow-card.ts";
-import { getLifetimeCost, getLifetimeTotal, getSessionContextPercent, type LifetimeUsage, PendingUsagePool, toReportedUsage } from "./usage.ts";
+import { buildUsageRecord, getLifetimeCost, getLifetimeTotal, getSessionContextPercent, type LifetimeUsage, toReportedUsage } from "./usage.ts";
 import { decideWorkflowCollision, FOREIGN_WORKFLOW_TOOL_NAMES } from "./workflow/collisions.ts";
 import { WORKFLOW_ENTRY_TYPE, type WorkflowEntryData, workflowEntryData } from "./workflow/entry.ts";
 import { createWorkflowHost } from "./workflow/host.ts";
@@ -199,16 +199,14 @@ function getStatusLabel(status: string, error?: string): string {
 }
 
 /** Format a structured task notification matching Claude Code's <task-notification> XML. */
-function formatTaskNotification(record: AgentRecord, resultMaxLen: number, showCost = false): string {
+function formatTaskNotification(record: AgentRecord, resultMaxLen: number): string {
   const status = getStatusLabel(record.status, record.error);
   const durationMs = record.completedAt ? record.completedAt - record.startedAt : 0;
   const totalTokens = getLifetimeTotal(record.lifetimeUsage);
   const contextPercent = getSessionContextPercent(record.session);
   const ctxXml = contextPercent !== null ? `<context_percent>${Math.round(contextPercent)}</context_percent>` : "";
   const compactXml = record.compactionCount ? `<compactions>${record.compactionCount}</compactions>` : "";
-  // Only under `showCost`: this is LLM context, and a figure the orchestrator
-  // did not ask for is a figure it may start reporting unprompted.
-  const cost = showCost ? getLifetimeCost(record.lifetimeUsage) : 0;
+  const cost = getLifetimeCost(record.lifetimeUsage);
   const costXml = cost > 0 ? `<estimated_cost_usd>${cost.toFixed(4)}</estimated_cost_usd>` : "";
 
   const resultPreview = record.result
@@ -262,7 +260,6 @@ function renderSubagentResultBody(
   result: RenderedToolResult,
   theme: HostTheme,
   renderContext: { args: Record<string, unknown>; expanded: boolean; isPartial: boolean; isError: boolean },
-  showCost: boolean,
   costDisplay?: CostDisplayConfig,
 ) {
   const supplied = result.details as (AgentDetails & { runtimeLaunch?: unknown }) | undefined;
@@ -316,10 +313,8 @@ function renderSubagentResultBody(
       if (d.turnCount != null && d.turnCount > 0) parts.push(formatTurns(d.turnCount, d.maxTurns));
       if (d.toolUses > 0) parts.push(`${d.toolUses} tool use${d.toolUses === 1 ? "" : "s"}`);
       if (d.tokens) parts.push(d.tokens);
-      if (showCost) {
-        const costText = formatCost(d.cost ?? 0, costDisplay);
-        if (costText) parts.push(costText);
-      }
+      const costText = formatCost(d.cost ?? 0, costDisplay);
+      if (costText) parts.push(costText);
       return parts.map(part => fgPreservingNestedStyles(theme, "dim", part)).join(" " + theme.fg("dim", "·") + " ");
     };
 
@@ -544,10 +539,8 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     if (d.turnCount > 0) stats.push(formatTurns(d.turnCount, d.maxTurns));
     if (d.toolUses > 0) stats.push(`${d.toolUses} tool use${d.toolUses === 1 ? "" : "s"}`);
     if (d.totalTokens > 0) stats.push(formatTokens(d.totalTokens));
-    if (showCost) {
-      const costText = formatCost(d.totalCost ?? 0, costDisplay);
-      if (costText) stats.push(costText);
-    }
+    const costText = formatCost(d.totalCost ?? 0, costDisplay);
+    if (costText) stats.push(costText);
     const result = cleanNotificationText(d.resultPreview);
     const outputFile = d.outputFile ? cleanNotificationText(d.outputFile) : undefined;
     const body = (expanded: boolean) => component(width => {
@@ -583,15 +576,13 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       // one source, so the total can never disagree with the rows above it.
       if (all.length === 1) return renderSubagentNotification(d, options, theme);
       const group = new Container();
-      if (showCost) {
-        const total = formatCost(all.reduce((sum, a) => sum + (a.totalCost ?? 0), 0), costDisplay);
-        if (total) {
-          const tokens = all.reduce((sum, a) => sum + a.totalTokens, 0);
-          group.addChild(component(width => {
-            const pad = width > options.outputPad ? Math.max(0, options.outputPad) : 0;
-            return wrap(`${all.length} agents · ${formatTokens(tokens)} · ${total}`, width - pad).map(row => " ".repeat(pad) + theme.fg("muted", row));
-          }));
-        }
+      const total = formatCost(all.reduce((sum, a) => sum + (a.totalCost ?? 0), 0), costDisplay);
+      if (total) {
+        const tokens = all.reduce((sum, a) => sum + a.totalTokens, 0);
+        group.addChild(component(width => {
+          const pad = width > options.outputPad ? Math.max(0, options.outputPad) : 0;
+          return wrap(`${all.length} agents · ${formatTokens(tokens)} · ${total}`, width - pad).map(row => " ".repeat(pad) + theme.fg("muted", row));
+        }));
       }
       for (const agent of all) group.addChild(renderSubagentNotification(agent, options, theme));
       return group;
@@ -644,23 +635,8 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
   // ---- Agent activity tracking + widget ----
   const agentActivity = new Map<string, AgentActivity>();
 
-  // ---- Usage reporting (both off by default; see SubagentsSettings) ----
-  /** Attach subagent spend to tool results, so the parent session counts it. */
-  let reportUsage = false;
-  function isReportUsageEnabled(): boolean { return reportUsage; }
-  function setReportUsage(b: boolean): void {
-    reportUsage = b;
-    // Whatever accumulated while it was on is stale the moment it goes off:
-    // draining it later would bill the parent for a window the user opted out
-    // of, in one lump, on some unrelated later tool call.
-    if (!b) pendingUsage.drain();
-  }
-  /** Show `~$X` next to token counts in the subagent surfaces. */
-  let showCost = false;
+  // Cost display config (currency/rate from cost-display.json).
   let costDisplay: CostDisplayConfig = loadCostDisplayConfig().config;
-  function isShowCostEnabled(): boolean { return showCost; }
-  function setShowCost(b: boolean): void { showCost = b; }
-  const pendingUsage = new PendingUsagePool();
 
   // ---- Cancellable pending notifications ----
   // Holds notifications briefly so agent_manage can cancel them
@@ -703,7 +679,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     // Messages sent before the run ended reach the model before its completion.
     delivery.flush(record.id);
 
-    const notification = formatTaskNotification(record, 500, showCost);
+    const notification = formatTaskNotification(record, 500);
     const footer = record.outputFile ? `\nFull transcript available at: ${record.outputFile}` : '';
 
     pi.sendMessage<NotificationDetails>({
@@ -751,7 +727,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
         if (unconsumed.length === 0) return;
 
         for (const member of unconsumed) delivery.flush(member.id);
-        const notifications = unconsumed.map(r => formatTaskNotification(r, 300, showCost)).join('\n\n');
+        const notifications = unconsumed.map(r => formatTaskNotification(r, 300)).join('\n\n');
         const label = partial
           ? `${unconsumed.length} agent(s) finished (partial — others still running)`
           : `${unconsumed.length} agent(s) finished`;
@@ -805,8 +781,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     // to a consumer, so `usage.cost.total` and `usage.cacheRead` are where a
     // listener already expects them and anything pi adds to `Usage` arrives
     // without a change here. Omitted when nothing was spent, so "spent nothing"
-    // and "never ran" stay distinguishable. Ungated by `showCost`: that setting
-    // governs what a human is shown, not what the event carries.
+    // and "never ran" stay distinguishable.
     //
     // `tokens` above is the other convention, kept as it shipped: a flat view
     // model like pi's own `SessionStats`, carrying the DISPLAY total, which
@@ -873,12 +848,18 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       tokensBefore: info.tokensBefore,
       compactionCount: record.compactionCount,
     });
-  }, (_record, usage) => {
-    // Every assistant message from every agent — nested included, exactly once.
-    // Parked here until a tool result can carry it back to the parent session;
-    // see `PendingUsagePool`. Skipped entirely when the feature is off, so no
-    // pool grows in a session that will never drain it.
-    if (active() && reportUsage) pendingUsage.add(usage);
+  }, (record, usage, meta) => {
+    // Every assistant message from every agent — nested, workflow, and RPC
+    // included, exactly once. Append directly to the parent session via
+    // pi.appendUsage() so footer, /cost, and /session reflect spend in real time
+    // without waiting for a later tool result.
+    if (!active()) return;
+    const entry = buildUsageRecord(usage, meta, {
+      provider: record.session?.model?.provider,
+      model: record.session?.model?.id ?? record.executionConfig?.model ?? record.invocation?.modelId,
+      note: record.type,
+    });
+    if (entry) safely(() => pi.appendUsage?.(entry));
   }, options.managerDependencies);
 
   const delivery = createParentDelivery({ manager, coordinator, pi, active, owns: isTopLevelAgent,
@@ -1032,8 +1013,6 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
           setWorkflowsEnabled: setWorkflowsEnabled,
           setMaxSubagentDepth: setMaxSubagentDepth,
           setFallbackSubagent: setFallbackSubagent,
-          setReportUsage,
-          setShowCost,
         },
         (event, payload) => pi.events.emit(event, payload),
         ctx.cwd,
@@ -1204,7 +1183,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       clearTimeout(batchFinalizeTimer); batchFinalizeTimer = undefined;
       safely(() => unregisterSource?.()); unregisterSource = undefined;
       safely(() => offStopped()); safely(() => agentSource.dispose());
-      workflowTasks.clear(); agentActivity.clear(); observedStops.clear(); pendingUsage.drain();
+      workflowTasks.clear(); agentActivity.clear(); observedStops.clear();
       if (ownsManagerRegistry && (globalThis as any)[MANAGER_KEY] === registryEntry) delete (globalThis as any)[MANAGER_KEY];
     },
   });
@@ -1441,8 +1420,6 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       setWorkflowsEnabled: setWorkflowsEnabled,
       setMaxSubagentDepth: setMaxSubagentDepth,
       setFallbackSubagent: setFallbackSubagent,
-      setReportUsage,
-      setShowCost,
     },
     (event, payload) => pi.events.emit(event, payload),
     activeCwd,
@@ -1461,7 +1438,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       return {
         identity: SUBAGENT_TOOL_NAMES.AGENT,
         summary: detail,
-        ...(result ? { body: renderSubagentResultBody(result, theme, context, showCost, costDisplay) } : {}),
+        ...(result ? { body: renderSubagentResultBody(result, theme, context, costDisplay) } : {}),
       };
     },
   );
@@ -2017,10 +1994,8 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       const durationMs = (record.completedAt ?? Date.now()) - record.startedAt;
       const statsParts = [`${record.toolUses} tool use${record.toolUses === 1 ? "" : "s"}`];
       if (tokenText) statsParts.push(tokenText);
-      if (showCost) {
-        const costText = formatCost(getLifetimeCost(record.lifetimeUsage), costDisplay);
-        if (costText) statsParts.push(costText);
-      }
+      const costText = formatCost(getLifetimeCost(record.lifetimeUsage), costDisplay);
+      if (costText) statsParts.push(costText);
       return textResult(
         `${fallbackNote}Agent completed in ${formatMs(durationMs)} (${statsParts.join(", ")})${getForegroundOutcomeNote(record.status)}.\n\n` +
         (record.result?.trim() || "No output."),
@@ -2029,44 +2004,32 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     },
   });
   /**
-   * Wrap a tool so its results carry back whatever subagent spend the parent
-   * session has not been told about yet (see `PendingUsagePool`).
-   *
-   * Pi copies `AgentToolResult.usage` onto the persisted tool-result message and
-   * folds it into `getSessionStats()`, which is what the footer, the statusline
-   * and `/cost` read — so this is the whole of "report usage to the parent".
-   *
-   * Nothing is attached to a call with no tool-call id: no real parent-session
-   * tool result exists to persist the usage against, so leave it pending for the
-   * next model-visible result.
+   * Wrap a tool so execution is fenced to the active session lifecycle and
+   * tracked for shutdown draining.
    */
-  function withUsageReporting<T extends { execute: (...args: any[]) => any }>(tool: T): T {
+  function withActiveOwnership<T extends { execute: (...args: any[]) => any }>(tool: T): T {
     return {
       ...tool,
       execute: async (toolCallId: string | undefined, ...rest: any[]) => {
         assertActive();
         const result = await own<Awaited<ReturnType<T["execute"]>>>(() => tool.execute(toolCallId, ...rest));
         assertActive();
-        if (!reportUsage || !toolCallId) return result;
-        const usage = pendingUsage.drain();
-        return usage ? { ...result, usage } : result;
+        return result;
       },
     };
   }
-  options.onManagementResult?.((id, input) => {
+  options.onManagementResult?.((_id, input) => {
     assertActive();
     // agent_manage wait holds messages of the waited execution; return them with it.
     const meta = input.details.runtimeTask;
-    let result = input;
     if (meta.action === "wait" && meta.task_type === "subagent" && meta.task_id && meta.run_id) {
       const held = delivery.take({ taskId: meta.task_id, runId: meta.run_id });
-      if (held.length) result = { ...input, content: [...input.content, { type: "text" as const, text: formatHeldMessages(held).trimStart() }] };
+      if (held.length) return { ...input, content: [...input.content, { type: "text" as const, text: formatHeldMessages(held).trimStart() }] };
     }
-    const usage = reportUsage && id ? pendingUsage.drain() : undefined;
-    return usage ? { ...result, usage } : result;
+    return input;
   });
-  function registerToolReportingUsage(tool: any): void {
-    pi.registerTool(withUsageReporting(tool));
+  function registerOwnedTool(tool: any): void {
+    pi.registerTool(withActiveOwnership(tool));
   }
 
   /** Append messages a foreground wait held to that call's result text. */
@@ -2083,7 +2046,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       },
     };
   }
-  const registeredAgentTool = withUsageReporting(withHeldMessages(agentTool));
+  const registeredAgentTool = withActiveOwnership(withHeldMessages(agentTool));
   pi.registerTool(registeredAgentTool);
 
   // ---- Workflow tool ----
@@ -2353,7 +2316,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     },
   });
 
-  if (isWorkflowsEnabled()) pi.registerTool(withUsageReporting(workflowTool));
+  if (isWorkflowsEnabled()) pi.registerTool(withActiveOwnership(workflowTool));
 
   /**
    * Act on {@link decideWorkflowCollision} — the half that needs the host.
@@ -2510,10 +2473,8 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       const contextPercent = getSessionContextPercent(record.session);
       const statsParts = [`Tool use${record.toolUses === 1 ? "" : "s"}: ${record.toolUses}`];
       if (tokens) statsParts.push(tokens);
-      if (showCost) {
-        const costText = formatCost(getLifetimeCost(record.lifetimeUsage), costDisplay);
-        if (costText) statsParts.push(`Cost: ${costText}`);
-      }
+      const costText = formatCost(getLifetimeCost(record.lifetimeUsage), costDisplay);
+      if (costText) statsParts.push(`Cost: ${costText}`);
       if (contextPercent !== null) statsParts.push(`Context: ${Math.round(contextPercent)}%`);
       if (record.compactionCount) statsParts.push(`Compactions: ${record.compactionCount}`);
       statsParts.push(`Duration: ${duration}`);
@@ -2565,17 +2526,15 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
     const contextPercent = getSessionContextPercent(record.session);
     const stateParts: string[] = [];
     if (tokens) stateParts.push(tokens);
-    if (showCost) {
-      const costText = formatCost(getLifetimeCost(record.lifetimeUsage), costDisplay);
-      if (costText) stateParts.push(costText);
-    }
+    const costText = formatCost(getLifetimeCost(record.lifetimeUsage), costDisplay);
+    if (costText) stateParts.push(costText);
     stateParts.push(`${record.toolUses} tool ${record.toolUses === 1 ? "use" : "uses"}`);
     if (contextPercent !== null) stateParts.push(`context ${Math.round(contextPercent)}% full`);
     if (record.compactionCount) stateParts.push(`${record.compactionCount} compaction${record.compactionCount === 1 ? "" : "s"}`);
     return `Current state: ${stateParts.join(" · ")}`;
   }
 
-  registerToolReportingUsage(withHeldMessages(defineTool({
+  registerOwnedTool(withHeldMessages(defineTool({
     name: SUBAGENT_TOOL_NAMES.STEER,
     label: "subagent_message",
     description: "Send guidance or a question to a currently running agent; delivery does not confirm processing.",
@@ -3186,8 +3145,6 @@ Write the file using the write tool. Only write the file, nothing else.`;
       // explicit configuration — which then fails loudly if general-purpose later
       // goes away. undefined is dropped by JSON.stringify.
       fallbackSubagent: getFallbackSubagent(),
-      reportUsage: isReportUsageEnabled(),
-      showCost: isShowCostEnabled(),
     } satisfies SubagentsSettings;
   }
 
@@ -3323,22 +3280,6 @@ Write the file using the write tool. Only write the file, nothing else.`;
           currentValue: isWorktreeIsolationEnabled() ? "on" : "off",
           values: ["on", "off"],
         },
-        {
-          id: "reportUsage",
-          label: "Report usage to session",
-          description:
-            "Add subagent tokens and cost to this session's own totals, so pi's footer and /cost stop reading a delegating session as nearly free. Reported on the next tool result (agents that finish in the background are counted on the one after). Context-window % is unaffected.",
-          currentValue: isReportUsageEnabled() ? "on" : "off",
-          values: ["on", "off"],
-        },
-        {
-          id: "showCost",
-          label: "Show cost",
-          description:
-            "Show an estimated `~$0.0042` beside subagent token counts in the widget, Task Panel, results and notifications. Priced by pi from the model's rates — omitted entirely for a model it has no rates for.",
-          currentValue: isShowCostEnabled() ? "on" : "off",
-          values: ["on", "off"],
-        },
 
       ];
     }
@@ -3444,19 +3385,6 @@ Write the file using the write tool. Only write the file, nothing else.`;
           ctx,
           `Worktree isolation ${enabled ? "enabled" : "disabled"}. Tool parameter updates on next pi session.`,
         );
-      } else if (id === "reportUsage") {
-        const enabled = value === "on";
-        setReportUsage(enabled);
-        notifyApplied(
-          ctx,
-          enabled
-            ? "Subagent usage now counted in this session's totals"
-            : "Subagent usage no longer counted in this session's totals",
-        );
-      } else if (id === "showCost") {
-        const enabled = value === "on";
-        setShowCost(enabled);
-        notifyApplied(ctx, `Cost display ${enabled ? "enabled" : "disabled"}`);
       }
     }
 

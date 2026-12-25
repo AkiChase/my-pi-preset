@@ -715,9 +715,16 @@ void it("actual new/resume runner forwards IDs, host duration and failure withou
 void it("own request snapshots follow actual new/resume usage events, retain while pending and never infer from lifetime", async () => {
   const f = fixture(), coordinator = new TaskCoordinator();
   const { createAgentTaskSource } = await import("../src/source.ts");
-  const { getLifetimeTotal, toReportedUsage, PendingUsagePool } = await import("../src/usage.ts");
-  const reported = new PendingUsagePool();
-  const manager = new AgentManager(undefined, 1, undefined, undefined, (_record, usage) => reported.add(usage), {
+  const { buildUsageRecord, getLifetimeTotal } = await import("../src/usage.ts");
+  const reported: NonNullable<ReturnType<typeof buildUsageRecord>>[] = [];
+  const manager = new AgentManager(undefined, 1, undefined, undefined, (record, usage, meta) => {
+    const entry = buildUsageRecord(usage, meta, {
+      provider: record.session?.model?.provider,
+      model: record.session?.model?.id ?? record.executionConfig?.model ?? record.invocation?.modelId,
+      note: record.type,
+    });
+    if (entry) reported.push(entry);
+  }, {
     runAgent: (ctx, type, prompt, options) => runAgent(ctx, type, prompt, options, f.deps),
   });
   const source = createAgentTaskSource(manager, coordinator, new Map());
@@ -742,10 +749,11 @@ void it("own request snapshots follow actual new/resume usage events, retain whi
     await manager.waitForAll();
     assert.equal(source.list()[0]!.stats.latestRequest, undefined, "no usage is unknown even after a run completes");
     assert.deepEqual(source.list()[0]!.stats.cumulativeUsage, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
-    assert.equal(reported.drain(), undefined);
+    assert.equal(reported.length, 0);
     f.session.prompt = async () => { emit({ input: 0, output: 0 }); };
     manager.resumeRun(id, "measured zero"); await manager.waitForAll();
     assert.deepEqual(source.list()[0]!.stats.latestRequest, { input: 0, output: 0 });
+    assert.equal(reported.length, 0, "all-zero usage does not produce a UsageEntry");
     assert.ok(Object.isFrozen(manager.getRecord(id)!.latestRequestUsage));
     f.session.prompt = async () => {
       emit(first);
@@ -770,7 +778,12 @@ void it("own request snapshots follow actual new/resume usage events, retain whi
     assert.deepEqual(final.stats.cumulativeUsage, { input: 53_000, output: 3374, cacheRead: 433_100, cacheWrite: 86_100 });
     assert.equal(record.compactionCount, 1);
     assert.equal(getLifetimeTotal(record.lifetimeUsage), 142_474, "legacy lifetime total still excludes cacheRead");
-    assert.deepEqual(reported.drain(), toReportedUsage(record.lifetimeUsage), "parent billing retains all categories exactly once");
+    assert.equal(reported.length, 2, "each billed assistant message appends its own UsageEntry");
+    assert.deepEqual(reported.map(r => ({ kind: r.kind, provider: r.provider, model: r.model, note: r.note, total: r.usage.cost.total })), [
+      { kind: "subagent", provider: "offline", model: "fixture", note: "general-purpose", total: 0.02 },
+      { kind: "subagent", provider: "offline", model: "fixture", note: "general-purpose", total: 0.03 },
+    ]);
+    assert.equal(reported.reduce((sum, r) => sum + r.usage.cacheRead, 0), 433_100, "parent billing retains cacheRead across messages");
     f.session.prompt = async () => { emit({ input: 40, output: 5, cacheRead: 0, cacheWrite: 0 }); };
     manager.resumeRun(id, "uncached resume"); await manager.waitForAll();
     assert.deepEqual(source.list()[0]!.stats.latestRequest, { input: 40, output: 5 });

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import type { ExtensionAPI, ExtensionContext, Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { createEventBus } from "@earendil-works/pi-coding-agent";
+import { createEventBus, SessionManager } from "@earendil-works/pi-coding-agent";
 import widgetDisplay from "../shared/widget-display/owner.ts";
 import statusBar, { tpsColor, ttftColor } from "../status-bar.ts";
 
@@ -263,6 +263,62 @@ void it("renders status-bar cost and empty placeholder using cost-display.json",
 			assert.match(stripTerminalSequences(usageLine(priced)), /¥1\.40/);
 		} finally {
 			priced.dispose();
+		}
+	} finally {
+		if (prev === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = prev;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+void it("sums real SessionManager.appendUsage subagent entries into status-bar tokens and cost", () => {
+	const dir = mkdtempSync(join(tmpdir(), "status-bar-subagent-usage-"));
+	const prev = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = dir;
+	try {
+		const sm = SessionManager.inMemory("/tmp/status-bar-subagent-usage");
+		sm.appendMessage({
+			role: "assistant",
+			api: "openai-responses",
+			provider: "main-provider",
+			model: "main-model",
+			timestamp: 1,
+			stopReason: "stop",
+			content: [],
+			usage: {
+				input: 1000,
+				output: 200,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 1200,
+				cost: { input: 0.05, output: 0.05, cacheRead: 0, cacheWrite: 0, total: 0.1 },
+			},
+		});
+		sm.appendUsage(
+			"subagent",
+			"mp-chat",
+			"step-5-working",
+			{
+				input: 3000,
+				output: 500,
+				cacheRead: 2000,
+				cacheWrite: 1000,
+				totalTokens: 6500,
+				cost: { input: 0.1, output: 0.1, cacheRead: 0.02, cacheWrite: 0.03, total: 0.25 },
+			},
+			"Explore",
+		);
+		const branch = sm.getBranch();
+		const f = fixture(branch as unknown as Entry[], branch as unknown as Entry[]);
+		try {
+			const line = stripTerminalSequences(usageLine(f));
+			assert.match(line, /↑4\.0k/);
+			assert.match(line, /↓700/);
+			assert.match(line, /R2\.0k/);
+			assert.match(line, /W1\.0k/);
+			assert.match(line, /\$0\.350/);
+		} finally {
+			f.dispose();
 		}
 	} finally {
 		if (prev === undefined) delete process.env.PI_CODING_AGENT_DIR;

@@ -28,7 +28,7 @@ function deferred<T>() {
 const tick = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 
-async function factory(settings: Record<string, unknown> = {}, extra: AgentManagerDependencies = {}, host: { send?: (message: { customType: string; content: unknown; details?: NotificationDetails }) => void; exec?: ExtensionAPI["exec"]; flag?: string; localLifecycle?: boolean; onEvent?: (name: string) => void; customAgent?: boolean; ui?: ExtensionToolContext["ui"]; beforeStart?: (coordinator: TaskCoordinator, lifecycle: TaskLifecycle, rootSessionFile: string) => void; onSource?: (source: import("../../task-ui/types.ts").TaskSource, lifecycle: TaskLifecycle) => void } = {}) {
+async function factory(settings: Record<string, unknown> = {}, extra: AgentManagerDependencies = {}, host: { send?: (message: { customType: string; content: unknown; details?: NotificationDetails }) => void; appendUsage?: (record: import("@earendil-works/pi-coding-agent").UsageRecord) => void; exec?: ExtensionAPI["exec"]; flag?: string; localLifecycle?: boolean; onEvent?: (name: string) => void; customAgent?: boolean; ui?: ExtensionToolContext["ui"]; beforeStart?: (coordinator: TaskCoordinator, lifecycle: TaskLifecycle, rootSessionFile: string) => void; onSource?: (source: import("../../task-ui/types.ts").TaskSource, lifecycle: TaskLifecycle) => void } = {}) {
   const root = mkdtempSync(join(tmpdir(), "agent-tool-waits-")), sessionId = basename(root), cwd = join(root, "cwd"), config = join(root, "agent"), rootSessionFile = join(root, "root.jsonl");
   mkdirSync(cwd); mkdirSync(config); writeFileSync(rootSessionFile, "");
   writeFileSync(join(config, "agent-tasks.json"), JSON.stringify({ outputTranscript: true, defaultJoinMode: "async", ...settings }));
@@ -42,6 +42,7 @@ async function factory(settings: Record<string, unknown> = {}, extra: AgentManag
   const commands = new Map<string, Parameters<ExtensionAPI["registerCommand"]>[1]>();
   const handlers = new Map<string, ((...args: unknown[]) => unknown)[]>();
   const entries: string[] = [];
+  const usageRecords: import("@earendil-works/pi-coding-agent").UsageRecord[] = [];
   const rpcReplies: { name: string; value: unknown }[] = [];
   const bus = new Map<string, Set<(data: unknown) => void>>();
   const events = {
@@ -86,7 +87,9 @@ async function factory(settings: Record<string, unknown> = {}, extra: AgentManag
     registerMessageRenderer() {}, registerEntryRenderer() {}, registerFlag() {},
     registerCommand(name: string, command: Parameters<ExtensionAPI["registerCommand"]>[1]) { commands.set(name, command); },
     on(name: string, handler: (...args: unknown[]) => unknown) { const list = handlers.get(name) ?? []; list.push(handler); handlers.set(name, list); },
-    events, appendEntry(type: string) { entries.push(type); }, sendMessage(message: typeof notices[number]) { host.send?.(message); notices.push(message); },
+    events, appendEntry(type: string) { entries.push(type); },
+    appendUsage(record: import("@earendil-works/pi-coding-agent").UsageRecord) { host.appendUsage?.(record); usageRecords.push(record); },
+    sendMessage(message: typeof notices[number]) { host.send?.(message); notices.push(message); },
     exec: host.exec, getFlag: () => host.flag, getAllTools: () => [], getActiveTools: () => [],
   } as unknown as ExtensionAPI;
   const coordinator = new TaskCoordinator(), lifecycle = new TaskLifecycle(coordinator);
@@ -113,7 +116,7 @@ async function factory(settings: Record<string, unknown> = {}, extra: AgentManag
   };
   const execute = (name: string, params: Record<string, unknown>, signal?: AbortSignal, call: { id: string | undefined } = { id: "offline-call" }) => tools.get(name)!.execute(call.id!, completeToolCall(tools.get(name)!.parameters, params), signal, () => { throw new Error("inline renderer failed"); }, ctx);
   const artifactDir = sessionTaskDir(cwd, sessionId);
-  return { coordinator, lifecycle, source, calls, events, rpcReplies, entries, commands,
+  return { coordinator, lifecycle, source, calls, events, rpcReplies, entries, usageRecords, commands,
     rpc: (value: unknown) => events.emit("subagents:rpc:spawn", value),
     shutdownHandlers: () => handlers.get("session_shutdown")!.length, tools, resumes, notices, execute, ctx, registry, root,
     input: (text: string) => handlers.get("input")![0]!({ text, source: "interactive" }, ctx),
@@ -1043,22 +1046,67 @@ void it("actual RPC agent_id interoperates with task_manage without old tool ali
   } finally { await f.close(); }
 });
 
-void it("registered task_manage carries pending subagent usage once and leaves disabled accounting empty", async () => {
-  for (const reportUsage of [true, false]) {
-    const f = await factory({ reportUsage });
-    try {
-      await f.start(true);
-      const id = f.calls[0]!.options.agentId!;
-      f.calls[0]!.options.onAssistantUsage?.({ input: 3, output: 5, cacheRead: 0, cacheWrite: 0, cost: 0.02 });
-      const running = await f.execute("agent_manage", { action: "status", agent_id: id});
-      assert.equal(running.usage?.input, reportUsage ? 3 : undefined);
-      assert.equal(running.usage?.output, reportUsage ? 5 : undefined);
-      assert.equal((await f.execute("agent_manage", { action: "status", agent_id: id})).usage, undefined);
-      assert.notEqual(f.registry.getRecord(id)?.resultConsumed, true, "usage reporting does not consume a running result");
-      f.calls[0]!.finish("usage answer"); await tick();
-      assert.match(text(await f.execute("agent_manage", { action: "wait", agent_id: id})), /usage answer/);
-    } finally { await f.close(); }
-  }
+void it("reports subagent usage immediately via pi.appendUsage without duplicating on toolResult and ignores legacy flags", async () => {
+  const f = await factory({ reportUsage: false, showCost: false });
+  try {
+    await f.start(true);
+    const id = f.calls[0]!.options.agentId!;
+    f.calls[0]!.options.onAssistantUsage?.(
+      { input: 3, output: 5, cacheRead: 10, cacheWrite: 2, cost: 0.02 },
+      {
+        provider: "mp-chat",
+        model: "step-5-working",
+        usage: {
+          input: 3,
+          output: 5,
+          cacheRead: 10,
+          cacheWrite: 2,
+          totalTokens: 20,
+          cost: { input: 0.004, output: 0.01, cacheRead: 0.002, cacheWrite: 0.004, total: 0.02 },
+        },
+      },
+    );
+    // Recorded immediately without waiting for any subsequent tool call.
+    assert.equal(f.usageRecords.length, 1);
+    assert.deepEqual(f.usageRecords[0], {
+      kind: "subagent",
+      provider: "mp-chat",
+      model: "step-5-working",
+      note: "general-purpose",
+      usage: {
+        input: 3,
+        output: 5,
+        cacheRead: 10,
+        cacheWrite: 2,
+        totalTokens: 20,
+        cost: { input: 0.004, output: 0.01, cacheRead: 0.002, cacheWrite: 0.004, total: 0.02 },
+      },
+    });
+    // Zero usage does not emit an empty UsageEntry.
+    f.calls[0]!.options.onAssistantUsage?.({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 });
+    assert.equal(f.usageRecords.length, 1);
+    // Tool results carry no duplicate usage payload.
+    const running = await f.execute("agent_manage", { action: "status", agent_id: id });
+    assert.equal(running.usage, undefined);
+    assert.notEqual(f.registry.getRecord(id)?.resultConsumed, true, "usage reporting does not consume a running result");
+    f.calls[0]!.finish("usage answer"); await tick(); await pause(260);
+    assert.equal(f.notices.length, 1);
+    assert.match(String(f.notices[0]!.content), /<estimated_cost_usd>0\.0200<\/estimated_cost_usd>/);
+    const fetched = await f.execute("agent_manage", { action: "output", agent_id: id });
+    assert.match(text(fetched), /Cost: ~\$0\.02/);
+    assert.equal(fetched.usage, undefined);
+  } finally { await f.close(); }
+
+  // A throwing appendUsage sink must not break subagent execution or cleanup.
+  const failing = await factory({}, {}, { appendUsage() { throw new Error("usage sink failed"); } });
+  try {
+    await failing.start(true);
+    const id = failing.calls[0]!.options.agentId!;
+    failing.calls[0]!.options.onAssistantUsage?.({ input: 10, output: 2, cacheRead: 0, cacheWrite: 0, cost: 0.01 });
+    failing.calls[0]!.finish("survived sink error"); await tick();
+    const done = await failing.execute("agent_manage", { action: "wait", agent_id: id });
+    assert.match(text(done), /survived sink error/);
+  } finally { await failing.close(); }
 });
 
 void it("registered workflow pause owner -> wait/stop drains worker and host without stopping independent sibling", { timeout: 10_000 }, async () => {

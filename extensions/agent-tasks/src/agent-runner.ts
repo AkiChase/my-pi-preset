@@ -474,7 +474,7 @@ export interface RunOptions {
    * We never price anything ourselves; every dollar figure this extension shows
    * or reports traces back to this field.
    */
-  onAssistantUsage?: (usage: LifetimeUsage) => void;
+  onAssistantUsage?: (usage: LifetimeUsage, meta?: import("./usage.ts").AssistantUsageMeta) => void;
   /**
    * Called when the session successfully compacts. `tokensBefore` is upstream's
    * pre-compaction context size estimate. Aborted compactions don't fire.
@@ -1205,14 +1205,36 @@ export async function runAgent(
         options.onToolActivity?.({ type: "end", toolName: event.toolName, toolCallId: event.toolCallId, durationMs: event.durationMs, isError: event.isError });
       }
       if (event.type === "message_end" && event.message.role === "assistant") {
-        const u = (event.message as any).usage;
-        if (u) options.onAssistantUsage?.({
-          input: u.input ?? 0,
-          output: u.output ?? 0,
-          cacheWrite: u.cacheWrite ?? 0,
-          cacheRead: u.cacheRead ?? 0,
-          cost: u.cost?.total ?? 0,
-        });
+        const msg = event.message as any;
+        const u = msg.usage;
+        if (u) {
+          const input = u.input ?? 0;
+          const output = u.output ?? 0;
+          const cacheWrite = u.cacheWrite ?? 0;
+          const cacheRead = u.cacheRead ?? 0;
+          const costTotal = u.cost?.total ?? 0;
+          options.onAssistantUsage?.(
+            { input, output, cacheWrite, cacheRead, cost: costTotal },
+            {
+              provider: typeof msg.provider === "string" ? msg.provider : session.model?.provider,
+              model: typeof msg.model === "string" ? msg.model : session.model?.id,
+              usage: {
+                input,
+                output,
+                cacheRead,
+                cacheWrite,
+                totalTokens: u.totalTokens ?? (input + output + cacheRead + cacheWrite),
+                cost: {
+                  input: u.cost?.input ?? 0,
+                  output: u.cost?.output ?? 0,
+                  cacheRead: u.cost?.cacheRead ?? 0,
+                  cacheWrite: u.cost?.cacheWrite ?? 0,
+                  total: costTotal,
+                },
+              },
+            },
+          );
+        }
       }
       if (event.type === "compaction_end" && !event.aborted && event.result) {
         options.onCompaction?.({ reason: event.reason, tokensBefore: event.result.tokensBefore });
@@ -1325,7 +1347,7 @@ export async function resumeAgent(
     onToolActivity?: (activity: ToolActivity) => void;
     onTurnEnd?: (turnCount: number) => void;
     maxTurns?: number;
-    onAssistantUsage?: (usage: LifetimeUsage) => void;
+    onAssistantUsage?: (usage: LifetimeUsage, meta?: import("./usage.ts").AssistantUsageMeta) => void;
     onCompaction?: (info: { reason: "manual" | "threshold" | "overflow"; tokensBefore: number }) => void;
     signal?: AbortSignal;
   } = {},
@@ -1363,14 +1385,36 @@ export async function resumeAgent(
           if (event.type === "tool_execution_start") options.onToolActivity?.({ type: "start", toolName: event.toolName, toolCallId: event.toolCallId });
           if (event.type === "tool_execution_end") options.onToolActivity?.({ type: "end", toolName: event.toolName, toolCallId: event.toolCallId, durationMs: event.durationMs, isError: event.isError });
           if (event.type === "message_end" && event.message.role === "assistant") {
-            const u = (event.message as any).usage;
-            if (u) options.onAssistantUsage?.({
-              input: u.input ?? 0,
-              output: u.output ?? 0,
-              cacheWrite: u.cacheWrite ?? 0,
-              cacheRead: u.cacheRead ?? 0,
-              cost: u.cost?.total ?? 0,
-            });
+            const msg = event.message as any;
+            const u = msg.usage;
+            if (u) {
+              const input = u.input ?? 0;
+              const output = u.output ?? 0;
+              const cacheWrite = u.cacheWrite ?? 0;
+              const cacheRead = u.cacheRead ?? 0;
+              const costTotal = u.cost?.total ?? 0;
+              options.onAssistantUsage?.(
+                { input, output, cacheWrite, cacheRead, cost: costTotal },
+                {
+                  provider: typeof msg.provider === "string" ? msg.provider : session.model?.provider,
+                  model: typeof msg.model === "string" ? msg.model : session.model?.id,
+                  usage: {
+                    input,
+                    output,
+                    cacheRead,
+                    cacheWrite,
+                    totalTokens: u.totalTokens ?? (input + output + cacheRead + cacheWrite),
+                    cost: {
+                      input: u.cost?.input ?? 0,
+                      output: u.cost?.output ?? 0,
+                      cacheRead: u.cost?.cacheRead ?? 0,
+                      cacheWrite: u.cost?.cacheWrite ?? 0,
+                      total: costTotal,
+                    },
+                  },
+                },
+              );
+            }
           }
           if (event.type === "compaction_end" && !event.aborted && event.result) {
             options.onCompaction?.({ reason: event.reason, tokensBefore: event.result.tokensBefore });

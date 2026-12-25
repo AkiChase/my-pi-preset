@@ -92,40 +92,83 @@ export function toReportedUsage(u: LifetimeUsage): ReportedUsage | undefined {
 }
 
 /**
- * Subagent spend that the parent session has not been told about yet.
- *
- * Subagents run in their own pi sessions, so none of what they spend appears in
- * the parent's `getSessionStats()`. Pi does aggregate `toolResult.usage` into
- * those stats, though — so the way back into the parent's footer and `/cost` is
- * to hang the spend on a tool result. Background agents finish
- * between tool calls with nothing to hang it on, hence a pool: every assistant
- * message lands here as it happens, and the next tool result we return carries
- * whatever has accumulated.
- *
- * Drain empties it, so each message is reported exactly once no matter how many
- * results are returned or how many agents were running.
+ * Per-message model attribution and raw pi `Usage` carried alongside a
+ * `LifetimeUsage` delta from `message_end`, so parent-session accounting via
+ * `pi.appendUsage()` retains the real provider, model, and per-kind cost split.
  */
-export class PendingUsagePool {
-  private pending: LifetimeUsage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, cost: 0 };
-  private dirty = false;
+export interface AssistantUsageMeta {
+  readonly provider?: string;
+  readonly model?: string;
+  readonly usage?: ReportedUsage;
+}
 
-  add(delta: LifetimeUsage): void {
-    addUsage(this.pending, delta);
-    this.dirty = true;
-  }
+/** Shape accepted by `pi.appendUsage()`. */
+export interface SubagentUsageRecord {
+  readonly kind: "subagent";
+  readonly provider: string;
+  readonly model: string;
+  readonly usage: ReportedUsage;
+  readonly note?: string;
+}
 
-  /**
-   * Take everything accumulated so far as a pi `Usage`, resetting the pool.
-   * Returns undefined when nothing is pending, so callers can leave the tool
-   * result untouched rather than attaching a zero.
-   */
-  drain(): ReportedUsage | undefined {
-    if (!this.dirty) return undefined;
-    const drained = toReportedUsage(this.pending);
-    this.pending = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, cost: 0 };
-    this.dirty = false;
-    return drained;
+function splitModelFallback(raw?: string): { provider?: string; model?: string } {
+  const trimmed = raw?.trim();
+  if (!trimmed) return {};
+  const slash = trimmed.indexOf("/");
+  if (slash > 0 && slash < trimmed.length - 1) {
+    return { provider: trimmed.slice(0, slash), model: trimmed.slice(slash + 1) };
   }
+  return { model: trimmed };
+}
+
+function normalizeReportedUsage(raw: ReportedUsage): ReportedUsage | undefined {
+  const input = Number.isFinite(raw.input) ? raw.input : 0;
+  const output = Number.isFinite(raw.output) ? raw.output : 0;
+  const cacheRead = Number.isFinite(raw.cacheRead) ? raw.cacheRead : 0;
+  const cacheWrite = Number.isFinite(raw.cacheWrite) ? raw.cacheWrite : 0;
+  const costInput = Number.isFinite(raw.cost?.input) ? raw.cost.input : 0;
+  const costOutput = Number.isFinite(raw.cost?.output) ? raw.cost.output : 0;
+  const costCacheRead = Number.isFinite(raw.cost?.cacheRead) ? raw.cost.cacheRead : 0;
+  const costCacheWrite = Number.isFinite(raw.cost?.cacheWrite) ? raw.cost.cacheWrite : 0;
+  const costTotal = Number.isFinite(raw.cost?.total) ? raw.cost.total : 0;
+  if (input === 0 && output === 0 && cacheRead === 0 && cacheWrite === 0 && costTotal === 0) return undefined;
+  const totalTokens = Number.isFinite(raw.totalTokens) && raw.totalTokens > 0
+    ? raw.totalTokens
+    : input + output + cacheRead + cacheWrite;
+  return {
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    totalTokens,
+    cost: {
+      input: costInput,
+      output: costOutput,
+      cacheRead: costCacheRead,
+      cacheWrite: costCacheWrite,
+      total: costTotal,
+    },
+  };
+}
+
+/**
+ * Build a `pi.appendUsage()` record from one subagent assistant message.
+ * Returns `undefined` when nothing was spent (all token and cost fields are 0).
+ */
+export function buildUsageRecord(
+  u: LifetimeUsage,
+  meta?: AssistantUsageMeta,
+  fallback?: { provider?: string; model?: string; note?: string },
+): SubagentUsageRecord | undefined {
+  const usage = meta?.usage ? normalizeReportedUsage(meta.usage) : toReportedUsage(u);
+  if (!usage) return undefined;
+  const parsed = splitModelFallback(fallback?.model);
+  const provider = meta?.provider?.trim() || fallback?.provider?.trim() || parsed.provider || "unknown";
+  const model = meta?.model?.trim() || parsed.model || "unknown";
+  const note = fallback?.note?.trim() || undefined;
+  return note
+    ? { kind: "subagent", provider, model, usage, note }
+    : { kind: "subagent", provider, model, usage };
 }
 
 /** Minimal shape we read from upstream `getSessionStats()`. */

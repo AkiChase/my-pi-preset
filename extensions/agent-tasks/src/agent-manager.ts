@@ -77,7 +77,7 @@ export type OnAgentCompact = (record: AgentRecord, info: CompactionInfo) => void
  * a basis for anything that must not count a message twice — parent-session
  * accounting above all.
  */
-export type OnAgentUsage = (record: AgentRecord, usage: LifetimeUsage) => void;
+export type OnAgentUsage = (record: AgentRecord, usage: LifetimeUsage, meta?: import("./usage.ts").AssistantUsageMeta) => void;
 export type CompactionInfo = { reason: "manual" | "threshold" | "overflow"; tokensBefore: number };
 
 /**
@@ -974,11 +974,11 @@ export class AgentManager {
       },
       onTurnEnd: count => { if (!this.current(record, run) || record.status === "stopped") return; record.turnCount = count; this.notifyChanged(); try { if (this.current(record, run) && !record.abortController?.signal.aborted) options.onTurnEnd?.(count); } catch { /* isolate optional observer */ } },
       onTextDelta: (delta, text) => { if (this.current(record, run) && !record.abortController?.signal.aborted) { this.notifyChanged(); try { if (this.current(record, run) && !record.abortController?.signal.aborted) options.onTextDelta?.(delta, text); } catch { /* isolate optional observer */ } } },
-      onAssistantUsage: (usage) => {
+      onAssistantUsage: (usage, meta) => {
         if (!this.current(record, run) || record.status === "stopped") return;
         record.latestRequestUsage = Object.freeze({ ...usage });
         addUsage(record.lifetimeUsage, usage);
-        try { if (this.current(record, run) && !record.abortController?.signal.aborted) this.onUsage?.(record, usage); } catch { /* isolate optional observer */ }
+        try { if (this.current(record, run) && !record.abortController?.signal.aborted) this.onUsage?.(record, usage, meta); } catch { /* isolate optional observer */ }
         this.notifyChanged();
         try { if (this.current(record, run) && !record.abortController?.signal.aborted) options.onAssistantUsage?.(usage); } catch { /* isolate optional observer */ }
       },
@@ -1447,10 +1447,10 @@ export class AgentManager {
         this.notifyChanged(); try { if (this.current(record, run) && !record.abortController?.signal.aborted) options.onToolActivity?.(activity); } catch { /* isolate optional observer */ }
       },
       onTurnEnd: count => { if (!this.current(record, run) || record.status === "stopped") return; record.turnCount = count; this.notifyChanged(); try { if (this.current(record, run) && !record.abortController?.signal.aborted) options.onTurnEnd?.(count); } catch { /* isolate optional observer */ } },
-      onAssistantUsage: usage => {
+      onAssistantUsage: (usage, meta) => {
         if (!this.current(record, run) || record.status === "stopped") return;
         record.latestRequestUsage = Object.freeze({ ...usage });
-        addUsage(record.lifetimeUsage, usage); try { if (this.current(record, run) && !record.abortController?.signal.aborted) this.onUsage?.(record, usage); } catch { /* isolate optional observer */ }
+        addUsage(record.lifetimeUsage, usage); try { if (this.current(record, run) && !record.abortController?.signal.aborted) this.onUsage?.(record, usage, meta); } catch { /* isolate optional observer */ }
         this.notifyChanged(); try { if (this.current(record, run) && !record.abortController?.signal.aborted) options.onAssistantUsage?.(usage); } catch { /* isolate optional observer */ }
       },
       onCompaction: info => {

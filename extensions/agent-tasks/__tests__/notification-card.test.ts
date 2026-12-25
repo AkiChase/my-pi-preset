@@ -42,11 +42,11 @@ function details(overrides: Partial<NotificationDetails> = {}): NotificationDeta
   };
 }
 
-async function factory(showCost = false) {
+async function factory(extraSettings: Record<string, unknown> = {}) {
   const root = mkdtempSync(join(tmpdir(), "agent-notification-card-"));
   const cwd = join(root, "cwd"), config = join(root, "agent"), sessionFile = join(root, "root.jsonl");
   mkdirSync(cwd); mkdirSync(config); writeFileSync(sessionFile, "");
-  writeFileSync(join(config, "agent-tasks.json"), JSON.stringify({ outputTranscript: false, showCost }));
+  writeFileSync(join(config, "agent-tasks.json"), JSON.stringify({ outputTranscript: false, ...extraSettings }));
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = config;
   const renderers = new Map<string, MessageRenderer<NotificationDetails>>();
@@ -87,11 +87,11 @@ void it("renders the actual registered completed card with stats and a three-row
   try {
     const { component, output } = f.render(details());
     assert.match(output, /^subagent\s+Inspect parser\s+completed · 6m45s/m);
-    assert.match(output, /Explore · 26\/50 turns · 27 tool uses · 442.8k tokens/);
+    assert.match(output, /Explore · 26\/50 turns · 27 tool uses · 442\.8k tokens · ~\$0\.42/);
     assert.equal(output.split("\n").length, 7, "heading, stats, three previews, hint, transcript");
     assert.match(output, /2 more lines, (?:\S+ )?to expand/);
     assert.match(output, /transcript: \/tmp\/agent\.output/);
-    assert.doesNotMatch(output, /⎿|✓|✗|\$|tool use\b/);
+    assert.doesNotMatch(output, /⎿|✓|✗|tool use\b/);
     assert.match(component.render(90)[0]!, /\x1b\[48;2;1;2;3m/);
     const compact = f.render(details(), false, 2);
     assert.match(plain(compact.component.render(90)[1]!), /^  subagent/, "outputPad indents card content inside the background");
@@ -116,39 +116,34 @@ void it("tags completed, steered, error, stopped, aborted and unknown status ton
   } finally { await f.close(); }
 });
 
-void it("omits absent and zero stats, and gates cost on the live setting", async () => {
-  const f = await factory();
+void it("omits absent and zero stats, always shows positive cost, and ignores legacy showCost=false", async () => {
+  const f = await factory({ showCost: false });
   try {
     const minimal = f.render(details({ type: undefined, turnCount: 0, toolUses: 0, totalTokens: 0, totalCost: 0, durationMs: 0, outputFile: undefined, resultPreview: "result" })).output;
     assert.equal(minimal.split("\n").length, 2, "heading and result only");
     assert.doesNotMatch(minimal, /Explore|turns|tool uses|tokens|\$|transcript|· \d/);
-    assert.doesNotMatch(f.render(details()).output, /\$/);
+    assert.doesNotMatch(f.render(details({ totalCost: 0 })).output, /\$/);
+    assert.match(f.render(details()).output, /442\.8k tokens · ~\$0\.42/);
   } finally { await f.close(); }
-  const costly = await factory(true);
-  try {
-    assert.match(costly.render(details()).output, /442\.8k tokens · ~\$0\.42/);
-  } finally { await costly.close(); }
 });
 
-void it("stacks group cards and derives the optional cost summary", async () => {
+void it("stacks group cards and derives the cost summary when positive", async () => {
   const f = await factory();
   try {
-    const group = details({ others: [details({ id: "agent_b", description: "Second", totalTokens: 200, totalCost: 0.08 })] });
-    const collapsed = f.render(group).output;
+    const freeGroup = details({ totalCost: 0, others: [details({ id: "agent_b", description: "Second", totalTokens: 200, totalCost: 0 })] });
+    const collapsed = f.render(freeGroup).output;
     assert.equal((collapsed.match(/subagent\s+/g) ?? []).length, 2);
     assert.match(collapsed, /Inspect parser[\s\S]*Second/);
     assert.doesNotMatch(collapsed, /2 agents|\$/);
-  } finally { await f.close(); }
-  const costly = await factory(true);
-  try {
+
     const group = details({ others: [details({ id: "agent_b", description: "Second", totalTokens: 200, totalCost: 0.08 })] });
-    const output = costly.render(group).output;
+    const output = f.render(group).output;
     assert.match(output, /^2 agents · 443\.0k tokens · ~\$0\.50/m);
-    assert.match(plain(costly.render(group, false, 2).component.render(90)[0]!), /^  2 agents/, "summary row follows outputPad");
+    assert.match(plain(f.render(group, false, 2).component.render(90)[0]!), /^  2 agents/, "summary row follows outputPad");
     assert.ok(output.indexOf("2 agents") < output.indexOf("Inspect parser"));
     assert.equal((output.match(/~\$0\.42/g) ?? []).length, 1);
     assert.equal((output.match(/~\$0\.08/g) ?? []).length, 1);
-  } finally { await costly.close(); }
+  } finally { await f.close(); }
 });
 
 void it("strips terminal controls from external text and respects narrow physical widths", async () => {
