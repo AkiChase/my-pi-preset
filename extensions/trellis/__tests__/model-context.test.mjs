@@ -21,13 +21,23 @@ function host(t, options={}) {
   if(persisted)persist(result);assert.equal(direct.length,0,'before_agent_start must return an SDK-persisted message, not send a draft');
   return {sections,result};
  };
+ const turnEnd=async(entries=[],persisted=true)=>{
+  const result=await handlers.get('turn_end')({type:'turn_end',turnIndex:0,message:{},toolResults:[],messageEntryId:'m1',toolResultEntryIds:[],outcome:'completed',entries},ctx);
+  if(persisted&&result?.entries){
+   for(const entry of result.entries.slice(entries.length)){
+    if(entry.type==='custom_message')branch.push({type:'custom_message',id:String(branch.length+1),parentId:branch.at(-1)?.id??null,timestamp:new Date().toISOString(),...entry});
+   }
+  }
+  assert.equal(direct.length,0,'turn_end must return boundary drafts, not call sendMessage');
+  return result;
+ };
  const invalidate=()=>handlers.get('tool_result')({toolName:'bash',input:{command:'python3 .trellis/scripts/task.py current'}},ctx);
  const bind=(status='planning')=>{
   put('.trellis/tasks/context-test/task.json',JSON.stringify({id:'context-test',title:'Live task',status,children:[]}));
   put('.trellis/tasks/context-test/prd.md','Approved task material');
   put(`.trellis/.runtime/sessions/${key}.json`,JSON.stringify({current_task:'.trellis/tasks/context-test'}));
  };
- return {root,branch,handlers,ctx,put,persist,before,invalidate,bind};
+ return {root,branch,handlers,ctx,put,persist,before,turnEnd,invalidate,bind};
 }
 
  test('ordinary compact startup preserves original overview substance, omits main Git/identity and supplies only fixed system rules',async t=>{
@@ -114,5 +124,40 @@ function host(t, options={}) {
    const replacement={...f.ctx,sessionManager:{...f.ctx.sessionManager,getSessionId:()=>boundary}};
    await f.handlers.get(boundary)({},replacement);
    const late=await pending;assert.equal(late.result,undefined);assert.equal(f.branch.length,0);assert.deepEqual(late.sections,{});
+  }
+ });
+
+ test('turn_end appends live state immediately after task changes, preserves prior drafts, and deduplicates the next before_agent_start',async t=>{
+  const f=host(t);
+  assert.equal(await f.turnEnd(),undefined,'turn_end must not emit before initial startup state exists on the branch');
+  await f.before();
+  assert.equal(await f.turnEnd(),undefined,'turn_end is a no-op when task state is unchanged');
+  f.bind('in_progress');await f.invalidate();
+  const prior={type:'custom_message',customType:'other-ext',content:'keep',display:false};
+  const ended=await f.turnEnd([prior]);
+  assert.equal(ended.continue,undefined);
+  assert.equal(ended.entries.length,2);
+  assert.deepEqual(ended.entries[0],prior);
+  assert.equal(ended.entries[1].type,'custom_message');
+  assert.equal(ended.entries[1].customType,'trellis-task-state');
+  assert.equal(ended.entries[1].display,true);
+  assert.match(ended.entries[1].content,/Active task: \.trellis\/tasks\/context-test/);
+  assert.match(ended.entries[1].content,/Status: in_progress/);
+  assert.equal((await f.before()).result,undefined,'next before_agent_start deduplicates state already persisted at turn_end');
+  assert.equal(await f.turnEnd(),undefined,'repeated turn_end without further change is a no-op');
+  f.put('.trellis/tasks/context-test/task.json',JSON.stringify({status:{invalid:true}}));await f.invalidate();
+  const errored=await f.turnEnd();
+  assert.match(errored.entries[0].content,/Status: task_error/);
+  assert.equal((await f.before()).result,undefined);
+ });
+
+ test('late turn_end after shutdown or session replacement cannot append a stale state draft',async t=>{
+  for(const boundary of ['session_shutdown','session_start']) {
+   const f=host(t);await f.before();
+   f.bind('in_progress');await f.invalidate();
+   const pending=f.turnEnd([],false);
+   const replacement={...f.ctx,sessionManager:{...f.ctx.sessionManager,getSessionId:()=>boundary}};
+   await f.handlers.get(boundary)({},replacement);
+   assert.equal(await pending,undefined);
   }
  });

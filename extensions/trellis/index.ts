@@ -1199,6 +1199,36 @@ export default function (pi: ExtensionAPI): void {
 		}
 	});
 
+	pi.on("turn_end", async (event, ctx) => {
+		const manager = ctx.sessionManager, id = manager.getSessionId(), cwd = ctx.cwd, generation = displayGeneration;
+		const valid = () => !displayClosed && generation === displayGeneration && manager.getSessionId() === id && ctx.cwd === cwd;
+		if (!valid()) return;
+		try {
+			const current = session(ctx);
+			if (!current) return;
+			const previous = latestTrellisState(manager.getBranch(), current.root);
+			if (previous === undefined) return;
+			const task = await sessionTask(current);
+			if (!valid()) return;
+			const state = renderState(current.root, task, loadWorkflow(current.root)?.states, taskErrors.get(cacheKeyFor(current.root, current.key)));
+			if (previous === state) return;
+			return {
+				entries: [
+					...event.entries,
+					{
+						type: "custom_message" as const,
+						customType: STATE_MESSAGE_TYPE,
+						content: state,
+						display: true,
+						details: trellisContextDetails(current.root, state),
+					},
+				],
+			};
+		} catch {
+			return;
+		}
+	});
+
 	pi.on("agent_end", async (_event, ctx) => {
 		await refreshProjectDisplay(ctx);
 	});
