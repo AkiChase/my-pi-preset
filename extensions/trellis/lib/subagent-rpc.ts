@@ -11,6 +11,7 @@ import { activeSourceExecutions, pruneSourceExecutions, removeSourceExecution, s
 import { acquireRuntimeLock } from "./runtime-files.ts";
 import { adapterConfigured } from "./adapter-resources.ts";
 import { verifyRuntime } from "./initialization/engine.ts";
+import { createDispatchCardRenderers } from "./dispatch-card.ts";
 
 export type DispatchParams =
 	| { action: "dispatch"; agent: TrellisRole; prompt: string; task?: string; model?: string }
@@ -83,6 +84,7 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 			prompt: { type: "string", description: "Non-empty text for dispatch; newlines/tabs are preserved, NUL is forbidden; \"null\" for stop" },
 			model: { type: "string", description: "Model override for dispatch. Accepts provider/modelId or a fuzzy name. An explicit model takes precedence over role configuration; \"default\" uses role configuration, otherwise the parent session model. \"null\" for stop." },
 		}, required: ["action", "agent", "task", "prompt", "model"], additionalProperties: false } as unknown as Parameters<ExtensionAPI["registerTool"]>[0]["parameters"],
+		...createDispatchCardRenderers(),
 		executionMode: "sequential",
 		async execute(_id, input, signal, _update, ctx) {
 			if (shuttingDown) throw new Error("Host session shut down; reload before execution");
@@ -109,7 +111,10 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 				}
 				if (failures.length) throw new Error(`Stop failed for ${failures.join("; ")}; leases retained${failures.length < agentIds.length ? "; stop was requested for the other agents" : ""}`);
 				const note = unidentified ? ` ${unidentified} startup record(s) without an agent id were not stopped.` : "";
-				return { content: [{ type: "text", text: `Stop requested through provider for ${agentIds.join(", ")}. Leases retained until terminal evidence; directory/code preserved.${note}` }], details: { agentIds } };
+				return {
+					content: [{ type: "text", text: `Stop requested through provider for ${agentIds.join(", ")}. Leases retained until terminal evidence; directory/code preserved.${note}` }],
+					details: { action: "stop" as const, agentIds, task, ...(unidentified ? { unidentified } : {}) },
+				};
 			}
 			if (!isTrellisRole(args.agent)) throw new Error("Unknown Trellis role");
 			const role = args.agent;
@@ -144,7 +149,10 @@ export function registerDispatchTool(pi: ExtensionAPI, activeTask: (ctx: Extensi
 				writeSourceExecution(record);
 				ownedRecords.set(record.requestId, record);
 				const agentId = await spawnOwned(record, prompt, source.root, args.model);
-				return { content: [{ type: "text", text: `Agent ID: ${agentId}\nDirectory: ${source.root}\nCurrent checkout — no filesystem isolation. Coordinate overlapping edits.${notice}\nUse agent_manage status/output/wait with agent_id=${agentId}; subagent_message uses agent_id/message for running agents.` }], details: { agentId, mode: "source", cwd: source.root } };
+				return {
+					content: [{ type: "text", text: `Agent ID: ${agentId}\nDirectory: ${source.root}\nCurrent checkout — no filesystem isolation. Coordinate overlapping edits.${notice}\nUse agent_manage status/output/wait with agent_id=${agentId}; subagent_message uses agent_id/message for running agents.` }],
+					details: { action: "dispatch" as const, agentId, mode: "source" as const, cwd: source.root, role, task, ...(args.model === undefined ? {} : { model: args.model }) },
+				};
 			} finally { release(); }
 		},
 	});
