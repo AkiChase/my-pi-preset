@@ -230,6 +230,7 @@ test("trellis_dispatch card sanitizes control sequences and respects narrow widt
       for (const row of rows) {
         assert.ok(visibleWidth(row) <= width, `row exceeded width ${width}: ${plain(row)}`);
         assert.doesNotMatch(row, /\x1b\]8;;/, "OSC hyperlinks from untrusted input must be stripped");
+        assert.doesNotMatch(row, /\x1b\[0m/, "truncated heading must not emit full SGR reset that clears card bg");
       }
     }
   }

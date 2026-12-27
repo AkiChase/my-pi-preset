@@ -6,9 +6,15 @@ import type { View } from "./types.ts";
 export function clean(text: string): string {
   return text.replace(/\r\n?/g, "\n").replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|[ -/]*[@-~])/g, "").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "").replace(/\t/g, "    ");
 }
-export function clip(text: string, width: number, marker = "›"): string { return truncateToWidth(text, Math.max(0, width), marker); }
-// Plain summary fields have no styles to preserve. SDK truncation adds a full
-// reset even for plain input; remove it before fg styling so the host owns bg.
+// SDK truncation inserts full SGR resets (\x1b[0m) even for plain text, which
+// wipes out an enclosing Box's background color. Strip those resets on plain
+// input and downgrade them to fg/attribute-only resets on styled lines so the
+// host card keeps ownership of background styling.
+const RESET_FG_AND_ATTRS = "\x1b[39;22;23;24;27;29m";
+export function clip(text: string, width: number, marker = "›"): string {
+  const truncated = truncateToWidth(text, Math.max(0, width), marker);
+  return text.includes("\x1b") ? truncated.replace(/\x1b\[0m/g, RESET_FG_AND_ATTRS) : truncated.replace(/\x1b\[0m/g, "");
+}
 function clipPlain(text: string, width: number): string { return clean(clip(text, width, "")); }
 export function wrap(text: string, width: number): string[] {
   if (width < 1) return [];
