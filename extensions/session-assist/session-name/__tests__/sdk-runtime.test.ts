@@ -111,3 +111,18 @@ it("actual AgentSession custom naming uses its model/thinking while default foll
         assert.equal(session.model?.id, "fixture"); assert.equal(session.thinkingLevel, "high");
     }, { modelMode: "custom", model: "name-fixture/next", thinking: "off" });
 });
+
+it("actual AgentSession counts user messages delivered via sendUserMessage for both automatic chances", async () => {
+    await withSession(async (session, naming) => {
+        await session.sendUserMessage("Bridged first goal"); await flush();
+        assert.equal(naming.length, 1);
+        assert.equal(session.sessionManager.getSessionName(), "Fixture title 1");
+        for (let n = 0; n < 7; n++) { await session.sendUserMessage(`Bridged turn ${n}`); await flush(); }
+        assert.equal(naming.length, 1);
+        await session.sendUserMessage("Bridged ninth turn"); await flush();
+        assert.equal(naming.length, 2);
+        assert.equal(session.sessionManager.getSessionName(), "Fixture title 2");
+        for (let n = 0; n < 10; n++) { await session.sendUserMessage(`Bridged later ${n}`); await flush(); }
+        assert.equal(naming.length, 2);
+    });
+});

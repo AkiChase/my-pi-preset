@@ -53,21 +53,22 @@ it("empty material sends nothing: manual shows a notice and automatic keeps its 
     await h.command(); assert.equal(h.requests.length, 0);
     assert.match(h.notices.at(-1)!, /No conversation available; previous title kept/);
 });
-it("tool/custom/extension/slash/handled inputs do not count; steering/follow-up inputs do", async t => {
+it("undelivered slash/handled inputs and custom messages do not count; delivered extension/steering/follow-up user messages do", async t => {
     const h = harness(t); await h.start();
-    await h.user("notification", "extension"); await h.user("/skill:test"); await h.user("consumed", "interactive", false);
+    await h.user("/session-name", "interactive", false); await h.user("consumed", "interactive", false);
     h.manager.appendCustomMessageEntry("notification", "custom", true);
     await h.emit("agent_end"); await h.emit("turn_end"); await h.settled();
     assert.equal(h.requests.length, 0);
+    await h.user("bridged", "extension");
     await h.emit("input", { text: "steer", source: "interactive", streamingBehavior: "steer" });
     h.manager.appendMessage({ role: "user", content: "steer", timestamp: 1 });
     await h.emit("input", { text: "follow", source: "rpc", streamingBehavior: "followUp" });
     h.manager.appendMessage({ role: "user", content: "follow", timestamp: 2 });
     await h.settled(); assert.equal(h.requests.length, 1);
-    assert.deepEqual([latestQuota(h)?.phase, latestQuota(h)?.count, latestQuota(h)?.anchor], ["second", 2, 2]);
+    assert.deepEqual([latestQuota(h)?.phase, latestQuota(h)?.count, latestQuota(h)?.anchor], ["second", 3, 3]);
     // A batched first boundary keeps the second threshold at the (N+1)th counted input.
     h.requests[0].resolve(reply()); await flush();
-    await h.inputs(6); assert.equal(h.requests.length, 1);
+    await h.inputs(5); assert.equal(h.requests.length, 1);
     await h.inputs(1); assert.equal(h.requests.length, 2);
 });
 it("failures consume each started chance and explain the remaining automatic attempts", async t => {
@@ -217,12 +218,20 @@ it("config cancellation preserves state; disabled automatic still permits manual
     await h.command("config");
     assert.match(menu, /automatic paused for the current title/);
 });
-it("duplicate ambiguous/transformed candidates and historical user messages are never guessed", async t => {
+it("historical user messages are excluded while duplicate, transformed and image-only user messages count", async t => {
     const h = harness(t); h.manager.appendMessage({ role: "user", content: "old history", timestamp: 1 }); await h.start();
+    await h.settled(); assert.equal(h.requests.length, 0);
     await h.user("duplicate"); await h.user("duplicate");
     await h.user("before transform", "interactive", false);
     h.manager.appendMessage({ role: "user", content: "after transform", timestamp: 2 });
-    await h.settled(); assert.equal(h.requests.length, 0);
+    h.manager.appendMessage({ role: "user", content: [{ type: "image", data: "AAAA", mimeType: "image/png" }], timestamp: 3 });
+    await h.settled(); assert.equal(h.requests.length, 1);
+    assert.deepEqual([latestQuota(h)?.phase, latestQuota(h)?.count, latestQuota(h)?.anchor], ["second", 4, 4]);
+    const imageOnly = harness(t); await imageOnly.start();
+    imageOnly.manager.appendMessage({ role: "user", content: [{ type: "image", data: "AAAA", mimeType: "image/png" }], timestamp: 1 });
+    await imageOnly.settled(); assert.equal(imageOnly.requests.length, 0);
+    assert.deepEqual([latestQuota(imageOnly)?.phase, latestQuota(imageOnly)?.count], ["first", 1]);
+    await imageOnly.user("caption"); await imageOnly.settled(); assert.equal(imageOnly.requests.length, 1);
 });
 it("concurrent manual refreshes only permit the latest request to commit", async t => {
     const h = harness(t); await h.start(); await h.user("data");
@@ -230,12 +239,14 @@ it("concurrent manual refreshes only permit the latest request to commit", async
     h.requests[0].resolve(reply("First")); h.requests[1].resolve(reply("Second")); await Promise.all([first, second]);
     assert.equal(h.manager.getSessionName(), "Second");
 });
-it("extension transforms cannot reuse handled interactive attribution", async t => {
-    const h = harness(t); await h.start();
-    await h.user("handled original", "interactive", false);
-    await h.user("plugin notification", "extension", false);
-    h.manager.appendMessage({ role: "user", content: "handled original", timestamp: 1 });
-    await h.settled(); assert.equal(h.requests.length, 0);
+it("cancelled tree navigation keeps branch baseline without recounting historical user messages", async t => {
+    const h = harness(t);
+    h.manager.appendMessage({ role: "user", content: "existing history", timestamp: 1 });
+    await h.start();
+    await h.emit("session_before_tree");
+    await h.settled();
+    assert.equal(h.requests.length, 0);
+    assert.equal(latestQuota(h), undefined);
 });
 it("same-name reentrant external title entry is not adopted as automatic ownership", async t => {
     const h = harness(t, { reentrantSameName: true, synchronousNameEvent: true }); await h.start();
