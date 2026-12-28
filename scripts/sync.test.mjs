@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildConfigPlan, buildExtensionPlan, buildPackagePlan, buildSelfFilterPlan, composeManifest, desiredSelfEntry, isSensitivePath, leafEntries, normalizeKeybinding } from "./sync.mjs";
+import { buildConfigPlan, buildExtensionPlan, buildPackagePlan, buildSelfFilterPlan, composeManifest, desiredSelfEntry, isSensitivePath, leafEntries, normalizeKeybinding, resolvePnpmUpdateCommand } from "./sync.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const script = join(root, "scripts/sync.mjs");
@@ -474,4 +474,99 @@ test("credential keys inside arrays of objects are masked", () => {
  assert.equal(steps.length, 1);
  assert.equal(steps[0].reason.includes("array-secret"), false);
  assert.match(steps[0].reason, /"name":"a"/);
+});
+
+test("resolvePnpmUpdateCommand switches unpinned npm updates to pnpm add when pnpm is configured", t => {
+ const agent = mkdtempSync(join(tmpdir(), "sync-pnpm-unit-")); t.after(() => rmSync(agent, { recursive: true, force: true }));
+ const npmDir = join(agent, "npm");
+ mkdirSync(npmDir, { recursive: true });
+ writeFileSync(join(npmDir, "package.json"), JSON.stringify({ name: "pi-extensions", private: true }));
+ const realNpmDir = realpathSync(npmDir);
+
+ assert.deepEqual(
+  resolvePnpmUpdateCommand("npm:@akichase/my-pi-preset", { npmCommand: ["pnpm"] }, agent, {}),
+  {
+   command: "pnpm",
+   args: [
+    "add",
+    "@akichase/my-pi-preset@latest",
+    "--dir",
+    realNpmDir,
+    "--config.auto-install-peers=false",
+    "--config.strict-peer-dependencies=false",
+    "--config.strict-dep-builds=false",
+   ],
+   cwd: realNpmDir,
+  },
+ );
+ assert.deepEqual(
+  resolvePnpmUpdateCommand("npm:foo@^1.0.0", { npmCommand: ["/usr/local/bin/pnpm", "--reporter=append-only"] }, agent, {}),
+  {
+   command: "/usr/local/bin/pnpm",
+   args: [
+    "--reporter=append-only",
+    "add",
+    "foo@^1.0.0",
+    "--dir",
+    realNpmDir,
+    "--config.auto-install-peers=false",
+    "--config.strict-peer-dependencies=false",
+    "--config.strict-dep-builds=false",
+   ],
+   cwd: realNpmDir,
+  },
+ );
+ assert.equal(resolvePnpmUpdateCommand("npm:foo", { npmCommand: ["npm"] }, agent, {}), undefined);
+ assert.equal(resolvePnpmUpdateCommand("npm:foo", {}, agent, {}), undefined);
+ assert.equal(resolvePnpmUpdateCommand("git:github.com/org/repo", { npmCommand: ["pnpm"] }, agent, {}), undefined);
+ assert.equal(resolvePnpmUpdateCommand("npm:foo", { npmCommand: ["pnpm"] }, agent, { PI_OFFLINE: "1" }), undefined);
+ rmSync(join(npmDir, "package.json"));
+ assert.equal(resolvePnpmUpdateCommand("npm:foo", { npmCommand: ["pnpm"] }, agent, {}), undefined);
+});
+
+test("CLI package update runs pnpm add instead of pi update when npmCommand is pnpm", t => {
+ const bin = mkdtempSync(join(tmpdir(), "sync-pnpm-bin-")); t.after(() => rmSync(bin, { recursive: true, force: true }));
+ const pnpmCalls = join(bin, "pnpm-calls");
+ const pnpmCwd = join(bin, "pnpm-cwd");
+ const fakePnpm = join(bin, "pnpm");
+ writeFileSync(pnpmCalls, "");
+ writeFileSync(pnpmCwd, "");
+ writeFileSync(fakePnpm, `#!/bin/sh
+printf '%s\\n' "$*" >> "$PNPM_CALLS_FILE"
+pwd -P >> "$PNPM_CWD_FILE"
+exit "\${FAKE_PNPM_EXIT:-0}"
+`, { mode: 0o755 });
+ chmodSync(fakePnpm, 0o755);
+
+ const result = cli(t, {
+  manifest: { packages: { "npm:one": "latest" } },
+  list: "User packages:\n  npm:one\n    /one",
+  args: ["--sync", "packages"],
+  files: {
+   "settings.json": JSON.stringify({ npmCommand: [fakePnpm], packages: ["npm:one"] }),
+   "npm/package.json": JSON.stringify({ name: "pi-extensions", private: true }),
+  },
+  env: { PNPM_CALLS_FILE: pnpmCalls, PNPM_CWD_FILE: pnpmCwd },
+ });
+ assert.equal(result.status, 0, result.stderr);
+ assert.deepEqual(result.calls, ["list", "list"]);
+ const realNpmDir = realpathSync(join(result.agent, "npm"));
+ assert.deepEqual(
+  readFileSync(pnpmCalls, "utf8").trim().split("\n"),
+  [`add one@latest --dir ${realNpmDir} --config.auto-install-peers=false --config.strict-peer-dependencies=false --config.strict-dep-builds=false`],
+ );
+ assert.deepEqual(readFileSync(pnpmCwd, "utf8").trim().split("\n"), [realNpmDir]);
+
+ const failed = cli(t, {
+  manifest: { packages: { "npm:one": "latest" } },
+  list: "User packages:\n  npm:one\n    /one",
+  args: ["--sync", "packages"],
+  files: {
+   "settings.json": JSON.stringify({ npmCommand: [fakePnpm], packages: ["npm:one"] }),
+   "npm/package.json": JSON.stringify({ name: "pi-extensions", private: true }),
+  },
+  env: { PNPM_CALLS_FILE: pnpmCalls, PNPM_CWD_FILE: pnpmCwd, FAKE_PNPM_EXIT: "1" },
+ });
+ assert.equal(failed.status, 1);
+ assert.match(failed.stderr, /failed: pnpm add one@latest/);
 });

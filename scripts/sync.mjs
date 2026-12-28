@@ -19,7 +19,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -778,18 +778,83 @@ export function buildPackagePlan(desired, installed, selfMode) {
   return steps;
 }
 
-function runPi(action, source) {
-  const args = action === "install" ? ["install", source] : action === "remove" ? ["remove", source] : ["update", source];
-  info(`running: ${PI} ${args.join(" ")}`);
+const PNPM_EXECUTABLES = new Set(["pnpm", "pnpm.cmd", "pnpm.exe"]);
+
+function isOfflineEnv(env = process.env) {
+  const value = env.PI_OFFLINE?.trim().toLowerCase();
+  return value === "1" || value === "true" || value === "yes";
+}
+
+function readSettingsQuietly(agentDir) {
+  const file = join(agentDir, "settings.json");
+  if (!existsSync(file)) return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+    return isPlainObject(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Pi's `pi update` invokes `pnpm install <pkg>@latest --prefix <agentDir>/npm`
+// when `npmCommand` is pnpm. Unlike `npm install`, `pnpm install` ignores
+// positional package arguments and stops at "Already up to date" against the
+// existing pnpm-lock.yaml. Running `pnpm add` directly updates both the
+// lockfile and package.json while keeping Pi's managed-install peer flags.
+export function resolvePnpmUpdateCommand(source, settings, agentDir, env = process.env) {
+  if (isOfflineEnv(env)) return undefined;
+  const npm = source.match(NPM_SOURCE);
+  if (!npm) return undefined;
+  const npmCommand = settings?.npmCommand;
+  if (!Array.isArray(npmCommand) || npmCommand.length === 0) return undefined;
+  if (!npmCommand.every((entry) => typeof entry === "string" && entry.length > 0)) return undefined;
+  const [command, ...extraArgs] = npmCommand;
+  if (!PNPM_EXECUTABLES.has(basename(command).toLowerCase())) return undefined;
+  const npmDir = join(agentDir, "npm");
+  if (!existsSync(join(npmDir, "package.json"))) return undefined;
+  const installRoot = realOrResolved(npmDir);
+  const spec = npm[1];
+  const { name, version } = parseNpmSpec(spec);
+  const targetSpec = version ? spec : `${name}@latest`;
+  return {
+    command,
+    args: [
+      ...extraArgs,
+      "add",
+      targetSpec,
+      "--dir",
+      installRoot,
+      "--config.auto-install-peers=false",
+      "--config.strict-peer-dependencies=false",
+      "--config.strict-dep-builds=false",
+    ],
+    cwd: installRoot,
+  };
+}
+
+function runCommand(command, args, cwd, label) {
+  info(`running: ${command} ${args.join(" ")}`);
   const started = Date.now();
-  const result = spawnSync(PI, args, { cwd: resolvePiCwd(), stdio: "inherit", timeout: COMMAND_TIMEOUT_MS });
+  const result = spawnSync(command, args, { cwd, stdio: "inherit", timeout: COMMAND_TIMEOUT_MS });
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   if (result.error) {
     if (result.error.code === "ETIMEDOUT") return `timed out after ${COMMAND_TIMEOUT_MS / 1000}s`;
-    return `cannot run pi: ${result.error.message} (after ${seconds}s)`;
+    return `cannot run ${label}: ${result.error.message} (after ${seconds}s)`;
   }
-  if (result.status !== 0) return `pi ${args.join(" ")} exited with ${result.status} (after ${seconds}s)`;
+  if (result.status !== 0) return `${label} ${args.join(" ")} exited with ${result.status} (after ${seconds}s)`;
   return undefined;
+}
+
+function runPi(action, source) {
+  if (action === "update") {
+    const agentDir = resolveAgentDir();
+    const pnpmUpdate = resolvePnpmUpdateCommand(source, readSettingsQuietly(agentDir), agentDir);
+    if (pnpmUpdate) {
+      return runCommand(pnpmUpdate.command, pnpmUpdate.args, pnpmUpdate.cwd, basename(pnpmUpdate.command));
+    }
+  }
+  const args = action === "install" ? ["install", source] : action === "remove" ? ["remove", source] : ["update", source];
+  return runCommand(PI, args, resolvePiCwd(), "pi");
 }
 
 // ---------------------------------------------------------------------------
