@@ -21,11 +21,7 @@ const PHASES: readonly Phase[] = ["first", "second", "finished"];
 interface Quota { phase: Phase; count: number; anchor: number | null; lastCountedId: string | null }
 interface Ownership { titleEntryId: string | null; title: string | null; owned: boolean }
 interface Stored { version: 2; quota: Quota; ownership: Ownership }
-interface Candidate { text: string; eligible: boolean; after: Set<string> }
 
-function textOf(content: string | readonly { type: string; text?: string }[]): string {
-    return typeof content === "string" ? content : content.filter(part => part.type === "text").map(part => part.text ?? "").join("\n");
-}
 function latestTitle(ctx: ExtensionContext): { id: string | null; name: string | null } {
     const title = ctx.sessionManager.getEntries().findLast(entry => entry.type === "session_info");
     return { id: title?.id ?? null, name: ctx.sessionManager.getSessionName() ?? null };
@@ -84,7 +80,7 @@ export default function registerSessionName(pi: ExtensionAPI): void {
     let controller: AbortController | undefined;
     let quota: Quota = { ...FRESH };
     let ownership: Ownership = { titleEntryId: null, title: null, owned: false };
-    let candidates: Candidate[] = [];
+    let seenUserIds = new Set<string>();
     let sessionId: string | undefined;
     let writingTitle = false;
     let manualGeneration = 0;
@@ -110,6 +106,9 @@ export default function registerSessionName(pi: ExtensionAPI): void {
     function inputsUntilSecond(): number {
         return Math.max(1 + config.interval, (quota.anchor ?? quota.count) + 1) - quota.count;
     }
+    const branchUserIds = (ctx: ExtensionContext) => new Set(
+        ctx.sessionManager.getBranch().filter(entry => entry.type === "message" && entry.message.role === "user").map(entry => entry.id),
+    );
     function restore(ctx: ExtensionContext): void {
         configuration.cancel();
         configurationManager = ctx.sessionManager;
@@ -118,7 +117,7 @@ export default function registerSessionName(pi: ExtensionAPI): void {
         manualPending = undefined;
         active = true;
         sessionId = ctx.sessionManager.getSessionId();
-        candidates = [];
+        seenUserIds = branchUserIds(ctx);
         const entries = ctx.sessionManager.getEntries();
         quota = restoreQuota(entries);
         const own = restoreOwnership(entries);
@@ -138,24 +137,15 @@ export default function registerSessionName(pi: ExtensionAPI): void {
     }
     function collectDelivered(ctx: ExtensionContext): boolean {
         const branch = ctx.sessionManager.getBranch();
-        // Candidate `after` sets already exclude older messages; the last counted id is a cheap extra guard.
         const start = quota.lastCountedId === null ? 0 : branch.findIndex(entry => entry.id === quota.lastCountedId) + 1;
-        const delivered = branch.slice(start).filter(entry => entry.type === "message" && entry.message.role === "user");
         let changed = false;
-        for (const entry of delivered) {
-            if (entry.type !== "message" || entry.message.role !== "user") continue;
-            const text = textOf(entry.message.content);
-            const matches = candidates.filter(candidate => !candidate.after.has(entry.id) && candidate.text === text);
-            // Unknown provenance, duplicate candidates and transformed text are deliberately not guessed.
-            if (matches.length !== 1 || !matches[0].eligible) continue;
-            const matchingMessages = delivered.filter(other => other.type === "message" && other.message.role === "user" &&
-                !matches[0].after.has(other.id) && textOf(other.message.content) === text);
-            if (matchingMessages.length !== 1) continue;
+        for (const entry of branch.slice(start)) {
+            if (entry.type !== "message" || entry.message.role !== "user" || seenUserIds.has(entry.id)) continue;
+            seenUserIds.add(entry.id);
             quota.count++;
             quota.lastCountedId = entry.id;
             changed = true;
         }
-        candidates = [];
         return changed;
     }
     async function evaluate(ctx: ExtensionContext, manual: boolean): Promise<void> {
@@ -233,33 +223,27 @@ export default function registerSessionName(pi: ExtensionAPI): void {
 
     pi.on("session_start", (_event, ctx) => restore(ctx));
     pi.on("session_tree", (_event, ctx) => restore(ctx));
-    pi.on("session_before_tree", () => { configuration.cancel(); cancel(); manualGeneration++; manualPending = undefined; candidates = []; });
+    pi.on("session_before_tree", () => { configuration.cancel(); cancel(); manualGeneration++; manualPending = undefined; });
     pi.on("session_before_fork", () => configuration.cancel());
-    pi.on("session_before_switch", () => { configuration.cancel(); cancel(); manualGeneration++; manualPending = undefined; candidates = []; });
-    pi.on("session_shutdown", () => { configuration.cancel(); configurationManager = undefined; cancel(); manualGeneration++; manualPending = undefined; active = false; sessionId = undefined; candidates = []; });
+    pi.on("session_before_switch", () => { configuration.cancel(); cancel(); manualGeneration++; manualPending = undefined; });
+    pi.on("session_shutdown", () => { configuration.cancel(); configurationManager = undefined; cancel(); manualGeneration++; manualPending = undefined; active = false; sessionId = undefined; seenUserIds.clear(); });
     pi.on("session_info_changed", (_event, ctx) => {
         // Deferral only resolves synchronous host reentry; ownership is always checked by entry identity.
         if (writingTitle) queueMicrotask(() => { if (active) checkOwnership(ctx); });
         else if (active) checkOwnership(ctx);
     });
     pi.on("agent_start", () => cancel());
-    pi.on("input", (event, ctx) => {
+    pi.on("input", () => {
         if (!active) return;
         cancel();
         manualGeneration++;
         manualPending = undefined;
-        // Extension input can be transformed downstream into an older handled input's text.
-        // Discard earlier attribution evidence rather than crediting an injected delivery.
-        if (event.source === "extension") candidates = [];
-        candidates.push({ text: event.text, eligible: event.source !== "extension" &&
-            !event.text.trimStart().startsWith("/") && !!event.text.trim(),
-            after: new Set(ctx.sessionManager.getBranch().map(entry => entry.id)) });
     });
     pi.on("agent_settled", (event, ctx) => {
         if (!active) return;
         checkOwnership(ctx);
         // Finished sessions no longer need input progress; only ownership remains tracked.
-        if (quota.phase === "finished") { candidates = []; return; }
+        if (quota.phase === "finished") return;
         if (collectDelivered(ctx)) persist();
         // Aborted boundaries never start a chance; do not hold the notification-only dispatch on a provider.
         if (!event.aborted && dueChance() && manualPending === undefined) void evaluate(ctx, false).catch(() => {});
