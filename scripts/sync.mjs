@@ -816,18 +816,25 @@ export function resolvePnpmUpdateCommand(source, settings, agentDir, env = proce
   const spec = npm[1];
   const { name, version } = parseNpmSpec(spec);
   const targetSpec = version ? spec : `${name}@latest`;
+  const args = [
+    ...extraArgs,
+    "add",
+    targetSpec,
+    "--dir",
+    installRoot,
+    "--config.auto-install-peers=false",
+    "--config.strict-peer-dependencies=false",
+    "--config.strict-dep-builds=false",
+  ];
+  // pnpm v11 enforces a 24h minimumReleaseAge by default; exempt this preset
+  // itself so newly published releases install immediately while keeping the
+  // cooldown for third-party and transitive packages.
+  if (identityOf(source) === SELF_IDENTITY) {
+    args.push(`--config.minimum-release-age-exclude=${name}`);
+  }
   return {
     command,
-    args: [
-      ...extraArgs,
-      "add",
-      targetSpec,
-      "--dir",
-      installRoot,
-      "--config.auto-install-peers=false",
-      "--config.strict-peer-dependencies=false",
-      "--config.strict-dep-builds=false",
-    ],
+    args,
     cwd: installRoot,
   };
 }

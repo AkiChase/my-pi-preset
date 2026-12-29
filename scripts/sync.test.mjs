@@ -495,6 +495,7 @@ test("resolvePnpmUpdateCommand switches unpinned npm updates to pnpm add when pn
     "--config.auto-install-peers=false",
     "--config.strict-peer-dependencies=false",
     "--config.strict-dep-builds=false",
+    "--config.minimum-release-age-exclude=@akichase/my-pi-preset",
    ],
    cwd: realNpmDir,
   },
