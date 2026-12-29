@@ -8,6 +8,7 @@ import { activeTaskTotal, formatActiveTaskCounts, queryActiveTasks } from "../..
 import { canonicalPath } from "./config.ts";
 
 const PYTHON = process.env.TRELLIS_PYTHON || (process.platform === "win32" ? "python" : "python3");
+const DEFAULT_RESUME_PROMPT = "continue";
 
 type WorktreeEnterParams = {
   action: "create" | "enter";
@@ -129,7 +130,7 @@ export function registerWorktreeEnterTool(pi: ExtensionAPI): void {
     promptGuidelines: [`trellis_worktree_enter usage:
   - Call this tool alone. Do not call it in parallel with any other tool; successful execution returns terminate: true and the session switches only after the current agent settles.
   - action="create" requires branch and accepts optional base, path, task, slug and resume_prompt. The CLI defaults base to origin/<default-branch>, creates the branch with no upstream, runs configured post_create commands, and optionally creates a task.
-  - action="enter" requires target, either a registered worktree path or branch; the main worktree is allowed. Optional resume_prompt is sent after the in-place switch.
+  - action="enter" requires target, either a registered worktree path or branch; the main worktree is allowed. Optional resume_prompt is sent after the in-place switch (defaults to "continue").
   - Active subagents, workflows, bash or monitor tasks block the operation. Fix the reported blocker and retry; no worktree is created while the gate is blocked.
   Examples:
   - Create and continue: {"action":"create","branch":"feat/login","task":"Implement login","resume_prompt":"Continue implementing login in the new worktree."}
@@ -142,7 +143,7 @@ export function registerWorktreeEnterTool(pi: ExtensionAPI): void {
       task: Type.Optional(Type.String({ description: "Create only: optional task title to create inside the new worktree." })),
       slug: Type.Optional(Type.String({ description: "Create only: optional task slug used with task." })),
       target: Type.Optional(Type.String({ description: "Enter only: registered worktree path or branch, including the main worktree." })),
-      resume_prompt: Type.Optional(Type.String({ description: "Optional non-empty message sent after the session switches." })),
+      resume_prompt: Type.Optional(Type.String({ description: 'Optional non-empty message sent after the session switches; defaults to "continue".' })),
     }, { additionalProperties: false }),
     executionMode: "sequential",
     async execute(_id, input, signal, _update, ctx) {
@@ -170,7 +171,13 @@ export function registerWorktreeEnterTool(pi: ExtensionAPI): void {
         targetDir = await resolveTarget(ctx.cwd, args.target!);
       }
       signal?.throwIfAborted();
-      pending = { targetDir, ...(args.resume_prompt !== undefined ? { resumePrompt: args.resume_prompt } : {}) };
+      if (canonicalPath(ctx.cwd) === canonicalPath(targetDir)) {
+        return {
+          content: [{ type: "text", text: `Already in ${targetDir}; no session switch needed.` }],
+          details: { action: args.action, targetDir, noop: true },
+        };
+      }
+      pending = { targetDir, resumePrompt: args.resume_prompt ?? DEFAULT_RESUME_PROMPT };
       return {
         content: [{ type: "text", text: `Queued in-place session switch to ${targetDir}. The current turn will end; execution continues there after agent_settled.` }],
         details: { action: args.action, targetDir },

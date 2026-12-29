@@ -98,7 +98,26 @@ test('create validates preflight, queues cd, returns terminate and switches on a
   assert.equal(requests[0].payload.resumePrompt, 'Continue login');
 });
 
-test('enter resolves the main worktree by branch and triggers session-cd request', async t => {
+test('enter resolves the main worktree by branch, defaults resumePrompt to continue, and triggers session-cd request', async t => {
+  const root = copyRuntimeFixture(t, { git: true });
+  const target = mkdtempSync(join(tmpdir(), 'pi-worktree-enter-main-'));
+  t.after(() => rmSync(target, { recursive: true, force: true }));
+  const h = harness(root);
+  mockPython(t, root, args => {
+    assert.equal(args[0], join(root, '.trellis/scripts/worktree.py'));
+    assert.deepEqual(args.slice(1), ['list', '--json']);
+    return { code: 0, stdout: JSON.stringify({ ok: true, worktrees: [{ path: target, branch: 'main', main: true }] }) };
+  });
+  const result = await h.tool.execute('enter', { action: 'enter', target: 'main' }, undefined, undefined, h.ctx);
+  assert.equal(result.terminate, true);
+  assert.equal(result.details.targetDir, realpathSync(target));
+  await h.handlers.get('agent_settled')({}, h.ctx);
+  const request = h.emitted.find(event => event.name === SESSION_CD_REQUEST_EVENT);
+  assert.equal(request.payload.targetDir, realpathSync(target));
+  assert.equal(request.payload.resumePrompt, 'continue');
+});
+
+test('enter returns noop without terminating or switching when already in the target directory', async t => {
   const root = copyRuntimeFixture(t, { git: true });
   const h = harness(root);
   mockPython(t, root, args => {
@@ -107,11 +126,12 @@ test('enter resolves the main worktree by branch and triggers session-cd request
     return { code: 0, stdout: JSON.stringify({ ok: true, worktrees: [{ path: root, branch: 'main', main: true }] }) };
   });
   const result = await h.tool.execute('enter', { action: 'enter', target: 'main' }, undefined, undefined, h.ctx);
-  assert.equal(result.terminate, true);
-  assert.equal(result.details.targetDir, root);
+  assert.equal(result.terminate, undefined);
+  assert.equal(result.details.noop, true);
+  assert.equal(result.details.targetDir, realpathSync(root));
+  assert.match(text(result), /Already in/);
   await h.handlers.get('agent_settled')({}, h.ctx);
-  const request = h.emitted.find(event => event.name === SESSION_CD_REQUEST_EVENT);
-  assert.equal(request.payload.targetDir, root);
+  assert.equal(h.emitted.filter(event => event.name === SESSION_CD_REQUEST_EVENT).length, 0);
 });
 
 test('worktree tool runtime baseline and deployed manifest hashes stay consistent', t => {
