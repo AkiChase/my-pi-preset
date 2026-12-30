@@ -1,6 +1,6 @@
 {
   "name": "@akichase/my-pi-preset",
-  "version": "0.2.10",
+  "version": "0.2.11",
   "type": "module",
   "description": "My personal pi preset: packages manifest, sync script and extensions",
   "keywords": [
