@@ -40,22 +40,66 @@ function harness(root, counts = { subagent: 0, workflow: 0, bash: 0, monitor: 0 
 
 const text = result => result.content.map(item => item.type === 'text' ? item.text : '').join('\n');
 
-test('trellis_worktree_enter has a closed schema and explicit alone-call guidance', t => {
+const createArgs = (overrides = {}) => ({
+  action: 'create',
+  branch: 'feat/x',
+  base: 'default',
+  path: 'default',
+  task: 'null',
+  slug: 'null',
+  target: 'null',
+  resume_prompt: 'default',
+  ...overrides,
+});
+
+const enterArgs = (overrides = {}) => ({
+  action: 'enter',
+  branch: 'null',
+  base: 'null',
+  path: 'null',
+  task: 'null',
+  slug: 'null',
+  target: 'main',
+  resume_prompt: 'default',
+  ...overrides,
+});
+
+test('trellis_worktree_enter has a closed all-required sentinel schema and explicit alone-call guidance', t => {
   const root = copyRuntimeFixture(t, { git: true });
   const h = harness(root);
+  const allFields = ['action', 'branch', 'base', 'path', 'task', 'slug', 'target', 'resume_prompt'];
   assert.equal(h.tool.name, 'trellis_worktree_enter');
   assert.equal(h.tool.executionMode, 'sequential');
   assert.equal(h.tool.parameters.additionalProperties, false);
-  assert.deepEqual(h.tool.parameters.required, ['action']);
+  assert.deepEqual(h.tool.parameters.required, allFields);
+  for (const field of allFields) {
+    assert.notEqual(h.tool.parameters.properties[field].type, 'null');
+    assert.equal(h.tool.parameters.properties[field].anyOf, undefined);
+  }
   assert.match(h.tool.description, /alone.*never in parallel/i);
   assert.equal(h.tool.promptGuidelines.length, 1);
   assert.match(h.tool.promptGuidelines[0], /Call this tool alone/);
   assert.match(h.tool.promptGuidelines[0], /terminate: true/);
-  assert.doesNotThrow(() => validateToolArguments(h.tool, { type: 'toolCall', id: 'create', name: h.tool.name, arguments: { action: 'create', branch: 'feat/x' } }));
-  assert.doesNotThrow(() => validateToolArguments(h.tool, { type: 'toolCall', id: 'enter', name: h.tool.name, arguments: { action: 'enter', target: 'main' } }));
-  assert.throws(() => validateToolArguments(h.tool, { type: 'toolCall', id: 'bad', name: h.tool.name, arguments: { action: 'enter', target: 'main', unknown: true } }), /unknown|additional/i);
-  assert.throws(() => validateWorktreeEnterParams({ action: 'create', target: 'main' }), /target.*does not apply/);
-  assert.throws(() => validateWorktreeEnterParams({ action: 'enter', target: 'main', branch: 'feat/x' }), /branch.*does not apply/);
+
+  assert.doesNotThrow(() => validateToolArguments(h.tool, { type: 'toolCall', id: 'create', name: h.tool.name, arguments: createArgs() }));
+  assert.doesNotThrow(() => validateToolArguments(h.tool, { type: 'toolCall', id: 'enter', name: h.tool.name, arguments: enterArgs() }));
+  // Host coerces JSON null to "null" for string schemas before validation.
+  const coerced = validateToolArguments(h.tool, { type: 'toolCall', id: 'coerced', name: h.tool.name, arguments: enterArgs({ branch: null, base: null, path: null, task: null, slug: null, resume_prompt: null }) });
+  assert.deepEqual(validateWorktreeEnterParams(coerced), { action: 'enter', target: 'main' });
+
+  // Missing required fields or unknown fields reject at both host and direct boundaries.
+  assert.throws(() => validateToolArguments(h.tool, { type: 'toolCall', id: 'missing', name: h.tool.name, arguments: { action: 'enter', target: 'main' } }), /required|branch/i);
+  assert.throws(() => validateToolArguments(h.tool, { type: 'toolCall', id: 'bad', name: h.tool.name, arguments: enterArgs({ unknown: true }) }), /unknown|additional/i);
+  assert.throws(() => validateWorktreeEnterParams({ action: 'enter', target: 'main' }), /must be provided/);
+  assert.throws(() => validateWorktreeEnterParams(enterArgs({ branch: null })), /must not be JSON null/);
+  assert.throws(() => validateWorktreeEnterParams(enterArgs({ branch: '' })), /is empty/);
+
+  // Branch rules reject inapplicable non-"null" values and missing required branch values.
+  assert.throws(() => validateWorktreeEnterParams(createArgs({ target: 'main' })), /target.*does not apply/);
+  assert.throws(() => validateWorktreeEnterParams(createArgs({ branch: 'null' })), /branch.*is required/);
+  assert.throws(() => validateWorktreeEnterParams(enterArgs({ branch: 'feat/x' })), /branch.*does not apply/);
+  assert.throws(() => validateWorktreeEnterParams(enterArgs({ base: 'default' })), /base.*does not apply/);
+  assert.throws(() => validateWorktreeEnterParams(enterArgs({ target: 'null' })), /target.*is required/);
 });
 
 test('active runtime tasks refuse before any worktree CLI effect or pending switch', async t => {
@@ -63,7 +107,7 @@ test('active runtime tasks refuse before any worktree CLI effect or pending swit
   const h = harness(root, { subagent: 0, workflow: 1, bash: 2, monitor: 0 });
   let calls = 0;
   mockPython(t, root, () => { calls++; return { code: 0, stdout: '{}' }; });
-  await assert.rejects(h.tool.execute('busy', { action: 'enter', target: 'main' }, undefined, undefined, h.ctx), /workflow=1, bash=2/);
+  await assert.rejects(h.tool.execute('busy', enterArgs(), undefined, undefined, h.ctx), /workflow=1, bash=2/);
   assert.equal(calls, 0);
   await h.handlers.get('agent_settled')({}, h.ctx);
   assert.equal(h.emitted.filter(event => event.name === SESSION_CD_REQUEST_EVENT).length, 0);
@@ -79,9 +123,9 @@ test('create validates preflight, queues cd, returns terminate and switches on a
     calls.push({ args, cwd: options.cwd });
     return { code: 0, stdout: JSON.stringify({ ok: true, worktreePath: target }) };
   });
-  const result = await h.tool.execute('create', {
-    action: 'create', branch: 'feat/login', base: 'origin/main', task: 'Login', slug: 'login', resume_prompt: 'Continue login',
-  }, undefined, undefined, h.ctx);
+  const result = await h.tool.execute('create', createArgs({
+    branch: 'feat/login', base: 'origin/main', task: 'Login', slug: 'login', resume_prompt: 'Continue login',
+  }), undefined, undefined, h.ctx);
   assert.equal(result.terminate, true);
   assert.match(text(result), /Queued in-place session switch/);
   assert.equal(calls.length, 1);
@@ -108,7 +152,7 @@ test('enter resolves the main worktree by branch, defaults resumePrompt to conti
     assert.deepEqual(args.slice(1), ['list', '--json']);
     return { code: 0, stdout: JSON.stringify({ ok: true, worktrees: [{ path: target, branch: 'main', main: true }] }) };
   });
-  const result = await h.tool.execute('enter', { action: 'enter', target: 'main' }, undefined, undefined, h.ctx);
+  const result = await h.tool.execute('enter', enterArgs(), undefined, undefined, h.ctx);
   assert.equal(result.terminate, true);
   assert.equal(result.details.targetDir, realpathSync(target));
   await h.handlers.get('agent_settled')({}, h.ctx);
@@ -125,7 +169,7 @@ test('enter returns noop without terminating or switching when already in the ta
     assert.deepEqual(args.slice(1), ['list', '--json']);
     return { code: 0, stdout: JSON.stringify({ ok: true, worktrees: [{ path: root, branch: 'main', main: true }] }) };
   });
-  const result = await h.tool.execute('enter', { action: 'enter', target: 'main' }, undefined, undefined, h.ctx);
+  const result = await h.tool.execute('enter', enterArgs(), undefined, undefined, h.ctx);
   assert.equal(result.terminate, undefined);
   assert.equal(result.details.noop, true);
   assert.equal(result.details.targetDir, realpathSync(root));

@@ -141,8 +141,8 @@ export async function inspectPresentFile(
   const imageMime = await detectMime(resolvedPath);
 
   if (imageMime) {
-    if (args.offset !== undefined || args.limit !== undefined) {
-      throw new Error("`offset` and `limit` are only supported for text, code, and Markdown files, not images.");
+    if (args.offset !== undefined || args.limit !== undefined || args.limitSentinel === "default") {
+      throw new Error('`offset` and `limit` are only supported for text, code, and Markdown files, not images; set both to "null".');
     }
     if (info.size > MAX_IMAGE_BYTES) {
       throw new Error(`Image file exceeds the ${formatBytes(MAX_IMAGE_BYTES)} display limit (${formatBytes(info.size)}): ${displayPath}`);

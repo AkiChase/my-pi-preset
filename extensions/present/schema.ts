@@ -1,4 +1,11 @@
 import { Type, type Static } from "typebox";
+import {
+  integerString,
+  parseControls,
+  sentinelString,
+  type ControlSpec,
+  type Sentinel,
+} from "../shared/tool-arguments.ts";
 
 export const DEFAULT_TEXT_LINES = 200;
 export const MAX_TEXT_LINES = 1000;
@@ -20,6 +27,7 @@ export interface PresentFileArgs {
   caption?: string;
   offset?: number;
   limit?: number;
+  limitSentinel?: Sentinel;
 }
 
 export interface PresentFileDetails {
@@ -45,29 +53,15 @@ export const PresentFileSchema = Type.Object(
       minLength: 1,
       description: "Path to the local file to display (relative to cwd, absolute, or ~/...).",
     }),
-    title: Type.Optional(
-      Type.String({
-        description: "Optional short display title shown in the card header.",
-      }),
+    title: sentinelString('Optional short display title shown in the card header, or "null" when omitted.'),
+    caption: sentinelString('Optional brief note shown to the user alongside the file, or "null" when omitted.'),
+    offset: integerString(
+      ["null"],
+      '1-indexed start line as a positive integer string for text, code, or Markdown files; "null" for images or from line 1.',
     ),
-    caption: Type.Optional(
-      Type.String({
-        description: "Optional brief note shown to the user alongside the file.",
-      }),
-    ),
-    offset: Type.Optional(
-      Type.Number({
-        multipleOf: 1,
-        minimum: 1,
-        description: "1-indexed start line for text, code, or Markdown files. Do not pass for images.",
-      }),
-    ),
-    limit: Type.Optional(
-      Type.Number({
-        multipleOf: 1,
-        minimum: 1,
-        description: `Maximum number of lines to display for text, code, or Markdown files (default ${DEFAULT_TEXT_LINES}, capped at ${MAX_TEXT_LINES}). Do not pass for images.`,
-      }),
+    limit: integerString(
+      ["default"],
+      `Maximum number of lines to display as a positive integer string for text, code, or Markdown files ("default" uses ${DEFAULT_TEXT_LINES}, capped at ${MAX_TEXT_LINES}); "null" for images.`,
     ),
   },
   { additionalProperties: false },
@@ -75,44 +69,45 @@ export const PresentFileSchema = Type.Object(
 
 export type PresentFileSchemaInput = Static<typeof PresentFileSchema>;
 
-const ALLOWED_KEYS = new Set(["path", "title", "caption", "offset", "limit"]);
+const PRESENT_FILE_FIELDS = ["path", "title", "caption", "offset", "limit"] as const;
 
-function parsePositiveInteger(value: unknown, field: "offset" | "limit"): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isFinite(value) || !Number.isSafeInteger(value) || value < 1) {
-    throw new Error(`\`${field}\` must be a positive integer (>= 1).`);
-  }
-  return value;
-}
+const PRESENT_FILE_CONTROLS: Readonly<Record<string, ControlSpec>> = {
+  title: { kind: "nullable" },
+  caption: { kind: "nullable" },
+  offset: { kind: "nullable", integer: { min: 1 } },
+  limit: { kind: "defaultable", integer: { min: 1 } },
+};
 
-function parseOptionalText(value: unknown, field: "title" | "caption"): string | undefined {
+function parseControlText(value: unknown, field: "title" | "caption"): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string") {
-    throw new Error(`\`${field}\` must be a string.`);
+    throw new Error(`\`${field}\` must be a string or "null".`);
   }
   const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  if (trimmed.length === 0) {
+    throw new Error(`\`${field}\` is empty; use "null" when it has no value.`);
+  }
+  return trimmed;
 }
 
 export function parsePresentFileArguments(input: unknown): PresentFileArgs {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    throw new Error("Arguments must be an object.");
-  }
-  const record = input as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (!ALLOWED_KEYS.has(key)) {
-      throw new Error(`Unknown argument: \`${key}\`.`);
-    }
-  }
-  if (typeof record.path !== "string" || record.path.trim().length === 0) {
+  const parsed = parseControls(input, PRESENT_FILE_FIELDS, PRESENT_FILE_CONTROLS);
+  const values = parsed.values;
+  if (typeof values.path !== "string" || values.path.trim().length === 0) {
     throw new Error("`path` must be a non-empty file path string.");
   }
+  const title = parseControlText(values.title, "title");
+  const caption = parseControlText(values.caption, "caption");
+  const offset = values.offset as number | undefined;
+  const limit = values.limit as number | undefined;
+  const limitSentinel = parsed.sentinels.limit;
   return {
-    path: record.path.trim(),
-    title: parseOptionalText(record.title, "title"),
-    caption: parseOptionalText(record.caption, "caption"),
-    offset: parsePositiveInteger(record.offset, "offset"),
-    limit: parsePositiveInteger(record.limit, "limit"),
+    path: values.path.trim(),
+    ...(title !== undefined ? { title } : {}),
+    ...(caption !== undefined ? { caption } : {}),
+    ...(offset !== undefined ? { offset } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+    ...(limitSentinel !== undefined ? { limitSentinel } : {}),
   };
 }
 

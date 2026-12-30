@@ -10,10 +10,11 @@ export interface PresentExtensionOptions extends PresentRendererOptions {
 export const PRESENT_FILE_GUIDELINE = `Present_file usage:
   - Use present_file to display an existing local file (image, Markdown, code, or plain text) directly to the user in a collapsible card. Do not use it to replace normal prose replies.
   - File contents and image bytes are NOT loaded into model context; use read when you need to inspect a file yourself.
-  - Only pass offset and limit for text, code, or Markdown files; omit them for images.
+  - Provide every field as a string; never JSON null. Set title and caption to "null" when omitted.
+  - For images, set both offset and limit to "null". For text, code, or Markdown files, offset is a positive integer string or "null", and limit is a positive integer string or "default".
   - Examples:
-    Image: {"path":"charts/latency.png","title":"P99 Latency","caption":"Generated from benchmark run"}
-    Code range: {"path":"src/server.ts","offset":40,"limit":60,"title":"Request handler"}`;
+    Image: {"path":"charts/latency.png","title":"P99 Latency","caption":"Generated from benchmark run","offset":"null","limit":"null"}
+    Code range: {"path":"src/server.ts","title":"Request handler","caption":"null","offset":"40","limit":"60"}`;
 
 export default function registerPresentExtension(pi: ExtensionAPI, options: PresentExtensionOptions = {}): void {
   let active = true;

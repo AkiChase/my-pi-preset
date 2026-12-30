@@ -28,30 +28,80 @@ function makeTempDir(t: { after: (fn: () => void) => void }): string {
 
 describe("present_file schema and argument validation", () => {
   const toolSpec = { name: "present_file", description: "present", parameters: PresentFileSchema };
-
-  it("accepts valid arguments through host validateToolArguments and runtime parser", () => {
-    const raw = { path: "docs/readme.md", title: "Readme", caption: "Overview", offset: 2, limit: 50 };
-    const validated = validateToolArguments(toolSpec, { type: "toolCall", id: "1", name: "present_file", arguments: raw });
-    assert.deepEqual(parsePresentFileArguments(validated), raw);
+  const fullArgs = (overrides: Record<string, string | number | boolean | null> = {}): Record<string, string | number | boolean | null> => ({
+    path: "docs/readme.md",
+    title: "null",
+    caption: "null",
+    offset: "null",
+    limit: "default",
+    ...overrides,
   });
 
-  it("rejects unknown fields, empty path, and fractional/non-positive integers at host and direct boundaries", () => {
-    const badCases: Record<string, string | number>[] = [
-      { path: "a.txt", extra: 1 },
-      { path: "" },
-      { path: "a.txt", offset: 0 },
-      { path: "a.txt", offset: 1.5 },
-      { path: "a.txt", limit: -3 },
-      { path: "a.txt", limit: "1.5" },
+  it("exposes an all-required closed schema without JSON null and accepts string sentinels", () => {
+    assert.equal((PresentFileSchema as unknown as Record<string, unknown>).additionalProperties, false);
+    assert.deepEqual(PresentFileSchema.required, ["path", "title", "caption", "offset", "limit"]);
+    for (const field of PresentFileSchema.required) {
+      assert.notEqual(PresentFileSchema.properties[field as keyof typeof PresentFileSchema.properties].type, "null");
+    }
+
+    const raw = { path: "docs/readme.md", title: "Readme", caption: "Overview", offset: "2", limit: "50" };
+    const validated = validateToolArguments(toolSpec, { type: "toolCall", id: "1", name: "present_file", arguments: raw });
+    assert.deepEqual(parsePresentFileArguments(validated), {
+      path: "docs/readme.md",
+      title: "Readme",
+      caption: "Overview",
+      offset: 2,
+      limit: 50,
+    });
+
+    const sentinelRaw = fullArgs({ limit: "null" });
+    const sentinelValidated = validateToolArguments(toolSpec, { type: "toolCall", id: "1b", name: "present_file", arguments: sentinelRaw });
+    assert.deepEqual(parsePresentFileArguments(sentinelValidated), {
+      path: "docs/readme.md",
+      limitSentinel: "null",
+    });
+
+    // Host coerces JSON null to "null" for string schemas before validation.
+    const coerced = validateToolArguments(toolSpec, {
+      type: "toolCall",
+      id: "1c",
+      name: "present_file",
+      arguments: { path: "chart.png", title: null, caption: null, offset: null, limit: null },
+    });
+    assert.deepEqual(parsePresentFileArguments(coerced), {
+      path: "chart.png",
+      limitSentinel: "null",
+    });
+  });
+
+  it("rejects missing/unknown fields, JSON null, empty controls, and invalid integer strings at host and direct boundaries", () => {
+    const badHostCases: Record<string, string | number | boolean | null>[] = [
+      { path: "a.txt" },
+      fullArgs({ extra: 1 }),
+      fullArgs({ path: "" }),
+      fullArgs({ offset: "1.5" }),
+      fullArgs({ offset: "default" }),
+      fullArgs({ limit: "-3" }),
+      fullArgs({ limit: "1.5" }),
     ];
-    for (const bad of badCases) {
+    for (const bad of badHostCases) {
       assert.throws(() => validateToolArguments(toolSpec, { type: "toolCall", id: "2", name: "present_file", arguments: bad }));
     }
 
-    assert.throws(() => parsePresentFileArguments({ path: "   " }), /non-empty/);
-    assert.throws(() => parsePresentFileArguments({ path: "a.txt", offset: 1.5 }), /positive integer/);
-    assert.throws(() => parsePresentFileArguments({ path: "a.txt", limit: 0 }), /positive integer/);
-    assert.throws(() => parsePresentFileArguments({ path: "a.txt", unknown: true }), /Unknown argument/);
+    // "0" matches integerString's non-negative schema pattern and is rejected by min: 1 in parsePresentFileArguments.
+    const zeroOffsetValidated = validateToolArguments(toolSpec, { type: "toolCall", id: "2z", name: "present_file", arguments: fullArgs({ offset: "0" }) });
+    assert.throws(() => parsePresentFileArguments(zeroOffsetValidated), /positive integer/);
+
+    assert.throws(() => parsePresentFileArguments({ path: "a.txt" }), /must be provided/);
+    assert.throws(() => parsePresentFileArguments(fullArgs({ path: "   " })), /non-empty/);
+    assert.throws(() => parsePresentFileArguments(fullArgs({ title: null })), /must not be JSON null/);
+    assert.throws(() => parsePresentFileArguments(fullArgs({ title: "" })), /is empty/);
+    assert.throws(() => parsePresentFileArguments(fullArgs({ caption: "   " })), /is empty/);
+    assert.throws(() => parsePresentFileArguments(fullArgs({ offset: "1.5" })), /positive integer/);
+    assert.throws(() => parsePresentFileArguments(fullArgs({ offset: "0" })), /positive integer/);
+    assert.throws(() => parsePresentFileArguments(fullArgs({ offset: "default" })), /positive integer/);
+    assert.throws(() => parsePresentFileArguments(fullArgs({ limit: "0" })), /positive integer/);
+    assert.throws(() => parsePresentFileArguments(fullArgs({ unknown: true })), /not accepted/);
   });
 });
 
@@ -85,6 +135,25 @@ describe("inspectPresentFile", () => {
     await assert.rejects(
       () => inspectPresentFile({ path: "pic.png", offset: 1 }, dir),
       /not images/,
+    );
+    await assert.rejects(
+      () => inspectPresentFile(parsePresentFileArguments({
+        path: "pic.png",
+        title: "null",
+        caption: "null",
+        offset: "null",
+        limit: "default",
+      }), dir),
+      /not images/,
+    );
+    await assert.doesNotReject(
+      () => inspectPresentFile(parsePresentFileArguments({
+        path: "pic.png",
+        title: "null",
+        caption: "null",
+        offset: "null",
+        limit: "null",
+      }), dir),
     );
     await assert.rejects(
       () => inspectPresentFile({ path: "pic.png" }, dir, {

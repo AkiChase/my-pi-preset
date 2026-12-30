@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
+import { StringEnum } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { requestSessionCd } from "../../session-cd.ts";
 import { activeTaskTotal, formatActiveTaskCounts, queryActiveTasks } from "../../runtime-tasks/active-task-query.ts";
+import { parseControls, rejectInapplicable, requireValue, sentinelString, type ControlSpec } from "../../shared/tool-arguments.ts";
 import { canonicalPath } from "./config.ts";
 
 const PYTHON = process.env.TRELLIS_PYTHON || (process.platform === "win32" ? "python" : "python3");
@@ -27,9 +29,17 @@ type WorktreeList = {
 
 const fields = ["action", "branch", "base", "path", "task", "slug", "target", "resume_prompt"] as const;
 
-function optionalText(input: Record<string, unknown>, field: string, prompt = false): string | undefined {
-  const value = input[field];
-  if (value === undefined) return undefined;
+const controls: Readonly<Record<string, ControlSpec>> = {
+  branch: { kind: "nullable" },
+  base: { kind: "defaultable" },
+  path: { kind: "defaultable" },
+  task: { kind: "nullable" },
+  slug: { kind: "nullable" },
+  target: { kind: "nullable" },
+  resume_prompt: { kind: "defaultable" },
+};
+
+function validateTextField(value: unknown, field: string, prompt = false): string {
   if (typeof value !== "string" || !value.trim() || value.includes("\0") || (!prompt && /[\x00-\x1f\x7f]/.test(value))) {
     throw new Error(`\`${field}\` must be ${prompt ? "non-empty text without NUL" : "a non-empty string without control characters"}`);
   }
@@ -37,30 +47,29 @@ function optionalText(input: Record<string, unknown>, field: string, prompt = fa
 }
 
 export function validateWorktreeEnterParams(input: unknown): WorktreeEnterParams {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("trellis_worktree_enter input must be an object");
-  const raw = input as Record<string, unknown>;
-  for (const key of Object.keys(raw)) if (!fields.includes(key as typeof fields[number])) throw new Error(`Field '${key}' is not accepted by this tool. Remove it.`);
+  const parsed = parseControls(input, fields, controls);
+  const raw = parsed.values;
   if (raw.action !== "create" && raw.action !== "enter") throw new Error('`action` must be "create" or "enter"');
-  const resumePrompt = optionalText(raw, "resume_prompt", true);
+  const resumePrompt = raw.resume_prompt !== undefined ? validateTextField(raw.resume_prompt, "resume_prompt", true) : undefined;
   if (raw.action === "create") {
-    if (raw.target !== undefined) throw new Error('`target` does not apply to create; use `branch`');
-    const branch = optionalText(raw, "branch");
-    if (!branch) throw new Error('`branch` is required for create');
+    rejectInapplicable(parsed, ["target"], "to create");
+    const branch = validateTextField(requireValue(parsed, "branch", "for create"), "branch");
+    const base = raw.base !== undefined ? validateTextField(raw.base, "base") : undefined;
+    const path = raw.path !== undefined ? validateTextField(raw.path, "path") : undefined;
+    const task = raw.task !== undefined ? validateTextField(raw.task, "task") : undefined;
+    const slug = raw.slug !== undefined ? validateTextField(raw.slug, "slug") : undefined;
     return {
       action: "create",
       branch,
-      ...(optionalText(raw, "base") !== undefined ? { base: optionalText(raw, "base") } : {}),
-      ...(optionalText(raw, "path") !== undefined ? { path: optionalText(raw, "path") } : {}),
-      ...(optionalText(raw, "task") !== undefined ? { task: optionalText(raw, "task") } : {}),
-      ...(optionalText(raw, "slug") !== undefined ? { slug: optionalText(raw, "slug") } : {}),
+      ...(base !== undefined ? { base } : {}),
+      ...(path !== undefined ? { path } : {}),
+      ...(task !== undefined ? { task } : {}),
+      ...(slug !== undefined ? { slug } : {}),
       ...(resumePrompt !== undefined ? { resume_prompt: resumePrompt } : {}),
     };
   }
-  for (const field of ["branch", "base", "path", "task", "slug"] as const) {
-    if (raw[field] !== undefined) throw new Error(`\`${field}\` does not apply to enter; use \`target\``);
-  }
-  const target = optionalText(raw, "target");
-  if (!target) throw new Error('`target` is required for enter');
+  rejectInapplicable(parsed, ["branch", "base", "path", "task", "slug"], "to enter");
+  const target = validateTextField(requireValue(parsed, "target", "for enter"), "target");
   return { action: "enter", target, ...(resumePrompt !== undefined ? { resume_prompt: resumePrompt } : {}) };
 }
 
@@ -129,21 +138,22 @@ export function registerWorktreeEnterTool(pi: ExtensionAPI): void {
     promptSnippet: "Create or enter a worktree and continue this session there",
     promptGuidelines: [`trellis_worktree_enter usage:
   - Call this tool alone. Do not call it in parallel with any other tool; successful execution returns terminate: true and the session switches only after the current agent settles.
-  - action="create" requires branch and accepts optional base, path, task, slug and resume_prompt. The CLI defaults base to origin/<default-branch>, creates the branch with no upstream, runs configured post_create commands, and optionally creates a task.
-  - action="enter" requires target, either a registered worktree path or branch; the main worktree is allowed. Optional resume_prompt is sent after the in-place switch (defaults to "continue").
+  - Provide every field as a string; never JSON null. Use "null" for fields that do not apply or are unset, and "default" for defaultable fields.
+  - action="create" requires branch; base, path and resume_prompt take a value or "default"; task and slug take a value or "null"; target must be "null". The CLI defaults base to origin/<default-branch>, creates the branch with no upstream, runs configured post_create commands, and optionally creates a task.
+  - action="enter" requires target (registered worktree path or branch, including the main worktree); resume_prompt takes a value or "default" ("continue"); branch, base, path, task and slug must be "null".
   - Active subagents, workflows, bash or monitor tasks block the operation. Fix the reported blocker and retry; no worktree is created while the gate is blocked.
   Examples:
-  - Create and continue: {"action":"create","branch":"feat/login","task":"Implement login","resume_prompt":"Continue implementing login in the new worktree."}
-  - Enter existing: {"action":"enter","target":"feat/login","resume_prompt":"Continue the existing work."}`],
+  - Create and continue: {"action":"create","branch":"feat/login","base":"default","path":"default","task":"Implement login","slug":"null","target":"null","resume_prompt":"Continue implementing login in the new worktree."}
+  - Enter existing: {"action":"enter","branch":"null","base":"null","path":"null","task":"null","slug":"null","target":"feat/login","resume_prompt":"Continue the existing work."}`],
     parameters: Type.Object({
-      action: Type.String({ enum: ["create", "enter"], description: '"create" makes and enters a new worktree; "enter" resolves an existing worktree.' }),
-      branch: Type.Optional(Type.String({ description: "Required for create: new branch name." })),
-      base: Type.Optional(Type.String({ description: "Create only: base ref; defaults to origin/<default-branch>." })),
-      path: Type.Optional(Type.String({ description: "Create only: target directory; defaults to worktree.dir/<branch with '/' replaced by '-'>." })),
-      task: Type.Optional(Type.String({ description: "Create only: optional task title to create inside the new worktree." })),
-      slug: Type.Optional(Type.String({ description: "Create only: optional task slug used with task." })),
-      target: Type.Optional(Type.String({ description: "Enter only: registered worktree path or branch, including the main worktree." })),
-      resume_prompt: Type.Optional(Type.String({ description: 'Optional non-empty message sent after the session switches; defaults to "continue".' })),
+      action: StringEnum(["create", "enter"] as const, { description: '"create" makes and enters a new worktree; "enter" resolves an existing worktree.' }),
+      branch: sentinelString('Required for create: new branch name; "null" for enter.'),
+      base: sentinelString('Create only: base ref, or "default" for origin/<default-branch>; "null" for enter.'),
+      path: sentinelString('Create only: target directory, or "default" for worktree.dir/<branch with \'/\' replaced by \'-\'>; "null" for enter.'),
+      task: sentinelString('Create only: optional task title to create inside the new worktree, or "null".'),
+      slug: sentinelString('Create only: optional task slug used with task, or "null".'),
+      target: sentinelString('Enter only: registered worktree path or branch, including the main worktree; "null" for create.'),
+      resume_prompt: sentinelString('Non-empty message sent after the session switches, or "default" for "continue".'),
     }, { additionalProperties: false }),
     executionMode: "sequential",
     async execute(_id, input, signal, _update, ctx) {

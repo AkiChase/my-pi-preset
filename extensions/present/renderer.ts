@@ -17,6 +17,7 @@ import { clean, clip, middlePath, wrap } from "../beautify/layout.ts";
 import { createToolCardRenderers } from "../beautify/tool-card.ts";
 import { numbered } from "../beautify/tools/shared.ts";
 import type { RenderContext } from "../beautify/types.ts";
+import { argText } from "../shared/tool-arguments.ts";
 import { loadPresentPreview, type LoadedPreview, type LoadPreviewOptions } from "./loader.ts";
 import {
   COMPACT_IMAGE_HEIGHT_CELLS,
@@ -405,18 +406,30 @@ function safeHighlight(code: string, lang: string): string[] {
   }
 }
 
+function argPositiveInt(value: unknown): number | undefined {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value >= 1 ? value : undefined;
+  }
+  if (typeof value === "string" && /^[0-9]+$/.test(value)) {
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
+  }
+  return undefined;
+}
+
 export function createPresentFileRenderers(options: PresentRendererOptions = {}): ToolRenderers {
   const isActive = options.isActive ?? (() => true);
   const loadPreview = options.loadPreview ?? ((details: PresentFileDetails) => loadPresentPreview(details, options.loadOptions));
 
   return createToolCardRenderers("present_file", undefined, (args, result, context, theme) => {
     const rawPath = typeof args.path === "string" ? clean(args.path) : "";
-    const rawTitle = typeof args.title === "string" ? clean(args.title) : "";
+    const titleArg = argText(args.title);
+    const rawTitle = titleArg ? clean(titleArg) : "";
 
     if (!result || context.isError) {
       const lineSuffix = formatLineRange(
-        typeof args.offset === "number" ? args.offset : undefined,
-        typeof args.limit === "number" ? args.limit : undefined,
+        argPositiveInt(args.offset),
+        argPositiveInt(args.limit),
       );
       const errorText = result
         ? result.content.filter(b => b.type === "text").map(b => b.text ?? "").join("\n")

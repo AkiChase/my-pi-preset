@@ -362,7 +362,7 @@ describe("present_file renderer and extension", () => {
 
     const res = await tools[0]!.execute(
       "t1",
-      { path: "sample.png", title: "Sample" },
+      { path: "sample.png", title: "Sample", caption: "null", offset: "null", limit: "null" },
       undefined,
       undefined,
       { cwd: dir } as never,
@@ -372,6 +372,21 @@ describe("present_file renderer and extension", () => {
     assert.match((res.content[0] as { text: string }).text, /Presented image to user: sample\.png/);
     assert.equal((res.details as PresentFileDetails).kind, "image");
     assert.equal("base64" in (res.details as Record<string, unknown>), false);
+
+    // Pending/error card hides "null"/"default" sentinels and formats integer-string ranges.
+    const sentinelCard = new ToolExecutionComponent(
+      "present_file",
+      "call-sentinel",
+      { path: "src/app.ts", title: "null", caption: "null", offset: "10", limit: "20" },
+      { showImages: false },
+      tools[0]!,
+      screen,
+      dir,
+    );
+    const sentinelSummary = plain(sentinelCard.render(80).join("\n"));
+    assert.doesNotMatch(sentinelSummary, /\bnull\b/);
+    assert.match(sentinelSummary, /src\/app\.ts:10-29/);
+
     handlers.get("session_shutdown")?.();
 
     // 2. Real Pi extension loader check.
