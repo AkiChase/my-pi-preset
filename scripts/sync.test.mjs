@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildConfigPlan, buildExtensionPlan, buildPackagePlan, buildSelfFilterPlan, composeManifest, desiredSelfEntry, isSensitivePath, leafEntries, normalizeKeybinding, resolvePnpmUpdateCommand } from "./sync.mjs";
+import { buildConfigPlan, buildExtensionPlan, buildPackagePlan, buildPnpmExcludeEnv, buildSelfFilterPlan, composeManifest, desiredSelfEntry, isSensitivePath, leafEntries, normalizeKeybinding, resolvePnpmUpdateCommand } from "./sync.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const script = join(root, "scripts/sync.mjs");
@@ -513,6 +513,7 @@ test("resolvePnpmUpdateCommand switches unpinned npm updates to pnpm add when pn
     "--config.auto-install-peers=false",
     "--config.strict-peer-dependencies=false",
     "--config.strict-dep-builds=false",
+    "--config.minimum-release-age-exclude=@akichase/my-pi-preset",
    ],
    cwd: realNpmDir,
   },
@@ -554,7 +555,7 @@ exit "\${FAKE_PNPM_EXIT:-0}"
  const realNpmDir = realpathSync(join(result.agent, "npm"));
  assert.deepEqual(
   readFileSync(pnpmCalls, "utf8").trim().split("\n"),
-  [`add one@latest --dir ${realNpmDir} --config.auto-install-peers=false --config.strict-peer-dependencies=false --config.strict-dep-builds=false`],
+  [`add one@latest --dir ${realNpmDir} --config.auto-install-peers=false --config.strict-peer-dependencies=false --config.strict-dep-builds=false --config.minimum-release-age-exclude=@akichase/my-pi-preset`],
  );
  assert.deepEqual(readFileSync(pnpmCwd, "utf8").trim().split("\n"), [realNpmDir]);
 
@@ -570,4 +571,49 @@ exit "\${FAKE_PNPM_EXIT:-0}"
  });
  assert.equal(failed.status, 1);
  assert.match(failed.stderr, /failed: pnpm add one@latest/);
+});
+
+test("buildPnpmExcludeEnv injects self package into npm_config_minimum_release_age_exclude without duplicating", () => {
+ assert.deepEqual(buildPnpmExcludeEnv({}), {
+  npm_config_minimum_release_age_exclude: "@akichase/my-pi-preset",
+ });
+ assert.deepEqual(
+  buildPnpmExcludeEnv({ npm_config_minimum_release_age_exclude: "other-pkg" }),
+  { npm_config_minimum_release_age_exclude: "other-pkg,@akichase/my-pi-preset" },
+ );
+ const alreadyPresent = { npm_config_minimum_release_age_exclude: "other-pkg,@akichase/my-pi-preset" };
+ assert.equal(buildPnpmExcludeEnv(alreadyPresent), alreadyPresent);
+});
+
+test("CLI pi install/remove forwards npm_config_minimum_release_age_exclude for self preset", t => {
+ const envDump = join(mkdtempSync(join(tmpdir(), "sync-pi-env-")), "env");
+ t.after(() => rmSync(dirname(envDump), { recursive: true, force: true }));
+ writeFileSync(envDump, "");
+ const box = mkdtempSync(join(tmpdir(), "sync-pi-bin-"));
+ t.after(() => rmSync(box, { recursive: true, force: true }));
+ const fakePi = join(box, "pi");
+ writeFileSync(fakePi, `#!/bin/sh
+if [ "$1" = list ]; then
+  printf '%s\\n' "$PI_LIST_OUTPUT"
+else
+  printf '%s=%s\\n' "$1" "$npm_config_minimum_release_age_exclude" >> "$PI_ENV_DUMP"
+fi
+exit 0
+`, { mode: 0o755 });
+ chmodSync(fakePi, 0o755);
+
+ const result = cli(t, {
+  manifest: { packages: { "npm:fresh-pkg": "latest" } },
+  list: "User packages:\n  npm:old-pkg\n    /old",
+  args: ["--sync", "packages"],
+  env: { PI_BIN: fakePi, PI_ENV_DUMP: envDump, npm_config_minimum_release_age_exclude: "" },
+ });
+ assert.equal(result.status, 0, result.stderr);
+ assert.deepEqual(
+  readFileSync(envDump, "utf8").trim().split("\n"),
+  [
+   "install=@akichase/my-pi-preset",
+   "remove=@akichase/my-pi-preset",
+  ],
+ );
 });

@@ -29,6 +29,7 @@ const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 
 const DOMAINS = ["packages", "settings", "keybindings", "files", "extensions"];
 const SELF_IDENTITY = "npm:@akichase/my-pi-preset";
+const SELF_PACKAGE_NAME = SELF_IDENTITY.slice("npm:".length);
 
 // pi owns these keys in settings.json: `packages` is maintained by
 // `pi install` / `pi remove`; `lastChangelogVersion` and
@@ -826,12 +827,11 @@ export function resolvePnpmUpdateCommand(source, settings, agentDir, env = proce
     "--config.strict-peer-dependencies=false",
     "--config.strict-dep-builds=false",
   ];
-  // pnpm v11 enforces a 24h minimumReleaseAge by default; exempt this preset
-  // itself so newly published releases install immediately while keeping the
-  // cooldown for third-party and transitive packages.
-  if (identityOf(source) === SELF_IDENTITY) {
-    args.push(`--config.minimum-release-age-exclude=${name}`);
-  }
+  // pnpm v11 enforces a 24h minimumReleaseAge across the entire lockfile on
+  // every `pnpm add`. Exempt this preset on all updates so subsequent package
+  // updates succeed within 24h of a preset release while keeping the cooldown
+  // for third-party and transitive packages.
+  args.push(`--config.minimum-release-age-exclude=${SELF_PACKAGE_NAME}`);
   return {
     command,
     args,
@@ -839,10 +839,23 @@ export function resolvePnpmUpdateCommand(source, settings, agentDir, env = proce
   };
 }
 
-function runCommand(command, args, cwd, label) {
+export function buildPnpmExcludeEnv(env = process.env) {
+  const key = "npm_config_minimum_release_age_exclude";
+  const existing = env[key]?.trim();
+  if (!existing) {
+    return { ...env, [key]: SELF_PACKAGE_NAME };
+  }
+  const entries = existing.split(/[\s,]+/).filter(Boolean);
+  if (entries.includes(SELF_PACKAGE_NAME)) {
+    return env;
+  }
+  return { ...env, [key]: `${existing},${SELF_PACKAGE_NAME}` };
+}
+
+function runCommand(command, args, cwd, label, env = process.env) {
   info(`running: ${command} ${args.join(" ")}`);
   const started = Date.now();
-  const result = spawnSync(command, args, { cwd, stdio: "inherit", timeout: COMMAND_TIMEOUT_MS });
+  const result = spawnSync(command, args, { cwd, env, stdio: "inherit", timeout: COMMAND_TIMEOUT_MS });
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   if (result.error) {
     if (result.error.code === "ETIMEDOUT") return `timed out after ${COMMAND_TIMEOUT_MS / 1000}s`;
@@ -861,7 +874,7 @@ function runPi(action, source) {
     }
   }
   const args = action === "install" ? ["install", source] : action === "remove" ? ["remove", source] : ["update", source];
-  return runCommand(PI, args, resolvePiCwd(), "pi");
+  return runCommand(PI, args, resolvePiCwd(), "pi", buildPnpmExcludeEnv());
 }
 
 // ---------------------------------------------------------------------------
