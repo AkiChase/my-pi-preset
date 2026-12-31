@@ -57,7 +57,7 @@ async function factory(settings: Record<string, unknown> = {}, extra: AgentManag
       return () => { set.delete(fn); };
     },
   };
-  const notices: { content: unknown; customType: string; details?: NotificationDetails }[] = [];
+  const notices: { content: unknown; customType: string; details?: NotificationDetails; options?: { deliverAs?: string; triggerTurn?: boolean } }[] = [];
   const calls: { options: Parameters<NonNullable<AgentManagerDependencies["runAgent"]>>[3]; session: AgentSession; finish: (text?: string, failure?: string) => void }[] = [];
   const resumes: { session: AgentSession; options: Parameters<NonNullable<AgentManagerDependencies["resumeAgent"]>>[2]; finish: (text?: string) => void }[] = [];
   const deps: AgentManagerDependencies = {
@@ -89,7 +89,7 @@ async function factory(settings: Record<string, unknown> = {}, extra: AgentManag
     on(name: string, handler: (...args: unknown[]) => unknown) { const list = handlers.get(name) ?? []; list.push(handler); handlers.set(name, list); },
     events, appendEntry(type: string) { entries.push(type); },
     appendUsage(record: import("@earendil-works/pi-coding-agent").UsageRecord) { host.appendUsage?.(record); usageRecords.push(record); },
-    sendMessage(message: typeof notices[number]) { host.send?.(message); notices.push(message); },
+    sendMessage(message: typeof notices[number], options?: { deliverAs?: string; triggerTurn?: boolean }) { host.send?.(message); notices.push({ ...message, options }); },
     exec: host.exec, getFlag: () => host.flag, getAllTools: () => [], getActiveTools: () => [],
   } as unknown as ExtensionAPI;
   const coordinator = new TaskCoordinator(), lifecycle = new TaskLifecycle(coordinator);
@@ -1255,4 +1255,38 @@ void it("agents-config opens types/settings and returns home; agents-create star
     assert.equal(readFileSync(globalConfig, "utf8"), globalBytes, "global config is never rewritten");
     assert.equal(existsSync(join(f.ctx.cwd, ".pi", "agent-tasks.json")), false, "navigation without a change persists nothing");
   } finally { await f.close(); }
+});
+
+void it("individual, grouped, and workflow completion notifications steer in with triggerTurn", async () => {
+  const f = await factory({ defaultJoinMode: "async", workflowsEnabled: true });
+  try {
+    await f.start(true, { description: "solo-steer" });
+    await tick();
+    f.calls[0]!.finish("solo done");
+    await pause(260);
+    assert.equal(f.notices.length, 1);
+    assert.equal(f.notices[0]!.customType, "subagent-notification");
+    assert.deepEqual(f.notices[0]!.options, { deliverAs: "steer", triggerTurn: true });
+
+    await f.execute("subagent_workflow", { script: "export const meta = { name: 'SteerWf', description: 'offline' }; return 'wf done';" });
+    await pause(300);
+    assert.equal(f.notices.length, 2);
+    assert.equal(f.notices[1]!.customType, "subagent-notification");
+    assert.deepEqual(f.notices[1]!.options, { deliverAs: "steer", triggerTurn: true });
+  } finally { await f.close(); }
+
+  const g = await factory({ defaultJoinMode: "group" });
+  try {
+    await Promise.all([
+      g.start(true, { description: "group-a" }),
+      g.start(true, { description: "group-b" }),
+    ]);
+    await pause(150);
+    g.calls[0]!.finish("a done");
+    g.calls[1]!.finish("b done");
+    await pause(260);
+    assert.equal(g.notices.length, 1);
+    assert.equal(g.notices[0]!.customType, "subagent-notification");
+    assert.deepEqual(g.notices[0]!.options, { deliverAs: "steer", triggerTurn: true });
+  } finally { await g.close(); }
 });

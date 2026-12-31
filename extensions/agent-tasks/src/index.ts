@@ -687,7 +687,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
       content: notification + footer,
       display: true,
       details: buildNotificationDetails(record, 500, agentActivity.get(record.id)),
-    }, { deliverAs: "followUp", triggerTurn: true });
+    }, { deliverAs: "steer", triggerTurn: true });
     if (!active() || manager.getRecord(record.id) !== record || record.runId !== runId) return;
     record.notificationDelivered = true;
     manager.notifyChanged();
@@ -743,7 +743,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
           content: `Background agent group completed: ${label}\n\n${notifications}\n\nUse agent_manage for full output.`,
           display: true,
           details,
-        }, { deliverAs: "followUp", triggerTurn: true });
+        }, { deliverAs: "steer", triggerTurn: true });
         for (const { record, runId } of runs) {
           const live = manager.getRecord(record.id);
           if (active() && live && live.runId === runId && unconsumed.some(member => member.id === record.id)) live.notificationDelivered = true;
@@ -2132,8 +2132,8 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
 
   /**
    * Hand a finished run back to the model through the SAME channel a background
-   * agent uses — held briefly by `scheduleNudge`, delivered as a follow-up that
-   * triggers a turn, rendered by the existing `subagent-notification` renderer.
+   * agent uses — held briefly by `scheduleNudge`, steered in to trigger a turn,
+   * rendered by the existing `subagent-notification` renderer.
    */
   function notifyWorkflowFinished(task: WorkflowTask) {
     if (!workflowActive(task) || !task.terminalResolved || task.resultConsumed || task.notificationDelivered || coordinator.countWaits({ sourceId: "agent", taskId: task.id, runId: task.id }) > 0) return;
@@ -2157,7 +2157,7 @@ export default function (pi: ExtensionAPI, options: AgentTasksOptions = {}) {
           error: task.error,
           resultPreview: result.length > 500 ? `${result.slice(0, 500)}…` : result,
         },
-      }, { deliverAs: "followUp", triggerTurn: true });
+      }, { deliverAs: "steer", triggerTurn: true });
       task.notificationDelivered = true;
     });
   }
